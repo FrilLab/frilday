@@ -18,7 +18,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2.5.4", features = [] }
 
 [dependencies]
-base64 = "0.22"
+base64 = "0.23"
 chrono = { version = "0.4.44", default-features = false, features = ["std"] }
 frilday-core = { path = "../../../crates/frilday-core" }
 rand = "0.9"
