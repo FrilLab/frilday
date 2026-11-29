@@ -23,13 +23,6 @@
       "csp": null
     }
   },
-  "plugins": {
-    "sql": {
-      "preload": [
-        "sqlite:daily_check.db"
-      ]
-    }
-  },
   "bundle": {
     "active": true,
     "targets": "all",

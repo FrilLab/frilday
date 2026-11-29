@@ -8,8 +8,6 @@
   "permissions": [
     "core:default",
     "store:default",
-    "sql:default",
-    "sql:allow-execute",
     "notification:default",
     "opener:default"
   ]

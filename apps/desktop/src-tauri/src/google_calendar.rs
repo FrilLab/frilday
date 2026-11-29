@@ -16,7 +16,6 @@ use sha2::{Digest, Sha256};
 use sqlx::SqlitePool;
 use tauri::State;
 use tauri_plugin_opener::OpenerExt;
-use tauri_plugin_sql::DbInstances;
 use url::Url;
 
 use crate::{
@@ -25,7 +24,7 @@ use crate::{
         reconcile_external_plan_records_with_changes, ExternalEventChange, ExternalImportWindow,
         NormalizedExternalEvent,
     },
-    persistence::{database_pool, load_app_data_from_pool, save_plan_records},
+    persistence::{load_app_data_from_pool, save_plan_records},
 };
 
 const GOOGLE_CLIENT_ID_ENV: &str = "FRILDAY_GOOGLE_CLIENT_ID";
@@ -1152,11 +1151,9 @@ fn wait_for_callback(
 
 #[tauri::command]
 pub async fn google_calendar_get_state(
-    db_instances: State<'_, DbInstances>,
+    database: State<'_, SqlitePool>,
 ) -> Result<GoogleCalendarViewState, String> {
-    let pool = database_pool(&db_instances)
-        .await
-        .map_err(|error| error.to_string())?;
+    let pool = database.inner().clone();
     let config = load_config(&pool)
         .await
         .map_err(|error| error.to_string())?;
@@ -1167,11 +1164,9 @@ pub async fn google_calendar_get_state(
 #[tauri::command]
 pub async fn google_calendar_begin_auth(
     app: tauri::AppHandle,
-    db_instances: State<'_, DbInstances>,
+    database: State<'_, SqlitePool>,
 ) -> Result<GoogleCalendarViewState, String> {
-    let pool = database_pool(&db_instances)
-        .await
-        .map_err(|error| error.to_string())?;
+    let pool = database.inner().clone();
     let client_id =
         configured_client_id().ok_or_else(|| GoogleCalendarError::NotConfigured.to_string())?;
     let prepared = prepare_authorization(&client_id).map_err(|error| error.to_string())?;
@@ -1242,11 +1237,9 @@ pub async fn google_calendar_begin_auth(
 
 #[tauri::command]
 pub async fn google_calendar_refresh_calendars(
-    db_instances: State<'_, DbInstances>,
+    database: State<'_, SqlitePool>,
 ) -> Result<GoogleCalendarViewState, String> {
-    let pool = database_pool(&db_instances)
-        .await
-        .map_err(|error| error.to_string())?;
+    let pool = database.inner().clone();
     refresh_calendars_with_pool(&pool)
         .await
         .map_err(|error| error.to_string())
@@ -1254,12 +1247,10 @@ pub async fn google_calendar_refresh_calendars(
 
 #[tauri::command]
 pub async fn google_calendar_import(
-    db_instances: State<'_, DbInstances>,
+    database: State<'_, SqlitePool>,
     request: GoogleCalendarImportRequest,
 ) -> Result<GoogleCalendarImportOutput, String> {
-    let pool = database_pool(&db_instances)
-        .await
-        .map_err(|error| error.to_string())?;
+    let pool = database.inner().clone();
     let result = import_events_with_pool(&pool, request).await;
     if let Err(error) = &result {
         record_sync_error(&pool, error).await;
@@ -1269,12 +1260,10 @@ pub async fn google_calendar_import(
 
 #[tauri::command]
 pub async fn google_calendar_set_selection(
-    db_instances: State<'_, DbInstances>,
+    database: State<'_, SqlitePool>,
     request: GoogleCalendarSelectionRequest,
 ) -> Result<GoogleCalendarViewState, String> {
-    let pool = database_pool(&db_instances)
-        .await
-        .map_err(|error| error.to_string())?;
+    let pool = database.inner().clone();
     let mut config = load_config(&pool)
         .await
         .map_err(|error| error.to_string())?;
@@ -1335,11 +1324,9 @@ pub async fn google_calendar_set_selection(
 
 #[tauri::command]
 pub async fn google_calendar_disconnect(
-    db_instances: State<'_, DbInstances>,
+    database: State<'_, SqlitePool>,
 ) -> Result<GoogleCalendarViewState, String> {
-    let pool = database_pool(&db_instances)
-        .await
-        .map_err(|error| error.to_string())?;
+    let pool = database.inner().clone();
     let app_data = load_app_data_from_pool(&pool)
         .await
         .map_err(|error| error.to_string())?;
