@@ -2,9 +2,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::{FromRow, Sqlite, SqlitePool, Transaction};
 use tauri::State;
-use tauri_plugin_sql::{DbInstances, DbPool};
 
-pub const DB_URL: &str = "sqlite:daily_check.db";
 const LEGACY_STORAGE_MIGRATION_KEY: &str = "legacy_storage_migrated_v1";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -225,14 +223,6 @@ struct SettingRow {
     value: String,
 }
 
-pub(crate) async fn database_pool(db_instances: &DbInstances) -> Result<SqlitePool, String> {
-    let instances = db_instances.0.read().await;
-    match instances.get(DB_URL) {
-        Some(DbPool::Sqlite(pool)) => Ok(pool.clone()),
-        None => Err(format!("Database is not loaded: {DB_URL}")),
-    }
-}
-
 pub async fn initialize_schema(pool: &SqlitePool) -> Result<(), String> {
     let statements = [
         "CREATE TABLE IF NOT EXISTS settings_kv (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
@@ -319,17 +309,35 @@ pub async fn initialize_schema(pool: &SqlitePool) -> Result<(), String> {
             .fetch_all(pool)
             .await
             .map_err(|error| format!("Failed to inspect Plan schema: {error}"))?;
-    for (name, definition) in [
-        ("title", "TEXT"),
-        ("source_kind", "TEXT NOT NULL DEFAULT 'local'"),
-        ("source_provider_id", "TEXT"),
-        ("source_calendar_id", "TEXT"),
-        ("source_event_id", "TEXT"),
-        ("source_occurrence_id", "TEXT"),
-        ("source_availability", "TEXT NOT NULL DEFAULT 'present'"),
+    for (name, statement) in [
+        ("title", "ALTER TABLE plans ADD COLUMN title TEXT"),
+        (
+            "source_kind",
+            "ALTER TABLE plans ADD COLUMN source_kind TEXT NOT NULL DEFAULT 'local'",
+        ),
+        (
+            "source_provider_id",
+            "ALTER TABLE plans ADD COLUMN source_provider_id TEXT",
+        ),
+        (
+            "source_calendar_id",
+            "ALTER TABLE plans ADD COLUMN source_calendar_id TEXT",
+        ),
+        (
+            "source_event_id",
+            "ALTER TABLE plans ADD COLUMN source_event_id TEXT",
+        ),
+        (
+            "source_occurrence_id",
+            "ALTER TABLE plans ADD COLUMN source_occurrence_id TEXT",
+        ),
+        (
+            "source_availability",
+            "ALTER TABLE plans ADD COLUMN source_availability TEXT NOT NULL DEFAULT 'present'",
+        ),
     ] {
         if !plan_columns.iter().any(|column| column == name) {
-            sqlx::query(&format!("ALTER TABLE plans ADD COLUMN {name} {definition}"))
+            sqlx::query(statement)
                 .execute(pool)
                 .await
                 .map_err(|error| format!("Failed to migrate Plan schema: {error}"))?;
@@ -344,19 +352,29 @@ pub async fn initialize_schema(pool: &SqlitePool) -> Result<(), String> {
             .fetch_all(pool)
             .await
             .map_err(|error| format!("Failed to inspect time entry schema: {error}"))?;
-    for (name, definition) in [
-        ("paused_at", "TEXT"),
-        ("active_started_at", "TEXT"),
-        ("accumulated_millis", "INTEGER NOT NULL DEFAULT 0"),
-        ("plan_id", "TEXT"),
+    for (name, statement) in [
+        (
+            "paused_at",
+            "ALTER TABLE time_entries ADD COLUMN paused_at TEXT",
+        ),
+        (
+            "active_started_at",
+            "ALTER TABLE time_entries ADD COLUMN active_started_at TEXT",
+        ),
+        (
+            "accumulated_millis",
+            "ALTER TABLE time_entries ADD COLUMN accumulated_millis INTEGER NOT NULL DEFAULT 0",
+        ),
+        (
+            "plan_id",
+            "ALTER TABLE time_entries ADD COLUMN plan_id TEXT",
+        ),
     ] {
         if !columns.iter().any(|column| column == name) {
-            sqlx::query(&format!(
-                "ALTER TABLE time_entries ADD COLUMN {name} {definition}"
-            ))
-            .execute(pool)
-            .await
-            .map_err(|error| format!("Failed to migrate time entry schema: {error}"))?;
+            sqlx::query(statement)
+                .execute(pool)
+                .await
+                .map_err(|error| format!("Failed to migrate time entry schema: {error}"))?;
         }
     }
 
@@ -440,8 +458,8 @@ async fn backfill_historical_plans(pool: &SqlitePool) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn initialize_app_database(db_instances: State<'_, DbInstances>) -> Result<(), String> {
-    let pool = database_pool(&db_instances).await?;
+pub async fn initialize_app_database(database: State<'_, SqlitePool>) -> Result<(), String> {
+    let pool = database.inner().clone();
     initialize_schema(&pool).await
 }
 
@@ -596,8 +614,8 @@ fn plan_from_row(row: PlanRow) -> Result<PlanRecord, String> {
 }
 
 #[tauri::command]
-pub async fn load_app_data(db_instances: State<'_, DbInstances>) -> Result<AppData, String> {
-    let pool = database_pool(&db_instances).await?;
+pub async fn load_app_data(database: State<'_, SqlitePool>) -> Result<AppData, String> {
+    let pool = database.inner().clone();
     initialize_schema(&pool).await?;
     load_app_data_from_pool(&pool).await
 }
@@ -625,10 +643,10 @@ async fn migration_marker(pool: &SqlitePool) -> Result<Option<String>, String> {
 
 #[tauri::command]
 pub async fn get_migration_marker(
-    db_instances: State<'_, DbInstances>,
+    database: State<'_, SqlitePool>,
     key: String,
 ) -> Result<Option<String>, String> {
-    let pool = database_pool(&db_instances).await?;
+    let pool = database.inner().clone();
     migration_marker_for_key(&pool, &key).await
 }
 
@@ -643,10 +661,10 @@ async fn migration_marker_for_key(pool: &SqlitePool, key: &str) -> Result<Option
 
 #[tauri::command]
 pub async fn set_migration_marker(
-    db_instances: State<'_, DbInstances>,
+    database: State<'_, SqlitePool>,
     request: MetadataRequest,
 ) -> Result<(), String> {
-    let pool = database_pool(&db_instances).await?;
+    let pool = database.inner().clone();
     sqlx::query(
         "INSERT INTO app_meta (key, value) VALUES (?, ?)
          ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -660,16 +678,14 @@ pub async fn set_migration_marker(
 }
 
 async fn has_existing_data(pool: &SqlitePool) -> Result<bool, String> {
-    let tables = [
-        "tasks",
-        "completions",
-        "plans",
-        "time_entries",
-        "task_daily_memos",
-    ];
-    for table in tables {
-        let query = format!("SELECT EXISTS(SELECT 1 FROM {table} LIMIT 1)");
-        let has_rows: i64 = sqlx::query_scalar(&query)
+    for statement in [
+        "SELECT EXISTS(SELECT 1 FROM tasks LIMIT 1)",
+        "SELECT EXISTS(SELECT 1 FROM completions LIMIT 1)",
+        "SELECT EXISTS(SELECT 1 FROM plans LIMIT 1)",
+        "SELECT EXISTS(SELECT 1 FROM time_entries LIMIT 1)",
+        "SELECT EXISTS(SELECT 1 FROM task_daily_memos LIMIT 1)",
+    ] {
+        let has_rows: i64 = sqlx::query_scalar(statement)
             .fetch_one(pool)
             .await
             .map_err(|error| format!("Failed to inspect existing app data: {error}"))?;
@@ -1029,20 +1045,17 @@ async fn import_app_data(
 
 #[tauri::command]
 pub async fn import_legacy_app_data(
-    db_instances: State<'_, DbInstances>,
+    database: State<'_, SqlitePool>,
     data: AppData,
 ) -> Result<LegacyMigrationOutput, String> {
-    let pool = database_pool(&db_instances).await?;
+    let pool = database.inner().clone();
     initialize_schema(&pool).await?;
     import_app_data(&pool, &data).await
 }
 
 #[tauri::command]
-pub async fn save_task(
-    db_instances: State<'_, DbInstances>,
-    task: TaskRecord,
-) -> Result<(), String> {
-    let pool = database_pool(&db_instances).await?;
+pub async fn save_task(database: State<'_, SqlitePool>, task: TaskRecord) -> Result<(), String> {
+    let pool = database.inner().clone();
     let mut transaction = pool
         .begin()
         .await
@@ -1055,11 +1068,8 @@ pub async fn save_task(
 }
 
 #[tauri::command]
-pub async fn save_plan(
-    db_instances: State<'_, DbInstances>,
-    plan: PlanRecord,
-) -> Result<(), String> {
-    let pool = database_pool(&db_instances).await?;
+pub async fn save_plan(database: State<'_, SqlitePool>, plan: PlanRecord) -> Result<(), String> {
+    let pool = database.inner().clone();
     let mut transaction = pool
         .begin()
         .await
@@ -1072,11 +1082,8 @@ pub async fn save_plan(
 }
 
 #[tauri::command]
-pub async fn delete_plan(
-    db_instances: State<'_, DbInstances>,
-    plan_id: String,
-) -> Result<(), String> {
-    let pool = database_pool(&db_instances).await?;
+pub async fn delete_plan(database: State<'_, SqlitePool>, plan_id: String) -> Result<(), String> {
+    let pool = database.inner().clone();
     sqlx::query("DELETE FROM plans WHERE id = ?")
         .bind(plan_id)
         .execute(&pool)
@@ -1087,10 +1094,10 @@ pub async fn delete_plan(
 
 #[tauri::command]
 pub async fn set_task_active(
-    db_instances: State<'_, DbInstances>,
+    database: State<'_, SqlitePool>,
     request: TaskActiveRequest,
 ) -> Result<(), String> {
-    let pool = database_pool(&db_instances).await?;
+    let pool = database.inner().clone();
     sqlx::query("UPDATE tasks SET is_active = ? WHERE id = ?")
         .bind(if request.is_active { 1_i64 } else { 0_i64 })
         .bind(request.task_id)
@@ -1101,18 +1108,18 @@ pub async fn set_task_active(
 }
 
 #[tauri::command]
-pub async fn delete_task(
-    db_instances: State<'_, DbInstances>,
-    task_id: String,
-) -> Result<(), String> {
-    let pool = database_pool(&db_instances).await?;
+pub async fn delete_task(database: State<'_, SqlitePool>, task_id: String) -> Result<(), String> {
+    let pool = database.inner().clone();
     let mut transaction = pool
         .begin()
         .await
         .map_err(|error| format!("Failed to begin app data transaction: {error}"))?;
-    for table in ["completions", "time_entries", "task_daily_memos"] {
-        let query = format!("DELETE FROM {table} WHERE task_id = ?");
-        sqlx::query(&query)
+    for statement in [
+        "DELETE FROM completions WHERE task_id = ?",
+        "DELETE FROM time_entries WHERE task_id = ?",
+        "DELETE FROM task_daily_memos WHERE task_id = ?",
+    ] {
+        sqlx::query(statement)
             .bind(&task_id)
             .execute(&mut *transaction)
             .await
@@ -1136,10 +1143,10 @@ pub async fn delete_task(
 
 #[tauri::command]
 pub async fn set_completion(
-    db_instances: State<'_, DbInstances>,
+    database: State<'_, SqlitePool>,
     request: CompletionStateRequest,
 ) -> Result<(), String> {
-    let pool = database_pool(&db_instances).await?;
+    let pool = database.inner().clone();
     if request.completed {
         sqlx::query(
             "INSERT INTO completions (task_id, plan_id, date) VALUES (?, ?, ?)
@@ -1165,10 +1172,10 @@ pub async fn set_completion(
 
 #[tauri::command]
 pub async fn save_time_entries(
-    db_instances: State<'_, DbInstances>,
+    database: State<'_, SqlitePool>,
     entries: Vec<TimeEntryRecord>,
 ) -> Result<(), String> {
-    let pool = database_pool(&db_instances).await?;
+    let pool = database.inner().clone();
     let mut transaction = pool
         .begin()
         .await
@@ -1184,10 +1191,10 @@ pub async fn save_time_entries(
 
 #[tauri::command]
 pub async fn save_task_daily_memo(
-    db_instances: State<'_, DbInstances>,
+    database: State<'_, SqlitePool>,
     memo: TaskDailyMemoRecord,
 ) -> Result<(), String> {
-    let pool = database_pool(&db_instances).await?;
+    let pool = database.inner().clone();
     if memo.text.trim().is_empty() {
         sqlx::query("DELETE FROM task_daily_memos WHERE task_id = ? AND date = ?")
             .bind(memo.task_id)
@@ -1211,10 +1218,10 @@ pub async fn save_task_daily_memo(
 
 #[tauri::command]
 pub async fn get_setting(
-    db_instances: State<'_, DbInstances>,
+    database: State<'_, SqlitePool>,
     key: String,
 ) -> Result<Option<Value>, String> {
-    let pool = database_pool(&db_instances).await?;
+    let pool = database.inner().clone();
     let row =
         sqlx::query_as::<_, SettingRow>("SELECT value FROM settings_kv WHERE key = ? LIMIT 1")
             .bind(key)
@@ -1230,10 +1237,10 @@ pub async fn get_setting(
 
 #[tauri::command]
 pub async fn set_setting(
-    db_instances: State<'_, DbInstances>,
+    database: State<'_, SqlitePool>,
     request: SettingRequest,
 ) -> Result<(), String> {
-    let pool = database_pool(&db_instances).await?;
+    let pool = database.inner().clone();
     let value = serde_json::to_string(&request.value)
         .map_err(|error| format!("Failed to encode setting: {error}"))?;
     sqlx::query(
