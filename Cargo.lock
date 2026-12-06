@@ -1340,7 +1340,7 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
- "sha2 0.10.9",
+ "sha2 0.11.2",
  "sqlx",
  "tauri",
  "tauri-build",
