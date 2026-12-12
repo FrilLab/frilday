@@ -18,6 +18,27 @@ delivery adapter, not a prerequisite for the desktop application.
   core to a specific runtime.
 - Avoid infrastructure without a concrete release benefit.
 
+## Delivery strategy (approved direction, not implemented platform support)
+
+Desktop-first, local-first, timer-first and cross-platform by design.
+
+- Desktop: existing Tauri + React + SQLite; primary release surface.
+- Mobile: React Native preferred, subject to a narrow native Rust binding
+  spike. Native module/FFI and database/notification adapters are platform
+  concerns. Do not assume Tauri commands can be reused directly.
+- Web: React; evaluate a WASM bridge and browser-local storage (IndexedDB or
+  OPFS candidates) before implementation. API delivery is optional, not a
+  prerequisite for offline core workflows.
+- Axum: separate optional delivery adapter; remote persistence, accounts and
+  cross-device synchronization require a separately approved design.
+
+Keep one authoritative Rust domain implementation with equivalent fixtures at
+each boundary. Share stable contracts, semantic tokens, locale resources and
+actual reusable React DOM components between desktop/web only when needed;
+React Native uses platform-appropriate UI. Do not add empty packages or
+scaffold mobile/web ahead of their release gate. No claim of feature or storage
+parity until demonstrated on each advertised platform.
+
 ## High-level structure
 
 ```text
@@ -39,9 +60,8 @@ crates/
 React → Tauri adapter → frilday-core → SQLite adapter
 ```
 
-This is the intended desktop v0.1 boundary. Once domain extraction is
-complete, the desktop application will use Tauri for native capabilities,
-`frilday-core` for reusable domain rules, and the SQLite adapter for local
+This is the desktop v0.1 boundary. Tauri handles native capabilities,
+`frilday-core` owns reusable domain rules, and the SQLite adapter owns local
 persistence. Desktop v0.1 does **not** require a local Axum HTTP server.
 
 The desktop Tauri adapter now translates the persisted `Task`, `Completion`,
@@ -174,6 +194,33 @@ The Axum server can later provide cloud delivery and synchronization. It is a
 separate adapter and must not be inserted into the desktop v0.1 runtime just
 to mirror a future API.
 
+## Planned desktop extensions
+
+The following are implementation targets, not claims of existing functionality.
+See [ROADMAP.md](ROADMAP.md) for dependencies and validation gates and
+[DOMAIN_MODEL.md](DOMAIN_MODEL.md) for the additive contracts.
+
+- Active timer: the main window, Mini Timer, tray/menu bar and Quick Actions
+  observe and command a single durable Session authority through the Tauri
+  adapter. The dial is presentation; its 60-minute cycle is distinct from
+  goal progress. Repaint timers never own elapsed time. Preserve pause,
+  overtime, restart recovery, independent Completion and existing session
+  transition policy. Define close versus quit, opt-in always-on-top and
+  shortcut behavior; OS capabilities may differ.
+- Daily Reading, Journal and Reminder: core owns reusable recurrence, identity,
+  acknowledgement and due rules. Adapter persists user text, resolves local
+  date/timezone and schedules OS notifications using stable occurrence keys.
+  Reconcile edits and cancellations idempotently; snooze and late delivery
+  cannot create duplicate tracked time. Document denied permissions, OS
+  scheduling guarantees and app-closed limitations. No private text in logs
+  or remote telemetry; use privacy-safe notification previews.
+- Storage: preserve existing database filename, keys and legacy memo mapping.
+  Add only justified migrations, transactional/versioned export and restore,
+  and tests against old and new fixtures. Keep credentials in platform secure
+  storage; backup excludes secrets and native notification handles.
+- Review: use existing core aggregates; daily records join by stable IDs/date
+  without duplicating Session duration or creating opaque productivity scores.
+
 ## Layer responsibilities
 
 ### `apps/desktop`
@@ -228,13 +275,16 @@ Web.
 
 ## Development direction
 
-1. Keep the desktop-first experience buildable and useful.
-2. Extract reusable domain rules into `crates/frilday-core`.
-3. Keep Tauri, SQLite, and any future HTTP implementation behind adapters.
-4. Add Axum routes only when the separate server delivery path has a concrete
-   release or integration need.
-5. Add remote persistence and synchronization after the local-first desktop
-   loop is stable.
+1. Complete existing foundation/migration and calendar validation.
+2. Refine Desktop shell, Visual Timer and native surfaces; validate.
+3. Add daily-life features; integrate existing Review and backup issues.
+4. Validate the packaged desktop product and engineering/release requirements.
+5. Only then validate and implement React Native mobile, then React web, with
+   common core fixtures and platform-specific storage/lifecycle tests.
+6. Consider remote persistence and synchronization only under a separate
+   approved scope.
+
+The authoritative issue sequence is in [ROADMAP.md](ROADMAP.md).
 
 ## Design principles
 
