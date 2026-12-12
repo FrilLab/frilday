@@ -14,8 +14,8 @@ delivery adapter, not a prerequisite for the desktop application.
 - Release and refine the local-first desktop experience first.
 - Keep planned-time and actual-time rules reusable across delivery adapters.
 - Keep UI and transport layers thin.
-- Leave room for future mobile, web, and cloud delivery without coupling the
-  core to a specific runtime.
+- Leave room for future mobile and optional service delivery without coupling
+  the core to a specific runtime.
 - Avoid infrastructure without a concrete release benefit.
 
 ## Delivery strategy (approved direction, not implemented platform support)
@@ -26,18 +26,23 @@ Desktop-first, local-first, timer-first and cross-platform by design.
 - Mobile: React Native preferred, subject to a narrow native Rust binding
   spike. Native module/FFI and database/notification adapters are platform
   concerns. Do not assume Tauri commands can be reused directly.
-- Web: React; evaluate a WASM bridge and browser-local storage (IndexedDB or
-  OPFS candidates) before implementation. API delivery is optional, not a
-  prerequisite for offline core workflows.
+- Product clients are installed Desktop and Mobile only. Browser apps, PWAs,
+  web-specific WASM bridges and browser storage are out of scope.
 - Axum: separate optional delivery adapter; remote persistence, accounts and
   cross-device synchronization require a separately approved design.
 
 Keep one authoritative Rust domain implementation with equivalent fixtures at
-each boundary. Share stable contracts, semantic tokens, locale resources and
-actual reusable React DOM components between desktop/web only when needed;
-React Native uses platform-appropriate UI. Do not add empty packages or
-scaffold mobile/web ahead of their release gate. No claim of feature or storage
-parity until demonstrated on each advertised platform.
+each boundary. Share stable contracts, semantic tokens and locale resources
+only when needed; React Native uses platform-appropriate UI. Do not add empty
+packages or scaffold mobile ahead of its release gate. No claim of feature or
+storage parity until demonstrated on each advertised platform.
+
+Local scheduling must not depend on internet connectivity, remote push,
+accounts or Axum. Each OS adapter owns notification permissions and scheduling,
+including background/lock, restart/reboot reconciliation, and explicit missed
+or delayed reminders. Distinguish normal background operation from force-stop,
+full quit, power-off and OS battery restrictions; do not promise exact or
+unconditional delivery where the OS does not support it.
 
 ## High-level structure
 
@@ -181,7 +186,7 @@ local timer and existing FrilDay data remain usable.
 ### Future server delivery
 
 ```text
-Desktop / Mobile / Web
+Desktop / Mobile
             ↓ HTTP
       Axum server adapter
             ↓
@@ -270,8 +275,7 @@ apps/desktop ─┐
 apps/server  ─┘
 ```
 
-`frilday-core` must not know whether it is used by Desktop, Server, Mobile, or
-Web.
+`frilday-core` must not know whether it is used by Desktop, Server or Mobile.
 
 ## Development direction
 
@@ -279,8 +283,8 @@ Web.
 2. Refine Desktop shell, Visual Timer and native surfaces; validate.
 3. Add daily-life features; integrate existing Review and backup issues.
 4. Validate the packaged desktop product and engineering/release requirements.
-5. Only then validate and implement React Native mobile, then React web, with
-   common core fixtures and platform-specific storage/lifecycle tests.
+5. Only then validate and implement React Native mobile, with common core
+   fixtures and platform-specific storage, lifecycle and offline reminder tests.
 6. Consider remote persistence and synchronization only under a separate
    approved scope.
 
