@@ -178,3 +178,46 @@ The explicit parity refinements from the stable domain model are that invalid
 planned durations are rejected by core, date constraints are applied without
 UTC conversion, and range statistics honor the routine's start/active
 eligibility rule.
+
+## Planned additive daily-life contracts (not yet implemented)
+
+These extensions are requirements for the issues in [ROADMAP.md](ROADMAP.md),
+not a description of the current schema. Preserve all decisions and invariants
+above; implement only with tested non-destructive migrations.
+
+- **Visual Timer** is a view of Session state, not a new aggregate. A
+  60-minute elapsed dial wraps per hour with explicit total elapsed hours;
+  remaining/goal progress uses the actual Plan target. No target automatically
+  ends a Session. Ad-hoc actual time, if supported, remains unplanned rather
+  than inventing a Plan. Main window, mini window and tray command the same
+  Session authority.
+- **JournalEntry**: stable ID, local record date, creation/update timestamps,
+  user text, optional links to Routine/Plan/Session. Multiple entries per day.
+  Preserve existing TaskDailyMemo association and content via explicit mapping
+  or compatible persistence; never replace it with a singleton daily memo.
+  A timeline projects dated entries and Sessions without duplicating minutes.
+  Deleting a note must not delete its linked execution history.
+- **ReadingItem / ReadingLog**: user-owned text, optional title/source and
+  translation, recurrence, ordering and archive state; acknowledgement keyed
+  by stable item and local occurrence date. Repeated mark/unmark is idempotent.
+  Edits or archiving preserve prior reading history. Acknowledgement alone is
+  not a Session, Completion or positive planned duration.
+- **Local scheduled intent / Reminder**: allow a standalone date-specific
+  executable Plan with positive duration and optional time-of-day; non-time-
+  budget obligations target a reminder without fabricating a zero-minute Plan.
+  A reminder definition targets a stable entity/occurrence and has a due rule,
+  optional snooze and enabled state. Resolve wall time/timezone, DST gaps/folds,
+  reschedules and missed reminders explicitly at the adapter boundary; core
+  owns deterministic recurrence/identity/due rules. Platform notification IDs
+  and permission state remain adapter-owned. Delivery/acknowledgement never
+  implies tracked time, and imported calendar history/source rules still apply.
+- **Review** keeps planned, actual and variance authoritative; daily records
+  are contextual projections, not extra Session duration or a score. Existing
+  start-date attribution for overnight work remains until a separately tested
+  domain decision changes it.
+
+Persist stable IDs and preserve historical snapshots across edits, archive,
+restore and future clients. Version portable data and validate all references
+before transactional restore. Exclude OAuth credentials, secure-store secrets
+and OS notification handles; reconcile notification schedules after restore.
+Cross-device synchronization and conflict rules are explicitly deferred.
