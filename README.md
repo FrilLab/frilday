@@ -45,10 +45,12 @@ domain vocabulary and legacy-record mapping are documented in
 ## Product direction
 
 Desktop-first (Tauri + React), local-first, timer-first and cross-platform by
-design. React Native is the preferred future mobile candidate and React the
-future web target; both depend on validated integration with the same Rust
-core. Neither is shipped or scaffolded by this roadmap. No required account
-or server, and no implicit cross-device synchronization.
+design. The only product clients are installed desktop and mobile apps.
+React Native is the preferred future mobile candidate, subject to validated
+integration with the same Rust core. Mobile is not yet shipped or scaffolded.
+No browser/PWA deliverable, required account or server, or implicit cross-device
+synchronization. Local OS reminders must work without internet within documented
+platform permission and scheduling limits.
 
 See [design guidance](docs/DESIGN.md), [development roadmap](docs/ROADMAP.md)
 and [FrilLab Engineering Standard](https://github.com/FrilLab/Engineering-Standard).
