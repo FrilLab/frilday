@@ -49,13 +49,14 @@ Review emphasizes planned time, actual time and variance in readable text,
 with simple visual comparisons when helpful. Completion is secondary. No
 opaque productivity score, social ranking or shame-based messaging.
 
-## Other platforms
+## Mobile experience
 
 Desktop ships first. React Native mobile prioritizes touch, safe areas,
-native navigation and OS lifecycle; React web prioritizes responsive DOM,
-keyboard and browser capabilities. Share semantic tokens, terminology,
-contracts and existing real component reuse, not identical layouts or
-speculative UI packages. Test accessibility and privacy per platform.
+native navigation and OS lifecycle. Share semantic tokens, terminology and
+contracts, not identical layouts or speculative UI packages. Test accessibility
+and privacy per platform. Desktop and Mobile are the only product clients.
+Expose reminder permission, missed/delayed status and scheduling limitations
+without requiring a network connection.
 
 ## Review checklist
 
