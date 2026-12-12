@@ -52,20 +52,26 @@ limitations, not reasons to lower validation. Do not change existing protected
 main, CI or release controls to make checks pass. Use human-approved publication,
 reviewed tags, checksums and provenance. Keep a repository-owned changelog.
 
-## P2 — Cross-platform delivery (#88), gated by #28
+## P2 — Mobile delivery (#88), gated by #28
 
 - [#97](https://github.com/FrilLab/frilday/issues/97): React Native binding spike and mobile delivery.
-- [#98](https://github.com/FrilLab/frilday/issues/98): React web WASM/storage spike and web delivery after mobile stage.
-- [#101](https://github.com/FrilLab/frilday/issues/101): mandatory platform parity validation.
+- [#101](https://github.com/FrilLab/frilday/issues/101): mandatory desktop/mobile parity validation.
 
-React Native is preferred, not a commitment to a binding library. React web
-storage and WASM/API choices require evidence. Reuse Rust domain rules, versioned
-portable data and parity fixtures; native permissions, lifecycle and storage
-remain adapters. No empty packages, speculative shared UI or parallel
-implementation before Desktop validation. Advertise only tested OS/browser
-targets. Without separate sync implementation, local device datasets are
-independent. Cloud sync, widgets, watch support and long-range goals are
-deferred; do not add infrastructure until justified.
+Desktop and mobile are the only product clients. The former web delivery
+issue #98 is cancelled (not planned) and is not a dependency. No browser
+app, PWA, web-specific binding or browser persistence work is planned.
+
+React Native is preferred, not a commitment to a binding library. Reuse Rust
+domain rules, versioned portable data and parity fixtures; native permissions,
+lifecycle and storage remain adapters. Prove offline local reminders without
+server/push dependency on real supported devices, including background/lock,
+restart/reboot reconciliation, denied permission and OS scheduling limits.
+Do not guarantee delivery after force-stop, power-off or where OS policies
+prevent it. No empty packages, speculative shared UI or mobile implementation
+before Desktop validation. Advertise only tested OS targets. Without separate
+sync implementation, local device datasets are independent. Cloud sync,
+widgets, watch support and long-range goals are deferred; do not add
+infrastructure until justified.
 
 ## Working rules
 
