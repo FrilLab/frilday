@@ -12,7 +12,9 @@ Plan → Execute → Track → Review → Adjust
 
 Completion is useful context, but it is secondary to time investment. The
 desktop v0.1 release is local-first, and the active timer plus today's
-executable plan are the primary product surface.
+executable plan are the primary product surface. The approved direction adds
+visual timing, native desktop controls, daily reading, journal and reminders
+without replacing the core time-planning loop.
 
 ## Workspace
 
@@ -39,6 +41,18 @@ The server is not required for the desktop runtime. See
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the layer boundaries. The
 domain vocabulary and legacy-record mapping are documented in
 [docs/DOMAIN_MODEL.md](docs/DOMAIN_MODEL.md).
+
+## Product direction
+
+Desktop-first (Tauri + React), local-first, timer-first and cross-platform by
+design. React Native is the preferred future mobile candidate and React the
+future web target; both depend on validated integration with the same Rust
+core. Neither is shipped or scaffolded by this roadmap. No required account
+or server, and no implicit cross-device synchronization.
+
+See [design guidance](docs/DESIGN.md), [development roadmap](docs/ROADMAP.md)
+and [FrilLab Engineering Standard](https://github.com/FrilLab/Engineering-Standard).
+The roadmap distinguishes planned capabilities from implemented status.
 
 ## Rust validation
 
