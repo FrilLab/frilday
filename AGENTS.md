@@ -19,17 +19,19 @@ changing code.
 ## Product and delivery principles
 
 - Desktop-first: finish and validate Tauri + React desktop before delivering
-  mobile or web. Desktop is a first-class product, not a stretched phone UI.
+  mobile. Desktop is a first-class product, not a stretched phone UI.
 - Local-first: plans, timing, reading, journal and review work without an
   account, network, cloud or local HTTP server. Optional integrations may fail
-  without blocking local work.
+  without blocking local work. Reminders use local OS scheduling without
+  internet or push infrastructure; document permission and OS delivery limits.
 - Timer-first: emphasize a 60-minute elapsed dial, readable elapsed/remaining
   time and uncapped overtime. Mini Timer, tray/menu bar and Quick Actions
   control the same durable Session; no independent timer state authority.
-- Cross-platform by design: React Native is the preferred mobile candidate;
-  React is the web target. Rust remains the single source of domain rules.
-  Validate native/WASM bindings before adopting a library; share contracts,
-  design tokens and UI only where a real consumer exists.
+- Cross-platform by design: Desktop and Mobile are the only product clients.
+  React Native is the preferred mobile candidate. Rust remains the single
+  source of domain rules. Validate native bindings before adopting a library;
+  share contracts and design tokens only where a real consumer exists.
+  Browser apps, PWAs and web-specific bindings are out of scope.
 - Daily Reading, Journal and Reminder reinforce the daily loop. Reading or
   completing an obligation never fabricates elapsed time; protect private
   notes, user-owned text and historical data. Review remains planned vs actual.
