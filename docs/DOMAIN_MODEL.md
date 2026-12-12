@@ -209,7 +209,9 @@ above; implement only with tested non-destructive migrations.
   optional snooze and enabled state. Resolve wall time/timezone, DST gaps/folds,
   reschedules and missed reminders explicitly at the adapter boundary; core
   owns deterministic recurrence/identity/due rules. Platform notification IDs
-  and permission state remain adapter-owned. Delivery/acknowledgement never
+  and permission state remain adapter-owned. Local due rules and scheduling
+  must not require a network or remote push; adapters reconcile missed/delayed
+  occurrences and restart/reboot according to OS capabilities. Delivery/acknowledgement never
   implies tracked time, and imported calendar history/source rules still apply.
 - **Review** keeps planned, actual and variance authoritative; daily records
   are contextual projections, not extra Session duration or a score. Existing
