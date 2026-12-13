@@ -42,6 +42,25 @@ changing code.
 - Follow the [roadmap and validation gates](docs/ROADMAP.md). Do not add empty
   packages, speculative adapters, dependencies or directories.
 
+## Accountless identity, recovery and operating cost
+
+- The approved foundation is per-installation Device Key plus a user-held
+  Recovery Key. Generate random installation and vault IDs; UUIDs are
+  identifiers, not authentication. Keep device private keys in platform
+  secure storage; separate authentication keys from vault encryption keys.
+- Use a reviewed threat model and standard cryptographic protocols/libraries.
+  Never invent crypto or require registration, OAuth, personal profile or
+  hardware fingerprint for base use. Recovery requires surviving ciphertext;
+  a fresh installation enrolls a new device key.
+- Local features, encrypted backup/restore, future direct device pairing
+  and LAN synchronization stay free and independent of FrilLab servers.
+  Managed Cloud Sync is a deferred, opt-in paid service (#103), not a release
+  prerequisite. No hosting, billing or account infrastructure is approved now.
+  Service failure or subscription expiry must not lock local data or export.
+- Follow #105 key design before encrypted backup #26; pairing and LAN sync
+  follow desktop/mobile validation #101, with mandatory trust validation #108
+  before any separately approved cloud implementation.
+
 ## Product anti-goals
 
 Do not introduce work that turns FrilDay into a generic Todo, habit,
