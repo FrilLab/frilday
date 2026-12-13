@@ -226,6 +226,42 @@ See [ROADMAP.md](ROADMAP.md) for dependencies and validation gates and
 - Review: use existing core aggregates; daily records join by stable IDs/date
   without duplicating Session duration or creating opaque productivity scores.
 
+## Accountless device trust and recovery (approved direction, not implemented)
+
+The local application does not require registration or an online identity.
+The approved foundation (#104/#105) separates:
+
+- Random Vault ID and installation Device ID: identifiers, not credentials.
+- Device key pair: proof of possession and device trust; private material
+  is protected by platform secure storage.
+- Vault encryption key(s): protect data exchanged/backed up, with reviewed
+  wrapping, versioning, rotation and revocation rules.
+- High-entropy user-held Recovery Key: unlocks surviving encrypted backup
+  material; it is not a device credential and cannot recreate missing data.
+
+The key lifecycle and threat model must be reviewed before implementing
+encrypted local backup #26. A restored installation gets a new device
+identity. Never export device private keys, OAuth tokens or unwrapped vault
+secrets. Use vetted standard cryptographic libraries and authenticated
+encryption. Backup encryption does not itself establish SQLite at-rest
+encryption; document the actual protection scope.
+
+After mobile parity #101, #106 implements accountless authenticated local
+pairing with explicit approval and expiring, one-time invitations. #107 adds
+free LAN synchronization without a FrilLab relay or internet requirement.
+Define conflicts, idempotency, tombstones, overlapping offline Sessions and
+reminder ownership; retain history and reconcile rather than claiming a
+global single active Session across disconnected devices. Revocation limits
+future access but cannot erase previously copied data. #108 is the mandatory
+security and recovery validation.
+
+Managed Cloud Sync (#103) is a deferred optional paid service, only after
+#108 and separate cost, security and entitlement approval. Client-held keys,
+end-to-end encrypted content and minimized service metadata are required.
+No infrastructure deployment or billing integration is approved now.
+Local features and export remain available during outages or subscription
+expiry. Keep the existing Axum adapter outside the required app runtime.
+
 ## Layer responsibilities
 
 ### `apps/desktop`
