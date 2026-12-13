@@ -56,6 +56,15 @@ See [design guidance](docs/DESIGN.md), [development roadmap](docs/ROADMAP.md)
 and [FrilLab Engineering Standard](https://github.com/FrilLab/Engineering-Standard).
 The roadmap distinguishes planned capabilities from implemented status.
 
+## Privacy and cost direction
+
+The approved foundation for future device trust and recovery is a per-device
+key pair and user-held Recovery Key. No required account or personal profile.
+Local features, encrypted backups, future direct pairing and LAN sync remain
+free. Managed Cloud Sync is a deferred optional paid service; no mandatory
+FrilLab server. Recovery requires a surviving encrypted backup. These are
+roadmap commitments, not claims of shipped synchronization or encryption.
+
 ## Rust validation
 
 The repository-level Cargo workspace includes the core crate, future server
