@@ -69,9 +69,39 @@ restart/reboot reconciliation, denied permission and OS scheduling limits.
 Do not guarantee delivery after force-stop, power-off or where OS policies
 prevent it. No empty packages, speculative shared UI or mobile implementation
 before Desktop validation. Advertise only tested OS targets. Without separate
-sync implementation, local device datasets are independent. Cloud sync,
-widgets, watch support and long-range goals are deferred; do not add
+sync implementation, local device datasets are independent. Widgets, watch support and long-range goals are deferred; do not add
 infrastructure until justified.
+
+## Accountless trust and free local synchronization (#104)
+
+- [#105](https://github.com/FrilLab/frilday/issues/105): key lifecycle,
+  threat model and recovery design before encrypted backup #26.
+- [#26](https://github.com/FrilLab/frilday/issues/26): free versioned local
+  encrypted backup/restore with user-held Recovery Key and legacy preservation.
+- [#106](https://github.com/FrilLab/frilday/issues/106): authenticated local
+  QR device pairing after #26 and mobile parity #101.
+- [#107](https://github.com/FrilLab/frilday/issues/107): free conflict-safe
+  LAN synchronization after #106.
+- [#108](https://github.com/FrilLab/frilday/issues/108): mandatory trust,
+  recovery and LAN validation before cloud design/implementation proceeds.
+
+Device keys + Recovery Key are the approved foundation, not shipped
+functionality. No required registration or personal profile. UUIDs identify;
+keys authenticate. Recovery requires a retained encrypted backup. No mandatory
+FrilLab service, relay, remote identity or speculative infrastructure.
+Only key design and encrypted backup are in the initial desktop release
+scope; pairing and sync do not block desktop/mobile parity.
+
+## Deferred — optional paid Cloud Sync (#103)
+
+[#103](https://github.com/FrilLab/frilday/issues/103) records the decision
+to offer managed remote synchronization as a future opt-in paid service.
+No hosting, billing or cloud implementation is approved now. After #108,
+require separate approval of threat model, E2EE, metadata minimization,
+storage/traffic/retention quotas, abuse and cost ceilings, payment and
+entitlement rules. Pricing is not set. Subscription expiry or service
+failure must not lock or delete local data or prevent export. Local
+capabilities, backup/restore, pairing and LAN sync remain free.
 
 ## Working rules
 
