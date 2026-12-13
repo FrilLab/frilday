@@ -223,3 +223,20 @@ restore and future clients. Version portable data and validate all references
 before transactional restore. Exclude OAuth credentials, secure-store secrets
 and OS notification handles; reconcile notification schedules after restore.
 Cross-device synchronization and conflict rules are explicitly deferred.
+
+## Planned identity and recovery boundary
+
+The approved foundation (#104/#105) is device-key trust plus a user-held
+Recovery Key. Random installation and vault IDs identify, but do not authorize.
+Device credentials, cryptographic key wrapping and secure storage remain
+outside pure domain rules. Restoring data preserves entity IDs and history
+but creates a fresh device identity. The backup envelope is versioned and
+authenticated; a recovery key without surviving ciphertext is insufficient.
+Device private keys, provider tokens and unwrapped vault keys are excluded.
+
+Future local sync must preserve durable entity identities and distinguish
+history from synchronization metadata. Define conflict and deletion policies
+before implementation, including concurrent edits, duplicate delivery,
+overlapping offline Sessions and per-device reminders. Existing single-open-
+Session policy remains local to each installation until reconciliation.
+No network, account or paid entitlement is required for local operations.
