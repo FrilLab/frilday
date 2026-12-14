@@ -12,7 +12,9 @@ Plan → Execute → Track → Review → Adjust
 
 Completion is useful context, but it is secondary to time investment. The
 desktop v0.1 release is local-first, and the active timer plus today's
-executable plan are the primary product surface.
+executable plan are the primary product surface. The approved direction adds
+visual timing, native desktop controls, daily reading, journal and reminders
+without replacing the core time-planning loop.
 
 ## Workspace
 
@@ -39,6 +41,29 @@ The server is not required for the desktop runtime. See
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the layer boundaries. The
 domain vocabulary and legacy-record mapping are documented in
 [docs/DOMAIN_MODEL.md](docs/DOMAIN_MODEL.md).
+
+## Product direction
+
+Desktop-first (Tauri + React), local-first, timer-first and cross-platform by
+design. The only product clients are installed desktop and mobile apps.
+React Native is the preferred future mobile candidate, subject to validated
+integration with the same Rust core. Mobile is not yet shipped or scaffolded.
+No browser/PWA deliverable, required account or server, or implicit cross-device
+synchronization. Local OS reminders must work without internet within documented
+platform permission and scheduling limits.
+
+See [design guidance](docs/DESIGN.md), [development roadmap](docs/ROADMAP.md)
+and [FrilLab Engineering Standard](https://github.com/FrilLab/Engineering-Standard).
+The roadmap distinguishes planned capabilities from implemented status.
+
+## Privacy and cost direction
+
+The approved foundation for future device trust and recovery is a per-device
+key pair and user-held Recovery Key. No required account or personal profile.
+Local features, encrypted backups, future direct pairing and LAN sync remain
+free. Managed Cloud Sync is a deferred optional paid service; no mandatory
+FrilLab server. Recovery requires a surviving encrypted backup. These are
+roadmap commitments, not claims of shipped synchronization or encryption.
 
 ## Rust validation
 

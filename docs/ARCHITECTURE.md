@@ -14,9 +14,35 @@ delivery adapter, not a prerequisite for the desktop application.
 - Release and refine the local-first desktop experience first.
 - Keep planned-time and actual-time rules reusable across delivery adapters.
 - Keep UI and transport layers thin.
-- Leave room for future mobile, web, and cloud delivery without coupling the
-  core to a specific runtime.
+- Leave room for future mobile and optional service delivery without coupling
+  the core to a specific runtime.
 - Avoid infrastructure without a concrete release benefit.
+
+## Delivery strategy (approved direction, not implemented platform support)
+
+Desktop-first, local-first, timer-first and cross-platform by design.
+
+- Desktop: existing Tauri + React + SQLite; primary release surface.
+- Mobile: React Native preferred, subject to a narrow native Rust binding
+  spike. Native module/FFI and database/notification adapters are platform
+  concerns. Do not assume Tauri commands can be reused directly.
+- Product clients are installed Desktop and Mobile only. Browser apps, PWAs,
+  web-specific WASM bridges and browser storage are out of scope.
+- Axum: separate optional delivery adapter; remote persistence, accounts and
+  cross-device synchronization require a separately approved design.
+
+Keep one authoritative Rust domain implementation with equivalent fixtures at
+each boundary. Share stable contracts, semantic tokens and locale resources
+only when needed; React Native uses platform-appropriate UI. Do not add empty
+packages or scaffold mobile ahead of its release gate. No claim of feature or
+storage parity until demonstrated on each advertised platform.
+
+Local scheduling must not depend on internet connectivity, remote push,
+accounts or Axum. Each OS adapter owns notification permissions and scheduling,
+including background/lock, restart/reboot reconciliation, and explicit missed
+or delayed reminders. Distinguish normal background operation from force-stop,
+full quit, power-off and OS battery restrictions; do not promise exact or
+unconditional delivery where the OS does not support it.
 
 ## High-level structure
 
@@ -39,9 +65,8 @@ crates/
 React → Tauri adapter → frilday-core → SQLite adapter
 ```
 
-This is the intended desktop v0.1 boundary. Once domain extraction is
-complete, the desktop application will use Tauri for native capabilities,
-`frilday-core` for reusable domain rules, and the SQLite adapter for local
+This is the desktop v0.1 boundary. Tauri handles native capabilities,
+`frilday-core` owns reusable domain rules, and the SQLite adapter owns local
 persistence. Desktop v0.1 does **not** require a local Axum HTTP server.
 
 The desktop Tauri adapter now translates the persisted `Task`, `Completion`,
@@ -161,7 +186,7 @@ local timer and existing FrilDay data remain usable.
 ### Future server delivery
 
 ```text
-Desktop / Mobile / Web
+Desktop / Mobile
             ↓ HTTP
       Axum server adapter
             ↓
@@ -173,6 +198,69 @@ Desktop / Mobile / Web
 The Axum server can later provide cloud delivery and synchronization. It is a
 separate adapter and must not be inserted into the desktop v0.1 runtime just
 to mirror a future API.
+
+## Planned desktop extensions
+
+The following are implementation targets, not claims of existing functionality.
+See [ROADMAP.md](ROADMAP.md) for dependencies and validation gates and
+[DOMAIN_MODEL.md](DOMAIN_MODEL.md) for the additive contracts.
+
+- Active timer: the main window, Mini Timer, tray/menu bar and Quick Actions
+  observe and command a single durable Session authority through the Tauri
+  adapter. The dial is presentation; its 60-minute cycle is distinct from
+  goal progress. Repaint timers never own elapsed time. Preserve pause,
+  overtime, restart recovery, independent Completion and existing session
+  transition policy. Define close versus quit, opt-in always-on-top and
+  shortcut behavior; OS capabilities may differ.
+- Daily Reading, Journal and Reminder: core owns reusable recurrence, identity,
+  acknowledgement and due rules. Adapter persists user text, resolves local
+  date/timezone and schedules OS notifications using stable occurrence keys.
+  Reconcile edits and cancellations idempotently; snooze and late delivery
+  cannot create duplicate tracked time. Document denied permissions, OS
+  scheduling guarantees and app-closed limitations. No private text in logs
+  or remote telemetry; use privacy-safe notification previews.
+- Storage: preserve existing database filename, keys and legacy memo mapping.
+  Add only justified migrations, transactional/versioned export and restore,
+  and tests against old and new fixtures. Keep credentials in platform secure
+  storage; backup excludes secrets and native notification handles.
+- Review: use existing core aggregates; daily records join by stable IDs/date
+  without duplicating Session duration or creating opaque productivity scores.
+
+## Accountless device trust and recovery (approved direction, not implemented)
+
+The local application does not require registration or an online identity.
+The approved foundation (#104/#105) separates:
+
+- Random Vault ID and installation Device ID: identifiers, not credentials.
+- Device key pair: proof of possession and device trust; private material
+  is protected by platform secure storage.
+- Vault encryption key(s): protect data exchanged/backed up, with reviewed
+  wrapping, versioning, rotation and revocation rules.
+- High-entropy user-held Recovery Key: unlocks surviving encrypted backup
+  material; it is not a device credential and cannot recreate missing data.
+
+The key lifecycle and threat model must be reviewed before implementing
+encrypted local backup #26. A restored installation gets a new device
+identity. Never export device private keys, OAuth tokens or unwrapped vault
+secrets. Use vetted standard cryptographic libraries and authenticated
+encryption. Backup encryption does not itself establish SQLite at-rest
+encryption; document the actual protection scope.
+
+After mobile parity #101, #106 implements accountless authenticated local
+pairing with explicit approval and expiring, one-time invitations. #107 adds
+free LAN synchronization without a FrilLab relay or internet requirement.
+Define conflicts, idempotency, tombstones, overlapping offline Sessions and
+reminder ownership; retain history and reconcile rather than claiming a
+global single active Session across disconnected devices. Revocation limits
+future access but cannot erase previously copied data. #108 is the mandatory
+security and recovery validation.
+
+Managed Cloud Sync (#103) is a deferred optional paid service, only after
+#108 and separate cost, security and entitlement approval. Client-held keys,
+end-to-end encrypted content and minimized service metadata are required.
+No infrastructure deployment or billing integration is approved now.
+Local features and export remain available during outages or subscription
+expiry. Keep the existing Axum adapter outside the required app runtime.
 
 ## Layer responsibilities
 
@@ -223,18 +311,20 @@ apps/desktop ─┐
 apps/server  ─┘
 ```
 
-`frilday-core` must not know whether it is used by Desktop, Server, Mobile, or
-Web.
+`frilday-core` must not know whether it is used by Desktop, Server or Mobile.
 
 ## Development direction
 
-1. Keep the desktop-first experience buildable and useful.
-2. Extract reusable domain rules into `crates/frilday-core`.
-3. Keep Tauri, SQLite, and any future HTTP implementation behind adapters.
-4. Add Axum routes only when the separate server delivery path has a concrete
-   release or integration need.
-5. Add remote persistence and synchronization after the local-first desktop
-   loop is stable.
+1. Complete existing foundation/migration and calendar validation.
+2. Refine Desktop shell, Visual Timer and native surfaces; validate.
+3. Add daily-life features; integrate existing Review and backup issues.
+4. Validate the packaged desktop product and engineering/release requirements.
+5. Only then validate and implement React Native mobile, with common core
+   fixtures and platform-specific storage, lifecycle and offline reminder tests.
+6. Consider remote persistence and synchronization only under a separate
+   approved scope.
+
+The authoritative issue sequence is in [ROADMAP.md](ROADMAP.md).
 
 ## Design principles
 
