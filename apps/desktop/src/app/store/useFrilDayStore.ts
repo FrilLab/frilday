@@ -67,6 +67,7 @@ interface FrilDayState {
   errorMsg: string;
 
   hydrate: () => Promise<void>;
+  reloadPlans: () => Promise<void>;
   setFilter: (filter: Filter) => void;
   clearError: () => void;
 
@@ -245,6 +246,26 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
         hydrated: true,
         errorMsg: `Failed to load app data. ${formatError(error)}`,
       });
+    }
+  },
+
+  reloadPlans: async () => {
+    try {
+      let applied = false;
+      while (!applied) {
+        await enqueuePersistence(async () => {
+          const currentPlans = get().plans;
+          const { plans } = await loadAppData();
+          // Retry after queued writes if a local edit arrived during the read.
+          if (get().plans === currentPlans) {
+            set({ plans });
+            applied = true;
+          }
+        });
+      }
+    } catch (error) {
+      console.error('Failed to reload plans', error);
+      set({ errorMsg: `Failed to reload plans. ${formatError(error)}` });
     }
   },
 
