@@ -20,10 +20,15 @@ export const ja = {
     time: '時間',
     completion: '達成率',
     close: '閉じる',
+    cancel: 'キャンセル',
   },
 
   task: {
     createTask: 'ルーティン作成',
+    editTask: 'ルーティン編集',
+    advancedOptions: '詳細オプション',
+    routineCount: 'ルーティン {count}件',
+    clearSearch: '検索をクリア',
     createTaskHelp: '繰り返し使う意図と基本値を定義します。',
     title: 'タイトル',
     titlePlaceholder: '例: 運動',
@@ -260,6 +265,20 @@ export const ja = {
   },
 
   settings: {
+    sections: {
+      appearance: '外観と言語',
+      planning: '計画',
+      integrations: '連携',
+    },
+    theme: {
+      title: 'テーマ',
+      desc: 'システム設定に合わせるか、ライト/ダークを選択します。',
+      options: {
+        system: 'システム',
+        light: 'ライト',
+        dark: 'ダーク',
+      },
+    },
     language: {
       title: '言語',
       desc: 'アプリの表示言語を選択してください。',

@@ -20,10 +20,15 @@ export const ko = {
     time: '시간',
     completion: '완료율',
     close: '닫기',
+    cancel: '취소',
   },
 
   task: {
     createTask: '루틴 만들기',
+    editTask: '루틴 편집',
+    advancedOptions: '고급 옵션',
+    routineCount: '루틴 {count}개',
+    clearSearch: '검색 지우기',
     createTaskHelp: '반복해서 사용할 의도와 기본값을 정의하세요.',
     title: '제목',
     titlePlaceholder: '예: 운동',
@@ -259,6 +264,20 @@ export const ko = {
   },
 
   settings: {
+    sections: {
+      appearance: '화면 및 언어',
+      planning: '계획',
+      integrations: '연동',
+    },
+    theme: {
+      title: '테마',
+      desc: '시스템 설정을 따르거나 라이트/다크 테마를 직접 선택합니다.',
+      options: {
+        system: '시스템',
+        light: '라이트',
+        dark: '다크',
+      },
+    },
     language: {
       title: '언어',
       desc: '앱에서 표시할 언어를 선택하세요.',

@@ -1,24 +1,20 @@
 import { useEffect, useState } from 'react';
+import clsx from 'clsx';
 import type { NotifyLevel } from '../../domain/notifier';
 import { subscribeToast } from '../../infrastructure/notification/ToastBus';
 
-// (role: toast view model, type: interface)
 interface ToastVM {
-  id: string; // (role: unique id, type: string)
-  level: NotifyLevel; // (role: level, type: NotifyLevel)
-  message: string; // (role: message, type: string)
+  id: string;
+  level: NotifyLevel;
+  message: string;
 }
 
-// (role: id generator, type: () => string)
 function uid(): string {
   return `${Date.now()}_${Math.random().toString(16).slice(2)}`;
 }
 
-export function ToastHost(props: {
-  durationMs?: number; // (role: auto hide, type: number | undefined)
-}) {
+export function ToastHost(props: { durationMs?: number }) {
   const durationMs = props.durationMs ?? 2000;
-
   const [toast, setToast] = useState<ToastVM | null>(null);
 
   useEffect(() => {
@@ -36,36 +32,23 @@ export function ToastHost(props: {
 
   if (!toast) return null;
 
-  // level별 스타일은 최소로만(원하면 더 세분화 가능)
-  const border =
+  const toneClass =
     toast.level === 'error'
-      ? 'border-red-400/30'
+      ? 'border-[var(--status-danger-border)] text-[var(--status-danger-fg)]'
       : toast.level === 'warning'
-        ? 'border-amber-400/30'
-        : toast.level === 'success'
-          ? 'border-emerald-400/30'
-          : 'border-zinc-800';
-
-  const bg =
-    toast.level === 'error'
-      ? 'bg-red-400/10'
-      : toast.level === 'warning'
-        ? 'bg-amber-400/10'
-        : toast.level === 'success'
-          ? 'bg-emerald-400/10'
-          : 'bg-zinc-950/90';
+        ? 'border-[var(--status-warning-border)] text-[var(--status-warning-fg)]'
+        : 'border-[var(--border-default)] text-[var(--text-primary)]';
 
   return (
-    <div className="fixed bottom-4 left-1/2 z-50 w-[min(520px,calc(100vw-2rem))] -translate-x-1/2">
+    <div className="pointer-events-none fixed right-4 bottom-4 z-50 max-w-[min(420px,calc(100vw-2rem))]">
       <div
         role="status"
         aria-live="polite"
         aria-atomic="true"
-        className={[
-          'rounded-2xl border px-4 py-3 text-sm text-zinc-100 shadow-lg backdrop-blur',
-          border,
-          bg,
-        ].join(' ')}>
+        className={clsx(
+          'pointer-events-auto rounded-md border bg-[var(--surface-elevated)] px-3.5 py-2.5 text-xs font-medium shadow-lg',
+          toneClass,
+        )}>
         {toast.message}
       </div>
     </div>

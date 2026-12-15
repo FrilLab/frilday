@@ -1,5 +1,16 @@
-import { useContext } from 'react';
-import { TaskForm } from '../../features/task/components/TaskForm';
+import { useContext, useState } from 'react';
+import {
+  Package,
+  PackageOpen,
+  Plus,
+  RotateCw,
+  Search,
+  X,
+} from 'lucide-react';
+import {
+  TaskForm,
+  type CreateTaskInput,
+} from '../../features/task/components/TaskForm';
 import { TaskList } from '../../features/task/components/TaskList';
 import type {
   Completion,
@@ -9,31 +20,25 @@ import type {
   TimeEntry,
 } from '../../shared/types';
 import { LocaleContext } from '../../i18n/context';
-import { Package, PackageOpen, RotateCwIcon } from 'lucide-react';
+import { Button, Dialog, Input } from '../../shared/ui';
 
 export function ManagePage(props: {
-  tasks: Task[]; // (role: visible tasks after filters, type: Task[])
-  completions: Completion[]; // (role: completion logs, type: Completion[])
-  timeEntries: TimeEntry[]; // (role: time tracking logs, type: TimeEntry[])
-  todayYmd: string; // (role: YYYY-MM-DD, type: string)
-  todayDow: DayOfWeek; // (role: day-of-week, type: DayOfWeek)
-
-  nowIso: string; // (role: ui clock iso, type: string)
-  runningTaskId: string | null; // (role: single running task id, type: string | null)
-  openTimerTaskId: string | null; // (role: running or paused task id, type: string | null)
-
-  manageQuery: string; // (role: search query, type: string)
-  setManageQuery: (v: string) => void; // (role: set query, type: (string)=>void)
-
-  manageCategory: 'all' | Task['category']; // (role: selected category filter, type: union)
-  setManageCategory: (v: 'all' | Task['category']) => void; // (role: set category, type: (union)=>void)
-
-  showArchived: boolean; // (role: show archived toggle, type: boolean)
-  setShowArchived: (v: boolean) => void; // (role: toggle archived view, type: (boolean)=>void)
-
-  onReset: () => void; // (role: reset manage controls, type: ()=>void)
-
-  onCreate: Parameters<typeof TaskForm>[0]['onCreate'];
+  tasks: Task[];
+  completions: Completion[];
+  timeEntries: TimeEntry[];
+  todayYmd: string;
+  todayDow: DayOfWeek;
+  nowIso: string;
+  runningTaskId: string | null;
+  openTimerTaskId: string | null;
+  manageQuery: string;
+  setManageQuery: (v: string) => void;
+  manageCategory: 'all' | Task['category'];
+  setManageCategory: (v: 'all' | Task['category']) => void;
+  showArchived: boolean;
+  setShowArchived: (v: boolean) => void;
+  onReset: () => void;
+  onCreate: (input: CreateTaskInput) => void;
   onUpdateTaskMeta: (input: {
     taskId: string;
     title: string;
@@ -45,16 +50,18 @@ export function ManagePage(props: {
     occurrenceLimit: number | null;
     customDays: DayOfWeek[];
   }) => boolean;
-  onToggleToday: (task: Task) => void; // (role: toggle completion, type: (Task)=>void)
-  onArchive: (taskId: string) => void; // (role: archive task, type: (string)=>void)
-  onRestore: (taskId: string) => void; // (role: restore task, type: (string)=>void)
-  onStartTimer: (task: Task) => void; // (role: start timer, type: (Task)=>void)
-  onStopTimer: (task: Task) => void; // (role: stop timer, type: (Task)=>void)
-  onFinishTimer?: (task: Task) => void; // (role: finish timer, type: ((Task)=>void) | undefined)
-  onError: (msg: string) => void; // (role: error handler, type: (string)=>void)
+  onToggleToday: (task: Task) => void;
+  onArchive: (taskId: string) => void;
+  onRestore: (taskId: string) => void;
+  onStartTimer: (task: Task) => void;
+  onStopTimer: (task: Task) => void;
+  onFinishTimer?: (task: Task) => void;
+  onError: (msg: string) => void;
   taskDayStates: ReadonlyMap<string, TaskDayState>;
 }) {
   const { t } = useContext(LocaleContext);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [editingTask, setEditingTask] = useState<Task | null>(null);
 
   const {
     tasks,
@@ -84,142 +91,170 @@ export function ManagePage(props: {
     taskDayStates,
   } = props;
 
+  const hasActiveFilters =
+    manageQuery.trim() !== '' || manageCategory !== 'all' || showArchived;
+
   return (
-    <div className="grid gap-5 xl:grid-cols-[640px_1fr] xl:items-start">
-      <aside className="space-y-5 xl:sticky xl:top-6">
-        <section className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-4">
-          <TaskForm onCreate={onCreate} />
-        </section>
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+      {/* Header Bar */}
+      <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-4">
+        <div className="flex min-w-0 items-baseline gap-2.5">
+          <h1 className="truncate text-sm font-semibold text-[var(--text-primary)]">
+            {t('task.manageTasks')}
+          </h1>
+          <span className="shrink-0 tabular-nums text-xs text-[var(--text-muted)]">
+            {t('task.routineCount', { count: tasks.length })}
+          </span>
+        </div>
 
-        <section className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-4">
-          <div className="mb-3">
-            <h2 className="text-base font-semibold text-zinc-100">
-              {t('task.filters')}
-            </h2>
-            <p className="mt-1 text-sm text-zinc-400">
-              {t('task.filtersDescription')}
-            </p>
-          </div>
+        <Button
+          variant="primary"
+          size="sm"
+          data-create-routine="true"
+          onClick={() => setCreateOpen(true)}>
+          <Plus size={14} aria-hidden="true" />
+          {t('task.createTask')}
+        </Button>
+      </header>
 
-          <div className="space-y-4">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-400">
-                {t('task.search')}
-              </label>
-              <input
-                value={manageQuery}
-                onChange={(e) => setManageQuery(e.target.value)}
-                placeholder={t('task.searchPlaceholder')}
-                className="w-full rounded-xl border border-zinc-800 bg-zinc-950/60 px-3 py-2 text-sm text-zinc-100 outline-none placeholder:text-zinc-600 focus:border-zinc-400"
-              />
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-400">
-              {t('task.recurrence')}
-              </label>
-              <div className="flex flex-wrap gap-2">
-                {(
-                  ['all', 'weekday', 'weekend', 'daily', 'custom'] as const
-                ).map((c) => {
-                  const active = manageCategory === c;
-                  const label =
-                    c === 'all' ? t('common.all') : t(`common.${c}`);
-
-                  return (
-                    <button
-                      key={c}
-                      type="button"
-                      onClick={() => setManageCategory(c)}
-                      className={[
-                        'rounded-full px-3 py-1.5 text-sm transition border',
-                        active
-                          ? 'border-zinc-200 bg-zinc-100 text-zinc-900'
-                          : 'border-zinc-800 bg-zinc-900/40 text-zinc-200 hover:bg-zinc-900/70',
-                      ].join(' ')}>
-                      {label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="flex-col gap-2">
-              <label className="mb-1 block text-xs font-medium text-zinc-400">
-                {t('task.viewOptions')}
-              </label>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={onReset}
-                  className="rounded-xl border border-zinc-800 bg-zinc-900/40 px-3 py-2 text-sm flex items-center gap-1 text-zinc-200 hover:bg-zinc-900/70">
-                  <RotateCwIcon size={14} />
-                  {t('common.reset')}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setShowArchived(!showArchived)}
-                  className={[
-                    'rounded-xl border px-3 py-2 text-sm transition',
-                    showArchived
-                      ? 'border-zinc-200 bg-zinc-100 text-zinc-900'
-                      : 'border-zinc-800 bg-zinc-900/40 text-zinc-200 hover:bg-zinc-900/70',
-                  ].join(' ')}
-                  aria-pressed={showArchived}>
-                  {showArchived ? (
-                    <span role="button" className="flex items-center gap-1">
-                      <PackageOpen size={16} />
-                      {t('task.showingArchived')}
-                    </span>
-                  ) : (
-                    <span role="button" className="flex items-center gap-1">
-                      <Package size={16} />
-                      {t('task.showArchived')}
-                    </span>
-                  )}
-                </button>
-              </div>
-            </div>
-          </div>
-        </section>
-      </aside>
-
-      <main className="min-w-0">
-        <section className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-4">
-          <div className="mb-3">
-            <h2 className="text-base font-semibold text-zinc-100">
-              {t('task.manageTasks')}
-            </h2>
-            <p className="mt-1 text-sm text-zinc-400">
-              {t('task.manageTasksDescription')}
-            </p>
-          </div>
-
-          <TaskList
-            variant="manage"
-            tasks={tasks}
-            completions={completions}
-            timeEntries={timeEntries}
-            todayYmd={todayYmd}
-            todayDow={todayDow}
-            nowIso={nowIso}
-            runningTaskId={runningTaskId}
-            openTimerTaskId={openTimerTaskId}
-            onUpdateTaskMeta={onUpdateTaskMeta}
-            onToggleToday={onToggleToday}
-            onArchive={onArchive}
-            onRestore={onRestore}
-            onStartTimer={onStartTimer}
-            onStopTimer={onStopTimer}
-            onFinishTimer={onFinishTimer}
-            onError={onError}
-            taskDayStates={taskDayStates}
-            emptyMessage={t('task.noTasksScheduledManage')}
+      {/* Search & Filters Toolbar above the list */}
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-4 py-2">
+        <div className="relative min-w-[160px] flex-1 sm:max-w-xs">
+          <Search
+            size={14}
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-[var(--text-muted)]"
           />
+          <Input
+            value={manageQuery}
+            onChange={(e) => setManageQuery(e.target.value)}
+            placeholder={t('task.searchPlaceholder')}
+            aria-label={t('task.search')}
+            className="h-8 pl-8 pr-7 text-xs"
+          />
+          {manageQuery && (
+            <button
+              type="button"
+              onClick={() => setManageQuery('')}
+              aria-label={t('task.clearSearch')}
+              className="absolute top-1/2 right-1.5 inline-flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]">
+              <X size={12} />
+            </button>
+          )}
+        </div>
 
-        </section>
-      </main>
+        <div
+          className="flex flex-wrap items-center gap-1"
+          role="group"
+          aria-label={t('task.recurrence')}>
+          {(['all', 'weekday', 'weekend', 'daily', 'custom'] as const).map(
+            (c) => {
+              const active = manageCategory === c;
+              const label =
+                c === 'all' ? t('common.all') : t(`common.${c}`);
+
+              return (
+                <Button
+                  key={c}
+                  size="xs"
+                  variant="ghost"
+                  active={active}
+                  aria-pressed={active}
+                  onClick={() => setManageCategory(c)}>
+                  {label}
+                </Button>
+              );
+            },
+          )}
+        </div>
+
+        <div className="ml-auto flex items-center gap-1.5">
+          <Button
+            size="xs"
+            variant="secondary"
+            active={showArchived}
+            aria-pressed={showArchived}
+            onClick={() => setShowArchived(!showArchived)}>
+            {showArchived ? (
+              <PackageOpen size={13} aria-hidden="true" />
+            ) : (
+              <Package size={13} aria-hidden="true" />
+            )}
+            <span>
+              {showArchived
+                ? t('task.showingArchived')
+                : t('task.showArchived')}
+            </span>
+          </Button>
+
+          {hasActiveFilters && (
+            <Button
+              size="xs"
+              variant="ghost"
+              onClick={onReset}
+              title={t('common.reset')}>
+              <RotateCw size={12} aria-hidden="true" />
+              <span className="hidden sm:inline">{t('common.reset')}</span>
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {/* Primary Routine List */}
+      <div className="scroll-region min-h-0 flex-1 overflow-y-auto">
+        <TaskList
+          variant="manage"
+          tasks={tasks}
+          completions={completions}
+          timeEntries={timeEntries}
+          todayYmd={todayYmd}
+          todayDow={todayDow}
+          nowIso={nowIso}
+          runningTaskId={runningTaskId}
+          openTimerTaskId={openTimerTaskId}
+          onEditTask={(task) => setEditingTask(task)}
+          onUpdateTaskMeta={onUpdateTaskMeta}
+          onToggleToday={onToggleToday}
+          onArchive={onArchive}
+          onRestore={onRestore}
+          onStartTimer={onStartTimer}
+          onStopTimer={onStopTimer}
+          onFinishTimer={onFinishTimer}
+          onError={onError}
+          taskDayStates={taskDayStates}
+          emptyMessage={t('task.noTasksScheduledManage')}
+        />
+      </div>
+
+      {/* Create Routine Dialog */}
+      <Dialog
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        title={t('task.createTask')}
+        closeLabel={t('common.close')}>
+        <TaskForm
+          onCreate={onCreate}
+          onCancel={() => setCreateOpen(false)}
+          onSuccess={() => setCreateOpen(false)}
+        />
+      </Dialog>
+
+      {/* Edit Routine Dialog */}
+      <Dialog
+        open={editingTask != null}
+        onClose={() => setEditingTask(null)}
+        title={t('task.editTask')}
+        closeLabel={t('common.close')}>
+        {editingTask && (
+          <TaskForm
+            key={editingTask.id}
+            initialTask={editingTask}
+            onUpdate={onUpdateTaskMeta}
+            onCancel={() => setEditingTask(null)}
+            onSuccess={() => setEditingTask(null)}
+          />
+        )}
+      </Dialog>
     </div>
   );
 }

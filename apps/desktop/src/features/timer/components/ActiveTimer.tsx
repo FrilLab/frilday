@@ -3,6 +3,7 @@ import { Check, Flag, Pause, Play, RotateCcw } from 'lucide-react';
 import clsx from 'clsx';
 import { LocaleContext } from '../../../i18n/context';
 import type { Task, TimeEntry } from '../../../shared/types';
+import { Badge, Button } from '../../../shared/ui';
 import {
   getActiveTimerViewModel,
   getTrackedElapsedSeconds,
@@ -53,6 +54,90 @@ function statusLabel(
   return t(`timer.${status}`);
 }
 
+const DIAL_TICKS = Array.from({ length: 60 }, (_, index) => {
+  const angle = (index / 60) * Math.PI * 2 - Math.PI / 2;
+  const isMajor = index % 5 === 0;
+  const outerR = 92;
+  const innerR = isMajor ? 84 : 88;
+  return {
+    index,
+    isMajor,
+    x1: 100 + Math.cos(angle) * innerR,
+    y1: 100 + Math.sin(angle) * innerR,
+    x2: 100 + Math.cos(angle) * outerR,
+    y2: 100 + Math.sin(angle) * outerR,
+  };
+});
+
+function TimerDial(props: {
+  progressPercent: number;
+  targetReached: boolean;
+  label: string;
+  sizeClassName: string;
+  children?: React.ReactNode;
+}) {
+  const { progressPercent, targetReached, label, sizeClassName, children } = props;
+  const radius = 76;
+  const circumference = 2 * Math.PI * radius;
+  const dashOffset =
+    circumference * (1 - Math.min(100, Math.max(0, progressPercent)) / 100);
+
+  return (
+    <div
+      className={clsx('relative shrink-0', sizeClassName)}
+      role="progressbar"
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={progressPercent}>
+      <svg viewBox="0 0 200 200" className="size-full" aria-hidden="true">
+        {DIAL_TICKS.map((tick) => (
+          <line
+            key={tick.index}
+            x1={tick.x1}
+            y1={tick.y1}
+            x2={tick.x2}
+            y2={tick.y2}
+            stroke="var(--border-default)"
+            strokeWidth={tick.isMajor ? 1.8 : 1}
+            strokeLinecap="round"
+          />
+        ))}
+        <circle
+          cx="100"
+          cy="100"
+          r={radius}
+          fill="none"
+          stroke="var(--accent-track)"
+          strokeWidth="8"
+        />
+        <circle
+          cx="100"
+          cy="100"
+          r={radius}
+          fill="none"
+          stroke={
+            targetReached
+              ? 'var(--status-warning-bar)'
+              : 'var(--accent-progress)'
+          }
+          strokeWidth="8"
+          strokeLinecap="round"
+          strokeDasharray={circumference}
+          strokeDashoffset={dashOffset}
+          transform="rotate(-90 100 100)"
+          className="transition-[stroke-dashoffset] duration-300"
+        />
+      </svg>
+      {children && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export interface ActiveTimerProps {
   task: Pick<Task, 'id' | 'title' | 'durationMinutes'>;
   plannedMinutes?: number;
@@ -87,97 +172,196 @@ export function ActiveTimer(props: ActiveTimerProps) {
     actualElapsedSeconds,
   });
   const progressPercent = Math.round(view.progressRatio * 100);
-  const ringColor = view.targetReached ? '#fbbf24' : '#34d399';
-  const ringBackground = `conic-gradient(${ringColor} ${progressPercent}%, rgb(39 39 42) ${progressPercent}% 100%)`;
   const displayValue = formatClock(view.displaySeconds);
   const isFinished = view.status === 'finished';
   const isPaused = view.status === 'paused';
   const isRunning = view.status === 'running' || view.status === 'overtime';
   const showOvertime =
-    view.status === 'overtime' || (view.status === 'paused' && view.targetReached);
+    view.status === 'overtime' ||
+    (view.status === 'paused' && view.targetReached);
+
+  const primaryLabel = showOvertime
+    ? t('timer.overBy')
+    : view.status === 'finished'
+      ? t('timer.actual')
+      : view.status === 'ready'
+        ? t('timer.planned')
+        : t('timer.remaining');
+
+  const badgeTone =
+    view.status === 'overtime' || (isPaused && view.targetReached)
+      ? 'warning'
+      : isRunning
+        ? 'info'
+        : 'neutral';
+
+  const statusText = statusLabel(view.status, view.targetReached, t);
+
+  const controls = (
+    <div className="flex flex-wrap items-center gap-2">
+      {view.status === 'ready' && (
+        <Button variant="primary" size="md" onClick={props.onStart}>
+          <Play size={14} fill="currentColor" aria-hidden="true" />
+          {t('timer.start')}
+        </Button>
+      )}
+      {isRunning && (
+        <Button variant="primary" size="md" onClick={props.onPause}>
+          <Pause size={14} aria-hidden="true" />
+          {t('timer.pause')}
+        </Button>
+      )}
+      {isPaused && (
+        <Button variant="primary" size="md" onClick={props.onResume}>
+          <RotateCcw size={14} aria-hidden="true" />
+          {t('timer.resume')}
+        </Button>
+      )}
+      {!isFinished && view.status !== 'ready' && (
+        <Button variant="secondary" size="md" onClick={props.onFinish}>
+          <Check size={14} aria-hidden="true" />
+          {t('timer.finish')}
+        </Button>
+      )}
+      {isFinished && props.onBackToPlan && (
+        <Button variant="secondary" size="md" onClick={props.onBackToPlan}>
+          {t('timer.backToPlan')}
+        </Button>
+      )}
+    </div>
+  );
 
   return (
     <section
       aria-labelledby={titleId}
-      className="overflow-hidden rounded-3xl border border-zinc-700/80 bg-zinc-900/70 shadow-2xl shadow-black/20">
-      <div className="border-b border-zinc-800 px-5 py-4 sm:px-7">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-300/80">
-              {t('timer.execution')}
-            </p>
-            <h2
-              id={titleId}
-              className="mt-1 truncate text-xl font-semibold text-zinc-50 sm:text-2xl">
-              {props.task.title}
-            </h2>
-          </div>
+      className="flex min-h-0 flex-1 flex-col">
+      {/* Compact bar layout for narrow (<960px) or short (<600px) windows */}
+      <div className="px-4 py-3 min-[960px]:[@media(min-height:600px)]:hidden">
+        <div className="flex items-center gap-3.5">
+          <TimerDial
+            progressPercent={progressPercent}
+            targetReached={view.targetReached}
+            label={t('timer.progressLabel')}
+            sizeClassName="size-[76px] sm:size-[88px]">
+            <span className="tabular-nums text-[11px] font-semibold text-[var(--text-secondary)]">
+              {progressPercent}%
+            </span>
+          </TimerDial>
 
-          <span
-            className={clsx(
-              'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium',
-              view.status === 'overtime'
-                ? 'border-amber-300/30 bg-amber-300/10 text-amber-200'
-                : isRunning
-                  ? 'border-emerald-300/30 bg-emerald-300/10 text-emerald-200'
-                  : isPaused
-                    ? 'border-sky-300/30 bg-sky-300/10 text-sky-200'
-                    : isFinished
-                      ? 'border-zinc-500/40 bg-zinc-500/10 text-zinc-300'
-                      : 'border-zinc-700 bg-zinc-950/50 text-zinc-300',
-            )}>
-            {isFinished ? <Check size={14} /> : <span className="size-1.5 rounded-full bg-current" />}
-            {statusLabel(view.status, view.targetReached, t)}
-          </span>
-        </div>
-      </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2
+                id={titleId}
+                title={props.task.title}
+                className="min-w-0 truncate text-sm font-semibold text-[var(--text-primary)]">
+                {props.task.title}
+              </h2>
+              <Badge tone={badgeTone}>
+                {isFinished ? (
+                  <Check size={11} aria-hidden="true" />
+                ) : (
+                  <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
+                )}
+                {statusText}
+              </Badge>
+            </div>
 
-      <div className="grid items-center gap-7 px-5 py-7 sm:px-7 lg:grid-cols-[minmax(240px,0.9fr)_minmax(260px,1.1fr)] lg:gap-10 lg:py-9">
-        <div className="flex justify-center">
-          <div
-            className="relative size-64 rounded-full p-3 shadow-[0_0_70px_rgba(52,211,153,0.08)] sm:size-72"
-            style={{ background: ringBackground }}
-            role="progressbar"
-            aria-label={t('timer.progressLabel')}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={progressPercent}>
-            <div className="flex size-full flex-col items-center justify-center rounded-full bg-zinc-950 text-center">
-              <span className="text-xs font-medium uppercase tracking-[0.2em] text-zinc-500">
-                {showOvertime
-                  ? t('timer.overBy')
-                  : view.status === 'finished'
-                    ? t('timer.actual')
-                    : view.status === 'ready'
-                      ? t('timer.planned')
-                      : t('timer.remaining')}
-              </span>
+            <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
               <span
-                className="mt-2 font-mono text-5xl font-semibold tracking-tight text-zinc-50 sm:text-6xl"
+                className="tabular-nums font-mono text-2xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-3xl"
                 role="timer"
                 aria-live="off"
                 aria-label={`${showOvertime ? '+' : ''}${displayValue}`}>
                 {showOvertime ? '+' : ''}
                 {displayValue}
               </span>
-              <span className="mt-2 text-xs text-zinc-500">
-                {t('timer.progressPercent', { percent: progressPercent })}
+              <span className="text-[11px] text-[var(--text-muted)]">
+                {primaryLabel}
+              </span>
+              <span className="tabular-nums text-xs text-[var(--text-secondary)]">
+                {t('timer.actual')} {formatClock(view.actualSeconds)} /{' '}
+                {t('timer.planned')} {formatClock(view.plannedSeconds)}
               </span>
             </div>
+
+            <div className="mt-2.5">{controls}</div>
           </div>
         </div>
 
-        <div className="min-w-0">
-          <div className="grid grid-cols-2 gap-3">
-            <div className="rounded-2xl border border-zinc-800 bg-zinc-950/50 p-4">
-              <p className="text-xs font-medium text-zinc-500">{t('timer.planned')}</p>
-              <p className="mt-2 font-mono text-xl font-semibold text-zinc-100">
+        {view.targetReached && (
+          <div
+            className="mt-2.5 flex items-center gap-2 rounded-md border border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] px-2.5 py-1.5 text-xs text-[var(--status-warning-fg)]"
+            role="status"
+            aria-live="polite"
+            aria-atomic="true">
+            <Flag size={13} className="shrink-0" aria-hidden="true" />
+            <span className="truncate font-medium">{t('timer.targetReached')}</span>
+            <span className="hidden truncate opacity-85 sm:inline">
+              — {t('timer.overtimeHint')}
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* Focused desktop pane layout for wide (>=960px) and tall (>=600px) windows */}
+      <div className="scroll-region hidden min-h-0 flex-1 flex-col justify-between overflow-y-auto px-6 py-5 min-[960px]:[@media(min-height:600px)]:flex">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+              {t('timer.execution')}
+            </p>
+            <h2
+              title={props.task.title}
+              className="mt-0.5 truncate text-base font-semibold text-[var(--text-primary)]">
+              {props.task.title}
+            </h2>
+          </div>
+          <Badge tone={badgeTone} className="shrink-0">
+            {isFinished ? (
+              <Check size={11} aria-hidden="true" />
+            ) : (
+              <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
+            )}
+            {statusText}
+          </Badge>
+        </div>
+
+        <div className="my-4 flex flex-col items-center">
+          <TimerDial
+            progressPercent={progressPercent}
+            targetReached={view.targetReached}
+            label={t('timer.progressLabel')}
+            sizeClassName="size-52 xl:size-60">
+            <span className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+              {primaryLabel}
+            </span>
+            <span
+              className="mt-1 tabular-nums font-mono text-4xl font-semibold tracking-tight text-[var(--text-primary)] xl:text-[42px]"
+              role="timer"
+              aria-live="off"
+              aria-label={`${showOvertime ? '+' : ''}${displayValue}`}>
+              {showOvertime ? '+' : ''}
+              {displayValue}
+            </span>
+            <span className="mt-1.5 tabular-nums text-xs text-[var(--text-muted)]">
+              {t('timer.progressPercent', { percent: progressPercent })}
+            </span>
+          </TimerDial>
+
+          <div className="mt-5 grid w-full max-w-xs grid-cols-2 divide-x divide-[var(--border-subtle)] rounded-md border border-[var(--border-subtle)] bg-[var(--surface-base)]">
+            <div className="px-3.5 py-2.5 text-center">
+              <p className="text-[11px] text-[var(--text-muted)]">
+                {t('timer.planned')}
+              </p>
+              <p className="mt-0.5 tabular-nums font-mono text-base font-semibold text-[var(--text-primary)]">
                 {formatClock(view.plannedSeconds)}
               </p>
             </div>
-            <div className="rounded-2xl border border-zinc-800 bg-zinc-950/50 p-4">
-              <p className="text-xs font-medium text-zinc-500">{t('timer.actual')}</p>
-              <p className="mt-2 font-mono text-xl font-semibold text-zinc-100">
+            <div className="px-3.5 py-2.5 text-center">
+              <p className="text-[11px] text-[var(--text-muted)]">
+                {t('timer.actual')}
+              </p>
+              <p className="mt-0.5 tabular-nums font-mono text-base font-semibold text-[var(--text-primary)]">
                 {formatClock(view.actualSeconds)}
               </p>
             </div>
@@ -185,72 +369,22 @@ export function ActiveTimer(props: ActiveTimerProps) {
 
           {view.targetReached && (
             <div
-              className="mt-3 flex items-start gap-3 rounded-2xl border border-amber-300/25 bg-amber-300/10 p-4 text-sm text-amber-100"
+              className="mt-3 flex w-full max-w-xs items-start gap-2 rounded-md border border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] px-3 py-2 text-xs text-[var(--status-warning-fg)]"
               role="status"
               aria-live="polite"
               aria-atomic="true">
-              <Flag size={18} className="mt-0.5 shrink-0 text-amber-300" />
-              <p>
-                <span className="font-semibold">{t('timer.targetReached')}</span>
-                <span className="mt-1 block text-amber-100/70">
-                  {t('timer.overtimeHint')}
-                </span>
-              </p>
+              <Flag size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+              <div>
+                <p className="font-semibold">{t('timer.targetReached')}</p>
+                <p className="mt-0.5 opacity-90">{t('timer.overtimeHint')}</p>
+              </div>
             </div>
           )}
+        </div>
 
-          <div className="mt-6 flex flex-wrap gap-3">
-            {view.status === 'ready' && (
-              <button
-                type="button"
-                onClick={props.onStart}
-                className="inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-2xl border border-emerald-300/30 bg-emerald-300/15 px-5 py-3 text-base font-semibold text-emerald-100 transition hover:bg-emerald-300/25 focus:outline-none focus:ring-2 focus:ring-emerald-300/60">
-                <Play size={19} fill="currentColor" />
-                {t('timer.start')}
-              </button>
-            )}
-
-            {isRunning && (
-              <button
-                type="button"
-                onClick={props.onPause}
-                className="inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-2xl border border-sky-300/30 bg-sky-300/15 px-5 py-3 text-base font-semibold text-sky-100 transition hover:bg-sky-300/25 focus:outline-none focus:ring-2 focus:ring-sky-300/60">
-                <Pause size={19} />
-                {t('timer.pause')}
-              </button>
-            )}
-
-            {isPaused && (
-              <button
-                type="button"
-                onClick={props.onResume}
-                className="inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-2xl border border-emerald-300/30 bg-emerald-300/15 px-5 py-3 text-base font-semibold text-emerald-100 transition hover:bg-emerald-300/25 focus:outline-none focus:ring-2 focus:ring-emerald-300/60">
-                <RotateCcw size={19} />
-                {t('timer.resume')}
-              </button>
-            )}
-
-            {!isFinished && view.status !== 'ready' && (
-              <button
-                type="button"
-                onClick={props.onFinish}
-                className="inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-2xl border border-zinc-700 bg-zinc-800/70 px-5 py-3 text-base font-semibold text-zinc-100 transition hover:bg-zinc-800 focus:outline-none focus:ring-2 focus:ring-zinc-400/60">
-                <Check size={19} />
-                {t('timer.finish')}
-              </button>
-            )}
-
-            {isFinished && props.onBackToPlan && (
-              <button
-                type="button"
-                onClick={props.onBackToPlan}
-                className="inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-2xl border border-zinc-700 bg-zinc-800/70 px-5 py-3 text-base font-semibold text-zinc-100 transition hover:bg-zinc-800 focus:outline-none focus:ring-2 focus:ring-zinc-400/60">
-                {t('timer.backToPlan')}
-              </button>
-            )}
-          </div>
-
-          <p className="mt-4 text-center text-xs leading-relaxed text-zinc-500 lg:text-left">
+        <div className="flex flex-col items-center gap-2.5">
+          {controls}
+          <p className="text-center text-[11px] text-[var(--text-muted)]">
             {view.status === 'finished'
               ? t('timer.finishedHint')
               : t('timer.actualTrackedHint')}
