@@ -392,14 +392,8 @@ export function useAppModel() {
     activeTimerTask?.durationMinutes ??
     0;
 
-  // Adopt a running or paused session restored from storage so it remains
-  // visible and controllable instead of disappearing after app restart.
-  useEffect(() => {
-    if (openTimerTaskId == null) return;
-    setActiveTimerTaskId(openTimerTaskId);
-    setActiveTimerPhase(openTimerEntry?.pausedAt != null ? 'paused' : 'running');
-  }, [openTimerEntry?.pausedAt, openTimerTaskId]);
-
+  // A running or paused session restored from storage is derived directly from
+  // openTimerEntry so it remains visible and controllable after app restart.
   const activeTimerPhaseForView: ActiveTimerPhase =
     activeTimerTask == null
       ? 'ready'
@@ -598,6 +592,7 @@ export function useAppModel() {
       if (!result.ok) return;
     }
 
+    setActiveTimerTaskId(task.id);
     setActiveTimerPhase('finished');
     notifier.notify({
       level: 'info',

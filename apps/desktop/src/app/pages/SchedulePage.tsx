@@ -622,13 +622,28 @@ export function SchedulePage(props: {
     () => normalizeWeekStart(weekStartYmd),
     [weekStartYmd],
   );
-  const [displayWeekStartYmd, setDisplayWeekStartYmd] = useState(
-    currentWeekStartYmd,
-  );
+  const [selectedWeek, setSelectedWeek] = useState<{
+    baseWeekStartYmd: string;
+    weekStartYmd: string;
+  } | null>(null);
 
-  useEffect(() => {
-    setDisplayWeekStartYmd(currentWeekStartYmd);
-  }, [currentWeekStartYmd]);
+  const displayWeekStartYmd =
+    selectedWeek?.baseWeekStartYmd === currentWeekStartYmd
+      ? selectedWeek.weekStartYmd
+      : currentWeekStartYmd;
+
+  const shiftDisplayedWeek = (deltaDays: number) => {
+    setSelectedWeek((previous) => {
+      const currentDisplay =
+        previous?.baseWeekStartYmd === currentWeekStartYmd
+          ? previous.weekStartYmd
+          : currentWeekStartYmd;
+      return {
+        baseWeekStartYmd: currentWeekStartYmd,
+        weekStartYmd: shiftWeekStart(currentDisplay, deltaDays),
+      };
+    });
+  };
 
   const normalizedWeekStartYmd = useMemo(
     () => normalizeWeekStart(displayWeekStartYmd),
@@ -700,25 +715,19 @@ export function SchedulePage(props: {
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() =>
-                setDisplayWeekStartYmd((previous) =>
-                  shiftWeekStart(previous, -7),
-                )
-              }
+              onClick={() => shiftDisplayedWeek(-7)}
               className="rounded-xl border border-zinc-800 bg-zinc-900/40 px-3 py-1.5 text-xs text-zinc-200 hover:bg-zinc-900/70">
               {t('schedule.prevWeek')}
             </button>
             <button
               type="button"
-              onClick={() => setDisplayWeekStartYmd(currentWeekStartYmd)}
+              onClick={() => setSelectedWeek(null)}
               className="rounded-xl border border-zinc-800 bg-zinc-900/40 px-3 py-1.5 text-xs text-zinc-200 hover:bg-zinc-900/70">
               {t('schedule.thisWeek')}
             </button>
             <button
               type="button"
-              onClick={() =>
-                setDisplayWeekStartYmd((previous) => shiftWeekStart(previous, 7))
-              }
+              onClick={() => shiftDisplayedWeek(7)}
               className="rounded-xl border border-zinc-800 bg-zinc-900/40 px-3 py-1.5 text-xs text-zinc-200 hover:bg-zinc-900/70">
               {t('schedule.nextWeek')}
             </button>

@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from 'react';
+import { useContext, useState } from 'react';
 import type {
   Completion,
   DayOfWeek,
@@ -125,10 +125,14 @@ export function TaskListItem(props: TaskListItemProps) {
       : task.durationMinutes,
   );
   const planHasOverride = taskDayState?.planHasOverride ?? false;
-  const [planDraft, setPlanDraft] = useState(String(plannedMinutes));
-  useEffect(() => {
-    setPlanDraft(String(plannedMinutes));
-  }, [plannedMinutes]);
+  const [planDraftState, setPlanDraftState] = useState<{
+    basePlannedMinutes: number;
+    value: string;
+  } | null>(null);
+  const planDraft =
+    planDraftState?.basePlannedMinutes === plannedMinutes
+      ? planDraftState.value
+      : String(plannedMinutes);
   const hasTrackedTime = totalMinutesToday > 0;
 
   // Completion and tracked time are independent. A manual completion must not
@@ -155,6 +159,7 @@ export function TaskListItem(props: TaskListItemProps) {
       planId: taskDayState?.planId ?? undefined,
       durationMinutes: duration,
     });
+    setPlanDraftState(null);
   };
 
   const [memoOpen, setMemoOpen] = useState(false);
@@ -421,7 +426,12 @@ export function TaskListItem(props: TaskListItemProps) {
                   min={1}
                   max={720}
                   value={planDraft}
-                  onChange={(event) => setPlanDraft(event.target.value)}
+                  onChange={(event) =>
+                    setPlanDraftState({
+                      basePlannedMinutes: plannedMinutes,
+                      value: event.target.value,
+                    })
+                  }
                   aria-label={tr('task.todayPlan')}
                   className="w-20 rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1 text-right text-xs text-zinc-100 outline-none focus:border-emerald-300/60"
                 />
