@@ -1,6 +1,7 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type ReactNode, type RefObject } from 'react';
 import { X } from 'lucide-react';
 import clsx from 'clsx';
+import { getTabbableElements, restoreDialogFocus } from './dialogFocus';
 
 export interface DialogProps {
   open: boolean;
@@ -12,10 +13,11 @@ export interface DialogProps {
   footer?: ReactNode;
   variant?: 'dialog' | 'sheet';
   maxWidthClassName?: string;
+  bodyClassName?: string;
+  initialFocusRef?: RefObject<HTMLElement | null>;
+  onEscapeKeyDown?: (event: KeyboardEvent) => void;
+  restoreFocus?: boolean;
 }
-
-const FOCUSABLE_SELECTOR =
-  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 export function Dialog({
   open,
@@ -27,11 +29,24 @@ export function Dialog({
   footer,
   variant = 'dialog',
   maxWidthClassName = 'max-w-lg',
+  bodyClassName,
+  initialFocusRef,
+  onEscapeKeyDown,
+  restoreFocus = true,
 }: DialogProps) {
   const titleId = useId();
   const descriptionId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  const onEscapeKeyDownRef = useRef(onEscapeKeyDown);
+  const restoreFocusRef = useRef(restoreFocus);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+    onEscapeKeyDownRef.current = onEscapeKeyDown;
+    restoreFocusRef.current = restoreFocus;
+  });
 
   useEffect(() => {
     if (!open) return;
@@ -42,32 +57,46 @@ export function Dialog({
         : null;
 
     const panel = panelRef.current;
-    if (panel) {
-      const firstFocusable = panel.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
+    const requestedInitialFocus = initialFocusRef?.current ?? null;
+    if (requestedInitialFocus) {
+      requestedInitialFocus.focus();
+    } else if (panel) {
+      const firstFocusable = getTabbableElements(panel)[0];
       (firstFocusable ?? panel).focus();
     }
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        if (event.isComposing) return;
+        onEscapeKeyDownRef.current?.(event);
+        if (event.defaultPrevented) return;
         event.preventDefault();
-        onClose();
+        onCloseRef.current();
         return;
       }
 
       if (event.key !== 'Tab' || !panelRef.current) return;
-      const focusables = Array.from(
-        panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
-      );
-      if (focusables.length === 0) return;
+      const focusables = getTabbableElements(panelRef.current);
+      if (focusables.length === 0) {
+        event.preventDefault();
+        panelRef.current.focus();
+        return;
+      }
 
       const first = focusables[0];
       const last = focusables[focusables.length - 1];
+      const activeElement = document.activeElement;
+      const activeIndex =
+        activeElement instanceof HTMLElement
+          ? focusables.indexOf(activeElement)
+          : -1;
+
       if (event.shiftKey) {
-        if (document.activeElement === first || document.activeElement === panelRef.current) {
+        if (activeIndex <= 0) {
           event.preventDefault();
           last.focus();
         }
-      } else if (document.activeElement === last) {
+      } else if (activeIndex === -1 || activeIndex === focusables.length - 1) {
         event.preventDefault();
         first.focus();
       }
@@ -76,9 +105,13 @@ export function Dialog({
     document.addEventListener('keydown', onKeyDown);
     return () => {
       document.removeEventListener('keydown', onKeyDown);
-      previousFocusRef.current?.focus();
+      const previousFocus = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (restoreFocusRef.current) {
+        restoreDialogFocus(previousFocus);
+      }
     };
-  }, [open, onClose]);
+  }, [open, initialFocusRef]);
 
   if (!open) return null;
 
@@ -135,7 +168,11 @@ export function Dialog({
           </button>
         </div>
 
-        <div className="scroll-region min-h-0 flex-1 overflow-y-auto px-4 py-3.5">
+        <div
+          className={clsx(
+            'scroll-region min-h-0 flex-1 overflow-y-auto px-4 py-3.5',
+            bodyClassName,
+          )}>
           {children}
         </div>
 

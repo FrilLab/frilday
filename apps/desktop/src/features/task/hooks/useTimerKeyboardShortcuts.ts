@@ -60,6 +60,7 @@ export function useTimerKeyboardShortcuts(props: {
   onPauseTimer: (task: Task) => void;
   onFinishTimer: (task: Task) => void;
   t: (key: string, params?: Record<string, string | number>) => string;
+  disabled?: boolean;
 }) {
   const {
     tab,
@@ -71,9 +72,12 @@ export function useTimerKeyboardShortcuts(props: {
     onPauseTimer,
     onFinishTimer,
     t,
+    disabled = false,
   } = props;
 
   useEffect(() => {
+    if (disabled) return;
+
     const onKeyDown = (event: KeyboardEvent) => {
       const shortcut = resolveTimerShortcut(
         event,
@@ -132,5 +136,6 @@ export function useTimerKeyboardShortcuts(props: {
     onPauseTimer,
     onFinishTimer,
     t,
+    disabled,
   ]);
 }

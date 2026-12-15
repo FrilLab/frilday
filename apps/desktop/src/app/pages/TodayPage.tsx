@@ -1,4 +1,4 @@
-import { useContext, useState } from 'react';
+import { useContext, useMemo, useState } from 'react';
 import { Clock, Keyboard } from 'lucide-react';
 import clsx from 'clsx';
 import { TaskList } from '../../features/task/components/TaskList';
@@ -17,6 +17,11 @@ import type {
 import { LocaleContext } from '../../i18n/context';
 import { ActiveTimer } from '../../features/timer/components/ActiveTimer';
 import type { ActiveTimerPhase } from '../../features/timer/activeTimerModel';
+import {
+  detectShortcutPlatform,
+  formatShortcutLabel,
+  getBuiltInShortcuts,
+} from '../../features/quickActions/shortcuts';
 import { Button, Dialog } from '../../shared/ui';
 
 function clamp(v: number, min: number, max: number): number {
@@ -74,6 +79,14 @@ export function TodayPage(props: {
   const { t } = useContext(LocaleContext);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [readyTaskId, setReadyTaskId] = useState<string | null>(null);
+  const shortcutReference = useMemo(() => {
+    const platform = detectShortcutPlatform();
+    return getBuiltInShortcuts(platform).map((shortcut) => ({
+      id: shortcut.id,
+      labelKey: shortcut.labelKey,
+      keys: formatShortcutLabel(shortcut, platform),
+    }));
+  }, []);
 
   const {
     todayYmd,
@@ -323,16 +336,13 @@ export function TodayPage(props: {
         closeLabel={t('common.close')}
         maxWidthClassName="max-w-md">
         <dl className="divide-y divide-[var(--border-subtle)] text-xs">
-          {[
-            { label: t('keyboard.start'), keys: 'Alt + Shift + S' },
-            { label: t('keyboard.pause'), keys: 'Alt + Shift + P' },
-            { label: t('keyboard.finish'), keys: 'Alt + Shift + F' },
-            { label: t('keyboard.today'), keys: 'Alt + Shift + T' },
-          ].map((item) => (
+          {shortcutReference.map((item) => (
             <div
-              key={item.keys}
+              key={item.id}
               className="flex items-center justify-between gap-4 py-2.5">
-              <dt className="text-[var(--text-secondary)]">{item.label}</dt>
+              <dt className="text-[var(--text-secondary)]">
+                {t(item.labelKey)}
+              </dt>
               <dd className="shrink-0">
                 <kbd className="rounded border border-[var(--border-default)] bg-[var(--surface-muted)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--text-primary)]">
                   {item.keys}

@@ -1,12 +1,18 @@
-import { useContext } from 'react';
+import { useContext, useMemo } from 'react';
 import {
   CalendarCheck,
   CalendarCog,
   CalendarDays,
+  Search,
   Settings,
 } from 'lucide-react';
 import clsx from 'clsx';
 import { LocaleContext } from '../../i18n/context';
+import {
+  detectShortcutPlatform,
+  getCommandPaletteShortcutLabel,
+  type ShortcutPlatform,
+} from '../../features/quickActions/shortcuts';
 
 export type Tab = 'today' | 'manage' | 'schedule' | 'settings';
 
@@ -29,9 +35,23 @@ export function AppSidebar(props: {
   onChange: (tab: Tab) => void;
   hasRunningSession?: boolean;
   hasPausedSession?: boolean;
+  onOpenCommandPalette?: () => void;
+  platform?: ShortcutPlatform;
 }) {
   const { t } = useContext(LocaleContext);
-  const { tab, onChange, hasRunningSession, hasPausedSession } = props;
+  const {
+    tab,
+    onChange,
+    hasRunningSession,
+    hasPausedSession,
+    onOpenCommandPalette,
+    platform,
+  } = props;
+  const resolvedPlatform = useMemo(
+    () => platform ?? detectShortcutPlatform(),
+    [platform],
+  );
+  const paletteShortcut = getCommandPaletteShortcutLabel(resolvedPlatform);
 
   const renderButton = (item: NavItem) => {
     const Icon = item.icon;
@@ -91,7 +111,28 @@ export function AppSidebar(props: {
       </div>
 
       <nav className="flex min-h-0 flex-1 flex-col justify-between p-2">
-        <div className="space-y-1">{PRIMARY_NAV.map(renderButton)}</div>
+        <div className="space-y-1">
+          {onOpenCommandPalette && (
+            <button
+              type="button"
+              data-command-palette-trigger="true"
+              onClick={onOpenCommandPalette}
+              aria-label={`${t('commandPalette.trigger')} (${paletteShortcut})`}
+              title={`${t('commandPalette.trigger')} (${paletteShortcut})`}
+              className="mb-2 flex h-8 w-full items-center justify-center rounded-md border border-[var(--border-default)] bg-[var(--surface-base)] px-2 text-xs font-medium text-[var(--text-secondary)] transition-colors motion-reduce:transition-none hover:border-[var(--border-strong)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] min-[960px]:justify-between min-[960px]:px-2.5">
+              <span className="flex min-w-0 items-center gap-2">
+                <Search size={14} className="shrink-0" aria-hidden="true" />
+                <span className="hidden truncate min-[960px]:inline">
+                  {t('commandPalette.trigger')}
+                </span>
+              </span>
+              <kbd className="hidden shrink-0 rounded border border-[var(--border-subtle)] bg-[var(--surface-muted)] px-1 py-0.5 font-mono text-[10px] text-[var(--text-muted)] min-[960px]:inline">
+                {paletteShortcut}
+              </kbd>
+            </button>
+          )}
+          {PRIMARY_NAV.map(renderButton)}
+        </div>
 
         <div className="border-t border-[var(--border-subtle)] pt-2">
           {renderButton({

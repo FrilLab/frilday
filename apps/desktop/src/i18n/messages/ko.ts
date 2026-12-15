@@ -226,11 +226,63 @@ export const ko = {
 
   keyboard: {
     title: '키보드 단축키',
+    commandPalette: '빠른 실행 명령 팔레트 열기',
     start: '첫 번째 실행 가능한 작업 시작/재개',
     pause: '실행 중인 타이머 일시정지',
     finish: '실행 중인 타이머 종료',
     today: '오늘로 돌아가 타이머에 포커스',
-    hint: '텍스트 입력 중에는 단축키가 작동하지 않습니다.',
+    hint: '텍스트 입력 중에는 타이머 단축키가 작동하지 않습니다.',
+  },
+
+  commandPalette: {
+    title: '빠른 실행',
+    trigger: '빠른 실행',
+    searchLabel: '빠른 실행 명령 및 오늘의 계획 검색',
+    searchPlaceholder: '계획, 세션 작업 또는 화면 검색...',
+    resultsLabel: '사용 가능한 작업',
+    resultsCount: '사용 가능한 작업 {count}개',
+    empty: '일치하는 작업이 없습니다.',
+    back: '뒤로',
+    backToCommands: '작업 목록으로 돌아가기',
+    groups: {
+      session: '활성 세션',
+      plans: '오늘 실행 가능한 계획',
+      memo: '빠른 메모',
+      navigation: '화면 이동',
+    },
+    actions: {
+      openToday: '오늘로 이동',
+      openSchedule: '일정으로 이동',
+      openManage: '관리로 이동',
+      openSettings: '설정으로 이동',
+      startPlan: '"{task}" 시작',
+      pauseSession: '"{task}" 일시정지',
+      resumeSession: '"{task}" 재개',
+      finishSession: '"{task}" 종료',
+      finishSessionHint: '확인 필요 · 기록된 시간 유지',
+      quickMemo: '오늘 빠른 메모 작성',
+    },
+    badges: {
+      current: '현재',
+      switch: '전환',
+      hasMemo: '저장됨',
+    },
+    confirm: {
+      finishTitle: '활성 세션을 종료할까요?',
+      finishAction: '세션 종료',
+      switchTitle: '활성 세션을 전환할까요?',
+      switchAction: '계획 전환',
+    },
+    memo: {
+      title: '빠른 메모',
+      targetLabel: '계획',
+      hint: '{shortcut} 키로 저장합니다. 비워 두고 저장하면 오늘 메모가 삭제됩니다.',
+    },
+    hints: {
+      navigate: '↑↓ 이동',
+      select: '↵ 선택',
+      close: 'Esc 닫기',
+    },
   },
 
   schedule: {

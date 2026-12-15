@@ -490,12 +490,17 @@ export function useAppModel() {
   };
 
   // 실시간을 위해 today(useMemo) 대신 현재 날짜 받기
-  const startTimerForTask = async (task: Task, message: string) => {
+  const startTimerForTask = async (
+    task: Task,
+    message: string,
+    options?: { skipSwitchConfirm?: boolean },
+  ) => {
     if (pendingTimerStarts.current.has(task.id)) return;
 
     const currentTask =
       openTimerTaskId != null
-        ? tasks.find((candidate) => candidate.id === openTimerTaskId) ?? null
+        ? displayTasks.find((candidate) => candidate.id === openTimerTaskId) ??
+          null
         : activeTimerPhase === 'running'
           ? activeTimerTask
           : null;
@@ -507,13 +512,15 @@ export function useAppModel() {
         );
         return;
       }
-      const shouldSwitch = window.confirm(
-        t('timer.switchConfirm', {
-          current: currentTask.title,
-          next: task.title,
-        }),
-      );
-      if (!shouldSwitch) return;
+      if (!options?.skipSwitchConfirm) {
+        const shouldSwitch = window.confirm(
+          t('timer.switchConfirm', {
+            current: currentTask.title,
+            next: task.title,
+          }),
+        );
+        if (!shouldSwitch) return;
+      }
     }
 
     const previousTaskId = activeTimerTask?.id ?? openTimerTaskId ?? runningTaskId;
@@ -540,8 +547,11 @@ export function useAppModel() {
     }
   };
 
-  const handleStartTimer = (task: Task) => {
-    void startTimerForTask(task, 'Timer started');
+  const handleStartTimer = (
+    task: Task,
+    options?: { skipSwitchConfirm?: boolean },
+  ) => {
+    void startTimerForTask(task, 'Timer started', options);
   };
 
   const handleStopTimer = async (task: Task) => {
