@@ -75,7 +75,8 @@ infrastructure until justified.
 ## Accountless trust and free local synchronization (#104)
 
 - [#105](https://github.com/FrilLab/frilday/issues/105): key lifecycle,
-  threat model and recovery design before encrypted backup #26.
+  threat model and [recovery ADR](adr/0001-device-identity-and-recovery-key.md)
+  before encrypted backup #26.
 - [#26](https://github.com/FrilLab/frilday/issues/26): free versioned local
   encrypted backup/restore with user-held Recovery Key and legacy preservation.
 - [#106](https://github.com/FrilLab/frilday/issues/106): authenticated local

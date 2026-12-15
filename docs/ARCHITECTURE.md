@@ -239,8 +239,8 @@ The approved foundation (#104/#105) separates:
 - High-entropy user-held Recovery Key: unlocks surviving encrypted backup
   material; it is not a device credential and cannot recreate missing data.
 
-The key lifecycle and threat model must be reviewed before implementing
-encrypted local backup #26. A restored installation gets a new device
+Review the proposed [device identity and recovery ADR](adr/0001-device-identity-and-recovery-key.md)
+before implementing encrypted local backup #26. A restored installation gets a new device
 identity. Never export device private keys, OAuth tokens or unwrapped vault
 secrets. Use vetted standard cryptographic libraries and authenticated
 encryption. Backup encryption does not itself establish SQLite at-rest
