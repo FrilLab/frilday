@@ -51,20 +51,64 @@ Use the OS CSPRNG for all random values and abort the protected operation on
 entropy failure. Implement UUIDv4 as specified in
 [RFC 9562 §5.4](https://www.rfc-editor.org/rfc/rfc9562.html#section-5.4).
 
+## Protected persistence and Recovery Key UI
+
+Keep the Device ID, public key and device secure-store reference, local Vault
+ID, active Kit ID and recovery secure-store reference, and staging and cleanup
+intents in dedicated Rust-owned SQLite tables in `daily_check.db`. Keep the
+references and dataset changes in the same transaction where they must commit
+together. Only native enrollment, recovery, rotation, restore and reconciliation
+code may update these records. Rust generates and resolves secure-store
+references. The frontend cannot supply references, public keys or intent
+records. Restore may supply a Vault ID only through a validated, authenticated
+payload and the confirmed replacement transaction. This boundary protects
+against WebView access through persistence IPC. Direct SQLite tampering by a
+compromised host is outside the threat model.
+
+Today [`get_setting` and `set_setting`, and `get_migration_marker` and
+`set_migration_marker`](../../apps/desktop/src-tauri/src/persistence.rs) take
+caller-selected keys for `settings_kv` and `app_meta`, respectively. React calls
+them through the [Tauri database adapter](../../apps/desktop/src/infrastructure/tauri/db.ts).
+Keep protected metadata out of both tables. Before enabling protected backup,
+enforce exact-key allowlists with value validation in Rust for these generic
+read and write commands. Settings IPC is limited to supported UI preferences
+and migration-marker IPC to the existing frontend settings migration marker
+`legacy_settings_migrated_v1`. Keep native migration markers and integration
+configuration behind their owning adapter. Legacy import and backup restore
+must never merge arbitrary settings or metadata rows into this boundary.
+
+Before any WebView surface accepts or renders a plaintext Recovery Key, replace
+`csp: null` in [`tauri.conf.json`](../../apps/desktop/src-tauri/tauri.conf.json)
+with a restrictive, enforced Content Security Policy and verify it in every
+build that enables the surface. Use bundled content, block remote navigation and
+untrusted scripts, and permit only required local resources and Tauri IPC. Scope
+the key-entry and reveal commands to the dedicated surface and active operation.
+Keep WebView key entry and reveal disabled wherever these protections are absent,
+including development builds. [Tauri CSP documentation](https://v2.tauri.app/security/csp/).
+
 ## Secure-store lifecycle
 
 Use separate versioned namespaces and records for device keys, active recovery
-generations and calendar credentials. Store only a reference and non-secret
-metadata in SQLite or installation metadata. Bind the device record to the
+generations and calendar credentials. Store only references and non-secret
+metadata in the protected SQLite tables. Bind the device record to the
 expected installation ID and public key and the recovery record to the
 expected vault and Kit ID. Verify records on reread before making them active.
 Keep cryptographic state transitions serialized with backup and restore.
 
+The [current desktop manifest](../../apps/desktop/src-tauri/Cargo.toml) disables
+`keyring` defaults and selects `apple-native` on macOS, `windows-native` on
+Windows, `linux-native-sync-persistent` with `crypto-rust` on Linux, and
+`sync-secret-service` with `crypto-rust` on FreeBSD and OpenBSD. The locked
+`keyring` 3.6.3 backends currently serve Google Calendar credentials through
+`Entry::new`. Protected backup must explicitly select a backend that meets
+the policy below. [Google Calendar adapter](../../apps/desktop/src-tauri/src/google_calendar.rs),
+[keyring 3.6.3 features](https://docs.rs/crate/keyring/3.6.3/features).
+
 | Target | Proposed adapter and required evidence |
 | --- | --- |
-| macOS desktop | Use signed-app SecItem access with the data protection keychain and a stable app access group, without synchronization. Verify access with the actual packaged app, including signing transitions, lock/unlock, update and a fresh installation. [Apple TN3137](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains), [Apple synchronizable attribute](https://developer.apple.com/documentation/security/ksecattrsynchronizable). |
-| Windows desktop | Use per-user generic Credential Manager entries with `CRED_PERSIST_LOCAL_MACHINE`. Microsoft scopes that persistence to other logon sessions of the same user on the same computer. Verify restart, different OS users, removal and profile/restore behavior. This is an OS-user boundary. [Microsoft CREDENTIALW](https://learn.microsoft.com/en-us/windows/win32/api/wincred/ns-wincred-credentialw). |
-| Linux desktop | Use a supported Secret Service provider under the user session, with an encrypted unlocked collection for secret operations. Handle absent service, locked collection and interrupted/denied prompts. The API does not guarantee identical provider protection or access policy. Lookup attributes contain only non-secret selectors. Verify the actual desktop/provider combinations before advertising support. [Secret Service specification](https://specifications.freedesktop.org/secret-service/latest-single/). |
+| macOS desktop | The current `apple-native` backend uses the file-based `SecKeychain` API. For protected backup, explicitly target the Data Protection Keychain with `SecItem` and `kSecUseDataProtectionKeychain`, a stable app access group authorized by the app's provisioning profile, and synchronization disabled. If Data Protection Keychain access is unavailable, including in unsigned or unprovisioned builds, disable protected enrollment, backup, rotation, resealing and restore commit. Preserve existing records and keep local use and intentional readable export available. Never fall back to the file-based Keychain. Verify the actual packaged app and an unsigned or unprovisioned build, including signing transitions, lock/unlock, update and a fresh installation. [keyring macOS backend](https://docs.rs/crate/keyring/3.6.3/source/src/macos.rs), [Apple TN3137](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains). |
+| Windows desktop | The current `windows-native` backend writes generic credentials with `CRED_PERSIST_ENTERPRISE`. For protected backup, require per-user generic Credential Manager entries written with `CRED_PERSIST_LOCAL_MACHINE`, which Microsoft scopes to logon sessions of the same user on the same computer. Verify restart, different OS users, removal and profile/restore behavior. This is an OS-user boundary. [keyring Windows backend](https://docs.rs/crate/keyring/3.6.3/source/src/windows.rs), [Microsoft CREDENTIALW](https://learn.microsoft.com/en-us/windows/win32/api/wincred/ns-wincred-credentialw). |
+| Linux desktop | The current `linux-native-sync-persistent` backend combines Secret Service persistence with a kernel `keyutils` cache that can satisfy reads without reaching Secret Service. For protected backup use Secret Service directly for writes, reads, verification and deletion, with a supported provider and an encrypted, unlocked persistent collection under the user session. A missing service, locked collection or interrupted/denied prompt makes protected key operations unavailable. Kernel `keyutils` alone is non-persistent across reboot and is never an eligible fallback. A cache hit cannot satisfy a protected read or verify persistence. Lookup attributes contain only non-secret selectors. Verify provider behavior across restart and with the service unavailable. [keyring combined backend](https://docs.rs/crate/keyring/3.6.3/source/src/keyutils_persistent.rs), [Secret Service specification](https://specifications.freedesktop.org/secret-service/latest-single/). |
 | iOS, after desktop | Candidate is a nonsynchronizing SecItem item with `kSecAttrAccessibleWhenUnlockedThisDeviceOnly` and an app-scoped access group. Verify lock, reinstall and device migration behavior. [Apple Keychain data protection](https://support.apple.com/guide/security/keychain-data-protection-secb0694df1a/web). |
 | Android, after desktop | Candidate is an Android Keystore AES-GCM sealing key for software device/recovery secrets in app-private storage, with a unique nonce per seal and identity-bound metadata. Exclude seal blobs and installation metadata from backup and transfer. Verify lock, invalidation, app uninstall and device transfer on supported targets. Hardware backing depends on device and key configuration. [Android Keystore](https://developer.android.com/privacy-and-security/keystore), [Android backup configuration](https://developer.android.com/identity/data/autobackup). |
 
@@ -73,12 +117,12 @@ installation metadata as a fresh enrollment, even if orphaned OS entries
 remain. Treat a locked, unavailable or denied store as retryable and leave
 references and secrets untouched. A confirmed missing, invalidated or
 mismatched Device Key requires explicit local re-enrollment with a new random
-Device ID and key pair. A missing active Recovery Key can be recovered from the
-matching user-held kit after it opens a corresponding backup, or replaced from
-the surviving local dataset. The local app and intentional readable export
-remain available on secure-store failure. Protected export, replacement of
-key material and committing a clean-install restore require a working store.
-Keep the previous backup and kit available while retrying.
+Device ID and key pair. A confirmed missing active Recovery Key can be resealed
+only through the same-vault recovery flow below, or replaced from the surviving
+local dataset. The local app and intentional readable export remain available
+on secure-store failure. Protected export, replacement of key material and
+protected restore commit require a working store. Show the reason the store is
+unavailable and keep the previous backup and kit available while retrying.
 
 Record each staged reference in a durable local intent before creating a
 secure-store entry. Reread and verify staged entries before committing their
@@ -186,6 +230,16 @@ cannot open snapshots from an earlier generation.
 
 ## Rotation, revocation and restore enrollment
 
+- **Recover a missing active Recovery Key on the existing installation.** Read
+  the active Kit ID and `local_vault_id` from protected metadata during an
+  explicit user-initiated operation serialized with backup and restore. Require
+  the parsed kit's ID and the backup header's Kit ID to equal the active Kit ID.
+  Authenticate both `W` and `P` and validate the payload before using its Vault
+  ID. Require `payload.vaultId == local_vault_id` before staging or resealing the
+  key. A failed check leaves the dataset and key state untouched. On success,
+  reseal under the existing vault and kit binding through the staged lifecycle
+  without replacing data. If the user cannot supply a matching kit and backup,
+  they can explicitly replace the key for the surviving dataset.
 - **Replace or rotate the Recovery Key.** A trusted installation with the
   live dataset and a working secure store can replace a lost or suspected
   compromised kit without the old Recovery Key. Generate a new key and Kit ID,
@@ -235,9 +289,20 @@ Reading, reminder and planning settings. Treat a snapshot's active Session as
 interrupted history per the #26 policy. Restore must never start a timer or
 infer elapsed time beyond the authenticated snapshot. Exclude device private
 keys, Recovery Key bytes or kit text, unwrapped vault keys, OAuth tokens,
-platform handles and peer credentials. Reconcile notification schedules after commit with user
-permission. A failed transaction preserves the prior dataset, active recovery
-reference and scheduling state.
+platform handles and peer credentials. Reconcile notification schedules after
+commit with user permission. A failed transaction preserves the prior dataset,
+active recovery reference and scheduling state.
+
+The `settings_kv` export allowlist for encrypted v1 and any readable export
+added by #26 consists of `locale` (a supported locale),
+`settings.notifications.timerDone` (a boolean) and
+`settings.planning.dailyCapacityMinutes` (an integer from 1 to 1440).
+Serialize only these named settings with validated values and apply the same
+allowlist on v1 restore. Do not dump the table or include
+`integration.googleCalendar.config.v1`, which contains account-specific
+calendar IDs, sync cursors and integration state. Exclude `app_meta` and all
+protected metadata from settings export and import. The authenticated Vault ID
+travels in the top-level `vaultId` field.
 
 Keep compatible legacy readable import and explicit readable export as
 separate, user-selected flows with pre-mutation validation and a disclosure
@@ -292,7 +357,8 @@ aea6c5a71c3c2e6bcfa5829c1a678035da43edcbe67ea510e4958c24b12f4b658
 | Invalid or hostile envelope | Flip a bit in the header salt at offset 28, the wrapped ciphertext at 92 or its tag at 139. Wrap authentication fails. Flip a bit in payload ciphertext at 140 or its tag at 233. Payload authentication fails. Splice `W` or `P` from a separate export using the same kit and reject it. Exercise corrupt magic, unknown version/suite, bad UUID, truncated header/body/tag, trailing bytes and lengths outside the cap. |
 | Invalid authenticated content | Seal malformed JSON, duplicate fields, unknown schema, invalid IDs/references and excessive nesting. Reject before mutation. Fuzz the file, kit and snapshot parsers under bounded allocation. Verify arbitrary file names and contents do not appear in logs. |
 | Data and transaction | Restore real legacy and current fixtures with unchanged history, source identities and settings. Cover an active target Session, interrupted snapshot Session, cancellation, disk-full, failed verification, mid-transaction rollback and restart during pointer changes. Compare the original database and preexisting notification state on failure. |
-| Device and secure store | Restore offline on a clean OS profile with only backup plus kit. Verify the Vault ID remains and the Device ID/key are new. Test unavailable/locked/denied stores, secret deletion, mismatched references, app updates, concurrent backup and rotation, entropy failure, staging cleanup and the packaged platform conditions above. |
+| IPC, WebView and portable settings | Verify generic IPC rejects unknown, integration and protected keys on reads and writes, and that legacy import and v1 restore cannot inject protected rows or staging intents. Verify the effective CSP in the packaged app and every build with WebView key entry or reveal enabled. Verify another window or a navigation cannot invoke the key surface's commands. Seed `integration.googleCalendar.config.v1` and an unknown key, then inspect the authenticated snapshot and exercise restore to verify only allowlisted settings transfer. |
+| Device and secure store | Restore offline on a clean OS profile with only backup plus kit. Verify the Vault ID remains and the Device ID/key are new. Test unavailable/locked/denied stores, secret deletion, mismatched references, app updates, concurrent backup and rotation, entropy failure, staging cleanup and the packaged platform conditions above. With the active key missing, reject a different Kit ID and reject an authenticated backup with the matching Kit ID but a different Vault ID. Verify no key is staged or written in either case and that the matching kit and vault reseal without replacing data. |
 | Rotation and rollback limits | Old kit opens old bytes after rotation and fails against the new file. New kit opens the new file and fails against old bytes. A failed rotation preserves prior recovery and local data. An older authentic snapshot still requires explicit replace approval. Inspect exports and logs for excluded secrets and handles. |
 
 Independent review of this ADR records the threat model and wire decision on
