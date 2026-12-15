@@ -1,4 +1,5 @@
-import { useContext } from 'react';
+import { useContext, useState } from 'react';
+import { Keyboard } from 'lucide-react';
 import clsx from 'clsx';
 import { TaskList } from '../../features/task/components/TaskList';
 import type {
@@ -15,25 +16,10 @@ import type {
 import { LocaleContext } from '../../i18n/context';
 import { ActiveTimer } from '../../features/timer/components/ActiveTimer';
 import type { ActiveTimerPhase } from '../../features/timer/activeTimerModel';
+import { Button, Dialog } from '../../shared/ui';
 
-// (role: clamp helper, type: (number, number, number)=>number)
 function clamp(v: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, v));
-}
-
-function ProgressBar(props: {
-  value: number; // (role: progress percent, type: number)
-}) {
-  const pct = clamp(Number.isFinite(props.value) ? props.value : 0, 0, 100);
-
-  return (
-    <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-zinc-800">
-      <div
-        className="h-full rounded-full bg-emerald-400/60"
-        style={{ width: `${pct}%` }}
-      />
-    </div>
-  );
 }
 
 function formatMinutes(
@@ -44,33 +30,28 @@ function formatMinutes(
   const h = Math.floor(mm / 60);
   const r = mm % 60;
   if (h <= 0) return `${r}${t('time.minuteShort')}`;
+  if (r === 0) return `${h}${t('time.hourShort')}`;
   return `${h}${t('time.hourShort')} ${r}${t('time.minuteShort')}`;
 }
 
 export function TodayPage(props: {
-  todayYmd: string; // (role: YYYY-MM-DD, type: string)
-  todayDow: DayOfWeek; // (role: day-of-week, type: DayOfWeek)
-
-  todayTasks: Task[]; // (role: tasks scheduled today, type: Task[])
-
-  todayStats: CoreStatistics['today']; // (role: core-derived today stats, type: CoreStatistics['today'])
+  todayYmd: string;
+  todayDow: DayOfWeek;
+  todayTasks: Task[];
+  todayStats: CoreStatistics['today'];
   todayTimeTotals: CoreTimeTotals;
   taskDayStates: ReadonlyMap<string, TaskDayState>;
-
-  completions: Completion[]; // (role: completions, type: Completion[])
-  timeEntries: TimeEntry[]; // (role: time tracking logs, type: TimeEntry[])
-
-  nowIso: string; // (role: ui clock iso, type: string)
-  runningTaskId: string | null; // (role: single running task id, type: string | null)
-  openTimerTaskId: string | null; // (role: running or paused task id, type: string | null)
-  activeTimerTask: Task | null; // (role: selected execution task, type: Task | null)
+  completions: Completion[];
+  timeEntries: TimeEntry[];
+  nowIso: string;
+  runningTaskId: string | null;
+  openTimerTaskId: string | null;
+  activeTimerTask: Task | null;
   activeTimerPlannedMinutes: number;
-  activeTimerPhase: ActiveTimerPhase; // (role: execution phase, type: ActiveTimerPhase)
-
+  activeTimerPhase: ActiveTimerPhase;
   getMemoText: (taskId: string, date: string) => string;
   onSaveMemo: (input: { taskId: string; date: string; text: string }) => void;
-
-  onToggleToday: (task: Task) => void; // (role: toggle completion, type: (Task)=>void)
+  onToggleToday: (task: Task) => void;
   onSetPlanDuration: (input: {
     taskId: string;
     date: string;
@@ -78,17 +59,18 @@ export function TodayPage(props: {
   }) => void;
   onSkipPlan: (input: { taskId: string; date: string }) => void;
   onRestorePlan: (input: { taskId: string; date: string }) => void;
-  onArchive: (taskId: string) => void; // (role: archive task, type: (string)=>void)
-  onStartTimer: (task: Task) => void; // (role: start timer, type: (Task)=>void)
-  onStopTimer: (task: Task) => void; // (role: stop timer, type: (Task)=>void)
-  onFinishTimer: (task: Task) => void; // (role: finish timer, type: (Task)=>void)
-  targetReachedTaskIds: ReadonlySet<string>; // (role: tasks at planned target, type: ReadonlySet<string>)
-  onPauseTimer: (task: Task) => void; // (role: pause timer, type: (Task)=>void)
-  onResumeTimer: (task: Task) => void; // (role: resume timer, type: (Task)=>void)
-  onBackToPlan: () => void; // (role: leave finished timer, type: ()=>void)
-  onError: (msg: string) => void; // (role: error handler, type: (string)=>void)
+  onArchive: (taskId: string) => void;
+  onStartTimer: (task: Task) => void;
+  onStopTimer: (task: Task) => void;
+  onFinishTimer: (task: Task) => void;
+  targetReachedTaskIds: ReadonlySet<string>;
+  onPauseTimer: (task: Task) => void;
+  onResumeTimer: (task: Task) => void;
+  onBackToPlan: () => void;
+  onError: (msg: string) => void;
 }) {
   const { t } = useContext(LocaleContext);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
   const {
     todayYmd,
@@ -97,7 +79,6 @@ export function TodayPage(props: {
     todayStats,
     todayTimeTotals,
     taskDayStates,
-
     completions,
     timeEntries,
     nowIso,
@@ -125,178 +106,166 @@ export function TodayPage(props: {
 
   const plannedMinutesToday = todayTimeTotals.plannedMinutes;
   const spentMinutesToday = todayTimeTotals.actualMinutes;
-
   const timeProgressPct =
     plannedMinutesToday <= 0
       ? 0
       : clamp((spentMinutesToday / plannedMinutesToday) * 100, 0, 100);
 
   return (
-    <div className="mx-auto max-w-5xl space-y-4">
-      <header className="rounded-3xl border border-zinc-800 bg-zinc-900/40 px-5 py-5 sm:px-7">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-300/80">
-              {t('common.today')}
-            </p>
-            <h2 className="mt-2 text-2xl font-semibold tracking-tight text-zinc-50 sm:text-3xl">
-              {todayYmd}{' '}
-              <span className="text-zinc-500">({todayDow})</span>
-            </h2>
-            <p className="mt-2 text-sm text-zinc-400">
-              {activeTimerTask
-                ? t('today.activeExecutionHint')
-                : t('today.executionHint')}
-            </p>
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+      {/* Compact native desktop page header with planned-vs-actual summary */}
+      <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-4">
+        <div className="flex min-w-0 items-baseline gap-2">
+          <h1 className="truncate text-sm font-semibold text-[var(--text-primary)]">
+            {t('common.today')}
+          </h1>
+          <time
+            dateTime={todayYmd}
+            className="shrink-0 tabular-nums text-xs text-[var(--text-muted)]">
+            {todayYmd} ({t(`time.day.${todayDow}`)})
+          </time>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-3">
+          <div
+            className="flex items-center gap-2"
+            title={t('time.plannedVsActual')}>
+            <span className="tabular-nums text-xs font-medium text-[var(--text-primary)]">
+              {formatMinutes(spentMinutesToday, t)}
+            </span>
+            <span className="tabular-nums text-xs text-[var(--text-muted)]">
+              / {formatMinutes(plannedMinutesToday, t)}
+            </span>
+            <div className="hidden h-1.5 w-16 overflow-hidden rounded-full bg-[var(--accent-track)] sm:block md:w-24">
+              <div
+                className="h-full rounded-full bg-[var(--accent-progress)] transition-[width]"
+                style={{ width: `${timeProgressPct}%` }}
+                aria-hidden="true"
+              />
+            </div>
+            <span className="hidden tabular-nums text-xs text-[var(--text-muted)] sm:inline">
+              {timeProgressPct.toFixed(0)}%
+            </span>
           </div>
 
-          <div className="rounded-full border border-zinc-700 bg-zinc-950/50 px-3 py-1.5 text-sm text-zinc-300">
+          <span
+            className="hidden h-3.5 w-px bg-[var(--border-default)] sm:block"
+            aria-hidden="true"
+          />
+
+          <span className="hidden tabular-nums text-xs text-[var(--text-secondary)] sm:inline">
             {todayStats.completedCount}/{todayStats.scheduledCount}{' '}
             {t('stats.done')}
-          </div>
+          </span>
+
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => setShortcutsOpen(true)}
+            title={t('keyboard.title')}
+            aria-label={t('keyboard.title')}>
+            <Keyboard size={15} aria-hidden="true" />
+          </Button>
         </div>
       </header>
 
-      {activeTimerTask && (
-        <ActiveTimer
-          task={activeTimerTask}
-          plannedMinutes={activeTimerPlannedMinutes}
-          timeEntries={timeEntries}
-          dateYmd={todayYmd}
-          nowIso={nowIso}
-          phase={activeTimerPhase}
-          onStart={() => onStartTimer(activeTimerTask)}
-          onPause={() => onPauseTimer(activeTimerTask)}
-          onResume={() => onResumeTimer(activeTimerTask)}
-          onFinish={() => onFinishTimer(activeTimerTask)}
-          onBackToPlan={onBackToPlan}
-        />
-      )}
-
-      <section className="rounded-3xl border border-zinc-800 bg-zinc-900/40 px-5 py-5 sm:px-7">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-zinc-500">
-              {t('common.time')}
-            </p>
-            <div className="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-1">
-              <span className="text-2xl font-semibold text-zinc-50 sm:text-3xl">
-                {formatMinutes(spentMinutesToday, t)}
-              </span>
-              <span className="text-sm text-zinc-500">
-                / {formatMinutes(plannedMinutesToday, t)}
-              </span>
-            </div>
-          </div>
-
-          <div className="text-right">
-            <p className="text-xs text-zinc-500">{t('time.plannedVsActual')}</p>
-            <p className="mt-1 text-sm font-semibold text-zinc-200">
-              {timeProgressPct.toFixed(0)}%
-            </p>
-          </div>
-        </div>
-
-        <ProgressBar value={timeProgressPct} />
-
-        <div className="mt-2 flex flex-wrap justify-between gap-2 text-xs text-zinc-500">
-          <span>{t('time.trackedToday')}</span>
-          <span>
-            {todayStats.completedCount}/{todayStats.scheduledCount}{' '}
-            {t('stats.done')}
-          </span>
-        </div>
-      </section>
-
-      <section
+      {/* Main workspace: splits into timer + plans when a session is active */}
+      <div
         className={clsx(
-          'rounded-3xl border border-zinc-800 bg-zinc-900/40 px-5 py-5 transition-opacity sm:px-7',
-          activeTimerTask && 'opacity-90',
+          'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden',
+          activeTimerTask &&
+            'min-[960px]:[@media(min-height:600px)]:flex-row',
         )}>
-        <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h2 className="text-base font-semibold text-zinc-100 sm:text-lg">
+        {activeTimerTask && (
+          <div className="flex shrink-0 flex-col border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)] min-[960px]:[@media(min-height:600px)]:min-h-0 min-[960px]:[@media(min-height:600px)]:w-[46%] min-[960px]:[@media(min-height:600px)]:max-w-[520px] min-[960px]:[@media(min-height:600px)]:min-w-[340px] min-[960px]:[@media(min-height:600px)]:border-r min-[960px]:[@media(min-height:600px)]:border-b-0">
+            <ActiveTimer
+              task={activeTimerTask}
+              plannedMinutes={activeTimerPlannedMinutes}
+              timeEntries={timeEntries}
+              dateYmd={todayYmd}
+              nowIso={nowIso}
+              phase={activeTimerPhase}
+              onStart={() => onStartTimer(activeTimerTask)}
+              onPause={() => onPauseTimer(activeTimerTask)}
+              onResume={() => onResumeTimer(activeTimerTask)}
+              onFinish={() => onFinishTimer(activeTimerTask)}
+              onBackToPlan={onBackToPlan}
+            />
+          </div>
+        )}
+
+        <section
+          aria-label={t('task.todayTasks')}
+          className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+          <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--surface-base)] px-4">
+            <h2 className="text-xs font-semibold text-[var(--text-secondary)]">
               {t('task.todayTasks')}
             </h2>
-            <p className="mt-1 text-sm text-zinc-400">
-              {activeTimerTask
-                ? t('task.todayTasksDuringExecution')
-                : t('task.todayTasksDescription')}
-            </p>
+            <span className="tabular-nums text-xs text-[var(--text-muted)]">
+              {todayTasks.length} {t('task.plansToday')}
+            </span>
           </div>
-          <span className="text-xs text-zinc-500">
-            {todayTasks.length} {t('task.plansToday')}
-          </span>
-        </div>
 
-        <TaskList
-          variant="today"
-          tasks={todayTasks}
-          completions={completions}
-          timeEntries={timeEntries}
-          todayYmd={todayYmd}
-          todayDow={todayDow}
-          nowIso={nowIso}
-          runningTaskId={runningTaskId}
-          openTimerTaskId={openTimerTaskId}
-          getMemoText={getMemoText}
-          onSaveMemo={onSaveMemo}
-          onToggleToday={onToggleToday}
-          onSetPlanDuration={onSetPlanDuration}
-          onSkipPlan={onSkipPlan}
-          onRestorePlan={onRestorePlan}
-          onArchive={onArchive}
-          onStartTimer={onStartTimer}
-          onStopTimer={onStopTimer}
-          onFinishTimer={onFinishTimer}
-          onError={onError}
-          taskDayStates={taskDayStates}
-          targetReachedTaskIds={targetReachedTaskIds}
-          isExecutionFocused={Boolean(activeTimerTask)}
-          emptyMessage={t('task.noTasksScheduledToday')}
-        />
+          <div className="scroll-region min-h-0 flex-1 overflow-y-auto">
+            <TaskList
+              variant="today"
+              tasks={todayTasks}
+              completions={completions}
+              timeEntries={timeEntries}
+              todayYmd={todayYmd}
+              todayDow={todayDow}
+              nowIso={nowIso}
+              runningTaskId={runningTaskId}
+              openTimerTaskId={openTimerTaskId}
+              getMemoText={getMemoText}
+              onSaveMemo={onSaveMemo}
+              onToggleToday={onToggleToday}
+              onSetPlanDuration={onSetPlanDuration}
+              onSkipPlan={onSkipPlan}
+              onRestorePlan={onRestorePlan}
+              onArchive={onArchive}
+              onStartTimer={onStartTimer}
+              onStopTimer={onStopTimer}
+              onFinishTimer={onFinishTimer}
+              onError={onError}
+              taskDayStates={taskDayStates}
+              targetReachedTaskIds={targetReachedTaskIds}
+              isExecutionFocused={Boolean(activeTimerTask)}
+              emptyMessage={t('task.noTasksScheduledToday')}
+            />
+          </div>
+        </section>
+      </div>
 
-        <details className="mt-3 rounded-xl border border-zinc-800 bg-zinc-950/30 px-3 py-2 text-sm text-zinc-400">
-          <summary className="cursor-pointer select-none text-zinc-300">
-            {t('keyboard.title')}
-          </summary>
-          <dl className="mt-2 grid gap-2 sm:grid-cols-2">
-            <div className="flex items-center justify-between gap-3">
-              <dt>{t('keyboard.start')}</dt>
-              <dd>
-                <kbd className="rounded border border-zinc-700 px-1.5 py-0.5 text-xs text-zinc-200">
-                  Alt + Shift + S
+      <Dialog
+        open={shortcutsOpen}
+        onClose={() => setShortcutsOpen(false)}
+        title={t('keyboard.title')}
+        closeLabel={t('common.close')}
+        maxWidthClassName="max-w-md">
+        <dl className="divide-y divide-[var(--border-subtle)] text-xs">
+          {[
+            { label: t('keyboard.start'), keys: 'Alt + Shift + S' },
+            { label: t('keyboard.pause'), keys: 'Alt + Shift + P' },
+            { label: t('keyboard.finish'), keys: 'Alt + Shift + F' },
+            { label: t('keyboard.today'), keys: 'Alt + Shift + T' },
+          ].map((item) => (
+            <div
+              key={item.keys}
+              className="flex items-center justify-between gap-4 py-2.5">
+              <dt className="text-[var(--text-secondary)]">{item.label}</dt>
+              <dd className="shrink-0">
+                <kbd className="rounded border border-[var(--border-default)] bg-[var(--surface-muted)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--text-primary)]">
+                  {item.keys}
                 </kbd>
               </dd>
             </div>
-            <div className="flex items-center justify-between gap-3">
-              <dt>{t('keyboard.pause')}</dt>
-              <dd>
-                <kbd className="rounded border border-zinc-700 px-1.5 py-0.5 text-xs text-zinc-200">
-                  Alt + Shift + P
-                </kbd>
-              </dd>
-            </div>
-            <div className="flex items-center justify-between gap-3">
-              <dt>{t('keyboard.finish')}</dt>
-              <dd>
-                <kbd className="rounded border border-zinc-700 px-1.5 py-0.5 text-xs text-zinc-200">
-                  Alt + Shift + F
-                </kbd>
-              </dd>
-            </div>
-            <div className="flex items-center justify-between gap-3">
-              <dt>{t('keyboard.today')}</dt>
-              <dd>
-                <kbd className="rounded border border-zinc-700 px-1.5 py-0.5 text-xs text-zinc-200">
-                  Alt + Shift + T
-                </kbd>
-              </dd>
-            </div>
-          </dl>
-          <p className="mt-2 text-xs text-zinc-500">{t('keyboard.hint')}</p>
-        </details>
-      </section>
+          ))}
+        </dl>
+        <p className="mt-3 text-[11px] text-[var(--text-muted)]">
+          {t('keyboard.hint')}
+        </p>
+      </Dialog>
     </div>
   );
 }

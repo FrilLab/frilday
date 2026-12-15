@@ -1,6 +1,8 @@
 import { useContext, useEffect, useRef, useState } from 'react';
+import { Monitor, Moon, Sun } from 'lucide-react';
 import type { Locale } from '../../i18n';
 import { LocaleContext } from '../../i18n/context';
+import { ThemeContext, type ThemePreference } from '../theme/theme';
 import {
   MAX_DAILY_CAPACITY_MINUTES,
   MIN_DAILY_CAPACITY_MINUTES,
@@ -17,11 +19,28 @@ import {
   saveCalendarSelection,
   syncCalendarEvents,
 } from './calendarSettingsActions';
+import { Badge, Button, Input, Select } from '../../shared/ui';
 
 function errorMessage(error: unknown): string {
   if (error instanceof Error) return error.message;
   if (typeof error === 'string') return error;
   return 'Google Calendar integration failed.';
+}
+
+function SettingsSection(props: {
+  title: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="space-y-3">
+      <h2 className="border-b border-[var(--border-subtle)] pb-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+        {props.title}
+      </h2>
+      <div className="divide-y divide-[var(--border-subtle)]">
+        {props.children}
+      </div>
+    </section>
+  );
 }
 
 function GoogleCalendarSettings() {
@@ -104,9 +123,7 @@ function GoogleCalendarSettings() {
       setError(t('settings.googleCalendar.selectAtLeastOne'));
       return;
     }
-    void runAction('save', () =>
-      saveCalendarSelection(selectedCalendarIds),
-    );
+    void runAction('save', () => saveCalendarSelection(selectedCalendarIds));
   };
 
   const syncNow = async () => {
@@ -140,137 +157,137 @@ function GoogleCalendarSettings() {
   };
 
   return (
-    <section className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-4">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0">
-          <h2 className="text-base font-semibold text-zinc-100">
-            {t('settings.googleCalendar.title')}
-          </h2>
-          <p className="mt-1 max-w-2xl text-sm text-zinc-400">
+    <div className="py-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-sm font-medium text-[var(--text-primary)]">
+              {t('settings.googleCalendar.title')}
+            </h3>
+            {state && (
+              <Badge
+                tone={
+                  state.connected
+                    ? 'info'
+                    : state.reauthorizationRequired
+                      ? 'warning'
+                      : 'neutral'
+                }>
+                {state.connected
+                  ? t('settings.googleCalendar.connected')
+                  : state.reauthorizationRequired
+                    ? t('settings.googleCalendar.reauthorizationRequired')
+                    : t('settings.googleCalendar.disconnected')}
+              </Badge>
+            )}
+          </div>
+          <p className="mt-1 max-w-2xl text-xs leading-relaxed text-[var(--text-secondary)]">
             {t('settings.googleCalendar.desc')}
           </p>
         </div>
 
         {state && !state.connected && (
-          <button
-            type="button"
+          <Button
+            variant="primary"
+            size="sm"
             disabled={busyAction !== null || !state.clientConfigured}
-            onClick={() => void runAction('connect', connectGoogleCalendar)}
-            className="h-10 rounded-xl border border-sky-300/30 bg-sky-300/10 px-3 text-sm text-sky-100 hover:bg-sky-300/20 disabled:cursor-not-allowed disabled:opacity-50">
+            onClick={() => void runAction('connect', connectGoogleCalendar)}>
             {state.reauthorizationRequired
               ? t('settings.googleCalendar.reconnect')
               : t('settings.googleCalendar.connect')}
-          </button>
+          </Button>
         )}
       </div>
 
       {!state && !error && (
-        <p className="mt-4 text-sm text-zinc-500">
+        <p className="mt-3 text-xs text-[var(--text-muted)]">
           {t('settings.googleCalendar.loading')}
         </p>
       )}
 
       {state && (
-        <div className="mt-4 space-y-4">
-          <div className="flex flex-wrap items-center gap-2 text-sm">
-            <span
-              className={`rounded-full px-2.5 py-1 text-xs ${
-                state.connected
-                  ? 'bg-emerald-300/10 text-emerald-200'
-                  : state.reauthorizationRequired
-                    ? 'bg-amber-300/10 text-amber-200'
-                    : 'bg-zinc-800 text-zinc-400'
-              }`}>
-              {state.connected
-                ? t('settings.googleCalendar.connected')
-                : state.reauthorizationRequired
-                  ? t('settings.googleCalendar.reauthorizationRequired')
-                  : t('settings.googleCalendar.disconnected')}
-            </span>
-            <span className="text-xs text-zinc-500">
-              {t('settings.googleCalendar.scope')}
-            </span>
-          </div>
+        <div className="mt-3 space-y-3">
+          <p className="text-xs text-[var(--text-muted)]">
+            {t('settings.googleCalendar.scope')}
+          </p>
 
           {!state.clientConfigured && (
-            <p className="rounded-xl border border-amber-300/20 bg-amber-300/5 p-3 text-sm text-amber-100">
+            <p className="rounded-md border border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] px-3 py-2 text-xs text-[var(--status-warning-fg)]">
               {t('settings.googleCalendar.clientSetup')}
             </p>
           )}
 
           {(state.connected || state.reauthorizationRequired) && (
             <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
+              <Button
+                variant="secondary"
+                size="sm"
                 disabled={busyAction !== null || !state.connected}
-                onClick={() =>
-                  void runAction('refresh', refreshCalendars)
-                }
-                className="h-9 rounded-xl border border-zinc-700 px-3 text-sm text-zinc-200 hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-50">
+                onClick={() => void runAction('refresh', refreshCalendars)}>
                 {t('settings.googleCalendar.refresh')}
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
                 disabled={
                   busyAction !== null ||
                   !state.connected ||
                   selectedCalendarIds.length === 0 ||
                   selectionDirty
                 }
-                onClick={() => void syncNow()}
-                className="h-9 rounded-xl border border-sky-300/30 bg-sky-300/10 px-3 text-sm text-sky-100 hover:bg-sky-300/20 disabled:cursor-not-allowed disabled:opacity-50">
+                onClick={() => void syncNow()}>
                 {busyAction === 'sync'
                   ? t('settings.googleCalendar.syncing')
                   : t('settings.googleCalendar.syncNow')}
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
+                variant="danger"
+                size="sm"
                 disabled={busyAction !== null}
                 onClick={() =>
                   void runAction('disconnect', disconnectCalendar)
-                }
-                className="h-9 rounded-xl border border-rose-300/20 px-3 text-sm text-rose-200 hover:bg-rose-300/10 disabled:cursor-not-allowed disabled:opacity-50">
+                }>
                 {t('settings.googleCalendar.disconnect')}
-              </button>
+              </Button>
             </div>
           )}
 
           {state.connected && state.calendars.length > 0 && (
-            <div>
+            <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--surface-subtle)] p-3">
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <p className="text-sm font-medium text-zinc-200">
+                <p className="text-xs font-medium text-[var(--text-primary)]">
                   {t('settings.googleCalendar.calendars')}
                 </p>
-                <button
-                  type="button"
+                <Button
+                  variant="primary"
+                  size="xs"
                   disabled={busyAction !== null}
-                  onClick={saveSelection}
-                  className="h-9 rounded-xl border border-emerald-300/30 bg-emerald-300/10 px-3 text-sm text-emerald-100 hover:bg-emerald-300/20 disabled:cursor-not-allowed disabled:opacity-50">
+                  onClick={saveSelection}>
                   {t('common.save')}
-                </button>
+                </Button>
               </div>
-              <div className="space-y-2">
+              <div className="divide-y divide-[var(--border-subtle)]">
                 {state.calendars.map((calendar) => (
                   <label
                     key={calendar.id}
-                    className="flex cursor-pointer items-start gap-3 rounded-xl border border-zinc-800 bg-zinc-950/30 p-3 hover:border-zinc-700">
+                    className="flex cursor-pointer items-start gap-2.5 py-2 first:pt-0 last:pb-0">
                     <input
                       type="checkbox"
                       checked={selectedCalendarIds.includes(calendar.id)}
                       onChange={() => toggleCalendar(calendar.id)}
-                      className="mt-0.5 accent-sky-400"
+                      className="mt-0.5 accent-[var(--accent-progress)]"
                     />
                     <span className="min-w-0">
-                      <span className="block truncate text-sm text-zinc-100">
+                      <span className="block truncate text-xs font-medium text-[var(--text-primary)]">
                         {calendar.summary}
                         {calendar.primary && (
-                          <span className="ml-2 text-xs text-zinc-500">
-                            {t('settings.googleCalendar.primary')}
+                          <span className="ml-1.5 font-normal text-[var(--text-muted)]">
+                            ({t('settings.googleCalendar.primary')})
                           </span>
                         )}
                       </span>
                       {calendar.description && (
-                        <span className="mt-1 block truncate text-xs text-zinc-500">
+                        <span className="mt-0.5 block truncate text-[11px] text-[var(--text-muted)]">
                           {calendar.description}
                         </span>
                       )}
@@ -282,7 +299,7 @@ function GoogleCalendarSettings() {
           )}
 
           {state.connected && state.calendars.length === 0 && (
-            <p className="text-sm text-zinc-500">
+            <p className="text-xs text-[var(--text-muted)]">
               {t('settings.googleCalendar.noCalendars')}
             </p>
           )}
@@ -290,19 +307,20 @@ function GoogleCalendarSettings() {
           {(state.lastSyncAt || state.lastSyncError || state.connected) && (
             <div className="space-y-1 text-xs">
               {state.lastSyncAt && (
-                <p className="text-zinc-500">
+                <p className="tabular-nums text-[var(--text-muted)]">
                   {t('settings.googleCalendar.lastSync')}{' '}
                   {new Date(state.lastSyncAt).toLocaleString()}
                 </p>
               )}
               {!state.lastSyncAt && state.connected && !state.lastSyncError && (
-                <p className="text-zinc-500">
+                <p className="text-[var(--text-muted)]">
                   {t('settings.googleCalendar.neverSynced')}
                 </p>
               )}
               {state.lastSyncError && (
-                <p className="text-amber-200">
-                  {t('settings.googleCalendar.lastSyncError')}: {state.lastSyncError}
+                <p className="text-[var(--status-warning-fg)]">
+                  {t('settings.googleCalendar.lastSyncError')}:{' '}
+                  {state.lastSyncError}
                 </p>
               )}
             </div>
@@ -311,29 +329,43 @@ function GoogleCalendarSettings() {
       )}
 
       {error && (
-        <p className="mt-3 text-sm text-rose-300" role="alert">
+        <p className="mt-2.5 text-xs text-[var(--status-danger-fg)]" role="alert">
           {error}
         </p>
       )}
       {busyLabel && (
-        <p className="mt-3 text-sm text-sky-200" aria-live="polite">
+        <p
+          className="mt-2.5 text-xs text-[var(--status-info-fg)]"
+          aria-live="polite">
           {busyLabel}
         </p>
       )}
-      {notice && <p className="mt-3 text-sm text-emerald-300">{notice}</p>}
-    </section>
+      {notice && (
+        <p className="mt-2.5 text-xs text-[var(--text-primary)]">{notice}</p>
+      )}
+    </div>
   );
 }
+
+const THEME_OPTIONS: ReadonlyArray<{
+  value: ThemePreference;
+  labelKey: string;
+  icon: typeof Monitor;
+}> = [
+  { value: 'system', labelKey: 'settings.theme.options.system', icon: Monitor },
+  { value: 'light', labelKey: 'settings.theme.options.light', icon: Sun },
+  { value: 'dark', labelKey: 'settings.theme.options.dark', icon: Moon },
+];
 
 export function SettingsPage(props: {
   dailyCapacityMinutes: number;
   onSetDailyCapacity: (minutes: number) => boolean;
 }) {
   const { locale, setLocale, t } = useContext(LocaleContext);
+  const { theme, setTheme } = useContext(ThemeContext);
   const capacityInputRef = useRef<HTMLInputElement>(null);
   const [capacityError, setCapacityError] = useState<string | null>(null);
 
-  // (role: change handler, type: (e: React.ChangeEvent<HTMLSelectElement>)=>void)
   const onChangeLocale = (e: React.ChangeEvent<HTMLSelectElement>) => {
     setLocale(e.target.value as Locale);
   };
@@ -355,81 +387,129 @@ export function SettingsPage(props: {
   };
 
   return (
-    <div className="space-y-4 max-w-6xl mx-auto xl:p-6 md:p-4 p-2">
-      <section className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-4">
-        <div className="flex items-start justify-between gap-4">
-          <div className="min-w-0">
-            <h2 className="text-base font-semibold text-zinc-100">
-              {t('settings.language.title')}
-            </h2>
-            <p className="mt-1 text-sm text-zinc-400">
-              {t('settings.language.desc')}
-            </p>
-          </div>
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+      <header className="flex h-12 shrink-0 items-center border-b border-[var(--border-subtle)] px-4">
+        <h1 className="truncate text-sm font-semibold text-[var(--text-primary)]">
+          {t('common.settings')}
+        </h1>
+      </header>
 
-          <div className="shrink-0">
-            <label className="sr-only">{t('settings.language.title')}</label>
+      <div className="scroll-region min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto max-w-3xl space-y-6 px-4 py-5 sm:px-6">
+          <SettingsSection title={t('settings.sections.appearance')}>
+            {/* Theme */}
+            <div className="flex flex-wrap items-center justify-between gap-3 py-3">
+              <div className="min-w-0 flex-1">
+                <h3 className="text-sm font-medium text-[var(--text-primary)]">
+                  {t('settings.theme.title')}
+                </h3>
+                <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+                  {t('settings.theme.desc')}
+                </p>
+              </div>
 
-            <select
-              value={locale}
-              onChange={onChangeLocale}
-              className="h-10 rounded-xl border border-zinc-800 bg-zinc-950/40 px-3 text-sm text-zinc-100 outline-none focus:ring-2 focus:ring-zinc-700">
-              <option value="en">{t('settings.language.options.en')}</option>
-              <option value="ko">{t('settings.language.options.ko')}</option>
-              <option value="ja">{t('settings.language.options.ja')}</option>
-            </select>
-          </div>
+              <div
+                className="flex shrink-0 items-center gap-1 rounded-md border border-[var(--border-default)] bg-[var(--surface-subtle)] p-0.5"
+                role="group"
+                aria-label={t('settings.theme.title')}>
+                {THEME_OPTIONS.map((opt) => {
+                  const Icon = opt.icon;
+                  const active = theme === opt.value;
+                  return (
+                    <Button
+                      key={opt.value}
+                      size="xs"
+                      variant="ghost"
+                      active={active}
+                      aria-pressed={active}
+                      onClick={() => setTheme(opt.value)}>
+                      <Icon size={12} aria-hidden="true" />
+                      {t(opt.labelKey)}
+                    </Button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Language */}
+            <div className="flex flex-wrap items-center justify-between gap-3 py-3">
+              <div className="min-w-0 flex-1">
+                <h3 className="text-sm font-medium text-[var(--text-primary)]">
+                  {t('settings.language.title')}
+                </h3>
+                <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+                  {t('settings.language.desc')}
+                </p>
+              </div>
+
+              <div className="shrink-0">
+                <label className="sr-only" htmlFor="settings-locale-select">
+                  {t('settings.language.title')}
+                </label>
+                <Select
+                  id="settings-locale-select"
+                  value={locale}
+                  onChange={onChangeLocale}
+                  className="w-36">
+                  <option value="en">{t('settings.language.options.en')}</option>
+                  <option value="ko">{t('settings.language.options.ko')}</option>
+                  <option value="ja">{t('settings.language.options.ja')}</option>
+                </Select>
+              </div>
+            </div>
+          </SettingsSection>
+
+          <SettingsSection title={t('settings.sections.planning')}>
+            <div className="py-3">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <h3 className="text-sm font-medium text-[var(--text-primary)]">
+                    {t('settings.capacity.title')}
+                  </h3>
+                  <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+                    {t('settings.capacity.desc')}
+                  </p>
+                </div>
+
+                <div className="flex shrink-0 items-end gap-2">
+                  <label className="flex flex-col gap-1 text-[11px] font-medium text-[var(--text-muted)]">
+                    <span>{t('settings.capacity.label')}</span>
+                    <Input
+                      key={props.dailyCapacityMinutes}
+                      type="number"
+                      min={MIN_DAILY_CAPACITY_MINUTES}
+                      max={MAX_DAILY_CAPACITY_MINUTES}
+                      defaultValue={props.dailyCapacityMinutes}
+                      ref={capacityInputRef}
+                      onChange={() => setCapacityError(null)}
+                      className="w-28 text-right tabular-nums"
+                      aria-label={t('settings.capacity.label')}
+                    />
+                  </label>
+                  <Button variant="primary" size="sm" onClick={saveCapacity}>
+                    {t('common.save')}
+                  </Button>
+                </div>
+              </div>
+
+              <p className="mt-1.5 text-[11px] text-[var(--text-muted)]">
+                {t('settings.capacity.range')}
+              </p>
+              {capacityError && (
+                <p
+                  className="mt-1.5 text-xs text-[var(--status-danger-fg)]"
+                  role="alert">
+                  {capacityError}
+                </p>
+              )}
+            </div>
+          </SettingsSection>
+
+          <SettingsSection title={t('settings.sections.integrations')}>
+            <GoogleCalendarSettings />
+          </SettingsSection>
         </div>
-      </section>
-
-      <section className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-4">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0">
-            <h2 className="text-base font-semibold text-zinc-100">
-              {t('settings.capacity.title')}
-            </h2>
-            <p className="mt-1 text-sm text-zinc-400">
-              {t('settings.capacity.desc')}
-            </p>
-          </div>
-
-          <div className="flex shrink-0 items-end gap-2">
-            <label className="flex flex-col gap-1 text-xs text-zinc-500">
-              <span>{t('settings.capacity.label')}</span>
-              <input
-                key={props.dailyCapacityMinutes}
-                type="number"
-                min={MIN_DAILY_CAPACITY_MINUTES}
-                max={MAX_DAILY_CAPACITY_MINUTES}
-                defaultValue={props.dailyCapacityMinutes}
-                ref={capacityInputRef}
-                onChange={() => {
-                  setCapacityError(null);
-                }}
-                className="h-10 w-28 rounded-xl border border-zinc-800 bg-zinc-950/40 px-3 text-right text-sm text-zinc-100 outline-none focus:ring-2 focus:ring-zinc-700"
-                aria-label={t('settings.capacity.label')}
-              />
-            </label>
-            <button
-              type="button"
-              onClick={saveCapacity}
-              className="h-10 rounded-xl border border-emerald-300/30 bg-emerald-300/10 px-3 text-sm text-emerald-100 hover:bg-emerald-300/20">
-              {t('common.save')}
-            </button>
-          </div>
-        </div>
-        <p className="mt-2 text-xs text-zinc-500">
-          {t('settings.capacity.range')}
-        </p>
-        {capacityError && (
-          <p className="mt-2 text-xs text-rose-300" role="alert">
-            {capacityError}
-          </p>
-        )}
-      </section>
-
-      <GoogleCalendarSettings />
-
+      </div>
     </div>
   );
 }

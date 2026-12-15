@@ -20,10 +20,15 @@ export const en = {
     time: 'Time',
     completion: 'Completion',
     close: 'Close',
+    cancel: 'Cancel',
   },
 
   task: {
     createTask: 'Create routine',
+    editTask: 'Edit routine',
+    advancedOptions: 'Advanced options',
+    routineCount: '{count} routines',
+    clearSearch: 'Clear search',
     createTaskHelp: 'Define a reusable recurring intention and its defaults.',
     title: 'Title',
     titlePlaceholder: 'e.g. Exercise',
@@ -262,6 +267,20 @@ export const en = {
   },
 
   settings: {
+    sections: {
+      appearance: 'Appearance',
+      planning: 'Planning',
+      integrations: 'Integrations',
+    },
+    theme: {
+      title: 'Theme',
+      desc: 'Match your system appearance or choose a fixed theme.',
+      options: {
+        system: 'System',
+        light: 'Light',
+        dark: 'Dark',
+      },
+    },
     language: {
       title: 'Language',
       desc: 'Choose the display language for the app.',

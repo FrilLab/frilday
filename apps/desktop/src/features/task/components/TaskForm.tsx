@@ -1,14 +1,16 @@
-import { useContext, useMemo } from 'react';
+import { useContext, useMemo, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
+import { ChevronDown, ChevronRight } from 'lucide-react';
+import clsx from 'clsx';
 
-import type { Category, DayOfWeek } from '../types';
+import type { Category, DayOfWeek, Task } from '../types';
 import { ALL_DAYS } from '../../../domain/schedule';
 import { LocaleContext } from '../../../i18n/context';
 import { isValidYmd, toYmd } from '../../../shared/utils/date';
+import { Button, Input, Select, Textarea } from '../../../shared/ui';
 
-// (role: zod enum sources, type: readonly arrays)
 const CATEGORY_VALUES = [
   'weekday',
   'weekend',
@@ -17,7 +19,6 @@ const CATEGORY_VALUES = [
 ] as const satisfies readonly Category[];
 const DAY_VALUES = ALL_DAYS as readonly DayOfWeek[];
 
-// (role: preprocess numeric inputs safely, type: (unknown)=>unknown)
 const toNumber = (v: unknown) => {
   if (typeof v === 'number') return v;
   if (typeof v === 'string') return v.trim() === '' ? NaN : Number(v);
@@ -42,6 +43,7 @@ const toNullableYmd = (v: unknown) => {
 function createTaskInputSchema(
   t: (key: string, params?: Record<string, string | number>) => string,
   createdAtYmd: string,
+  allowHistoricalStartDate: boolean,
 ) {
   return z
     .object({
@@ -68,7 +70,7 @@ function createTaskInputSchema(
         toNullableYmd,
         z
           .string()
-          .regex(/^\d{4}-\d{2}-\d{2}$/)
+          .regex(/^\d{4}-\d{2}-\d{2}$/, t('task.validation.invalidDate'))
           .refine(isValidYmd, t('task.validation.invalidDate'))
           .nullable(),
       ),
@@ -86,7 +88,7 @@ function createTaskInputSchema(
       customDays: z.array(z.enum(DAY_VALUES)).optional(),
     })
     .superRefine((val, ctx) => {
-      if (val.startYmd && val.startYmd < createdAtYmd) {
+      if (!allowHistoricalStartDate && val.startYmd && val.startYmd < createdAtYmd) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ['startYmd'],
@@ -107,22 +109,50 @@ function createTaskInputSchema(
     });
 }
 
-// (role: input type inferred from schema, type: type)
 type CreateTaskSchema = ReturnType<typeof createTaskInputSchema>;
 type CreateTaskFormValues = z.input<CreateTaskSchema>;
 export type CreateTaskInput = z.output<CreateTaskSchema>;
 
 export interface TaskFormProps {
-  onCreate: (input: CreateTaskInput) => void; // (role: create handler, type: (CreateTaskInput)=>void)
+  initialTask?: Task;
+  onCreate?: (input: CreateTaskInput) => void;
+  onUpdate?: (input: {
+    taskId: string;
+    title: string;
+    description: string;
+    category: Task['category'];
+    durationMinutes: number;
+    startYmd: string | null;
+    completionLimit: number | null;
+    occurrenceLimit: number | null;
+    customDays: DayOfWeek[];
+  }) => boolean;
+  onCancel?: () => void;
+  onSuccess?: () => void;
 }
 
-export function TaskForm({ onCreate }: TaskFormProps) {
+export function TaskForm({
+  initialTask,
+  onCreate,
+  onUpdate,
+  onCancel,
+  onSuccess,
+}: TaskFormProps) {
   const { t } = useContext(LocaleContext);
+  const isEditing = Boolean(initialTask);
   const createdAtYmd = useMemo(() => toYmd(new Date()), []);
   const schema = useMemo(
-    () => createTaskInputSchema(t, createdAtYmd),
-    [t, createdAtYmd],
+    () => createTaskInputSchema(t, createdAtYmd, isEditing),
+    [t, createdAtYmd, isEditing],
   );
+
+  const hasInitialAdvanced = Boolean(
+    initialTask &&
+      (initialTask.startYmd != null ||
+        initialTask.completionLimit != null ||
+        initialTask.occurrenceLimit != null),
+  );
+  const [advancedOpen, setAdvancedOpen] = useState(hasInitialAdvanced);
 
   const {
     control,
@@ -133,21 +163,37 @@ export function TaskForm({ onCreate }: TaskFormProps) {
     formState: { errors, isSubmitting, isValid },
   } = useForm<CreateTaskFormValues, unknown, CreateTaskInput>({
     resolver: zodResolver(schema),
-    defaultValues: {
-      title: '',
-      description: '',
-      category: 'custom',
-      durationMinutes: 30,
-      startYmd: null,
-      completionLimit: null,
-      occurrenceLimit: null,
-      customDays: [],
-    },
+    defaultValues: initialTask
+      ? {
+          title: initialTask.title,
+          description: initialTask.description ?? '',
+          category: initialTask.category,
+          durationMinutes: initialTask.durationMinutes,
+          startYmd: initialTask.startYmd ?? null,
+          completionLimit: initialTask.completionLimit ?? null,
+          occurrenceLimit: initialTask.occurrenceLimit ?? null,
+          customDays: [...initialTask.daysOfWeek],
+        }
+      : {
+          title: '',
+          description: '',
+          category: 'weekday',
+          durationMinutes: 30,
+          startYmd: null,
+          completionLimit: null,
+          occurrenceLimit: null,
+          customDays: ['Mon'],
+        },
     mode: 'onChange',
   });
 
   const category = useWatch({ control, name: 'category' });
   const customDays = useWatch({ control, name: 'customDays' }) ?? [];
+
+  const hasAdvancedError = Boolean(
+    errors.startYmd || errors.completionLimit || errors.occurrenceLimit,
+  );
+  const showAdvanced = advancedOpen || hasAdvancedError;
 
   const canSubmit = useMemo(() => {
     if (!isValid) return false;
@@ -164,211 +210,228 @@ export function TaskForm({ onCreate }: TaskFormProps) {
   };
 
   const submit = handleSubmit((data) => {
-    const payload: CreateTaskInput =
-      data.category === 'custom' ? data : { ...data, customDays: undefined };
+    if (initialTask && onUpdate) {
+      const saved = onUpdate({
+        taskId: initialTask.id,
+        title: data.title,
+        description: data.description,
+        category: data.category,
+        durationMinutes: data.durationMinutes,
+        startYmd: data.startYmd,
+        completionLimit: data.completionLimit,
+        occurrenceLimit: data.occurrenceLimit,
+        customDays: data.category === 'custom' ? data.customDays ?? [] : [],
+      });
+      if (saved) onSuccess?.();
+      return;
+    }
 
-    onCreate(payload);
-
-    reset({
-      title: '',
-      description: '',
-      category: 'weekday',
-      durationMinutes: 30,
-      startYmd: null,
-      completionLimit: null,
-      occurrenceLimit: null,
-      customDays: ['Mon'],
-    });
+    if (onCreate) {
+      const payload: CreateTaskInput =
+        data.category === 'custom' ? data : { ...data, customDays: undefined };
+      onCreate(payload);
+      reset({
+        title: '',
+        description: '',
+        category: 'weekday',
+        durationMinutes: 30,
+        startYmd: null,
+        completionLimit: null,
+        occurrenceLimit: null,
+        customDays: ['Mon'],
+      });
+      onSuccess?.();
+    }
   });
 
   return (
-    <div>
-      <div className="mb-3">
-        <h2 className="text-base font-semibold text-zinc-100">
-          {t('task.createTask')}
-        </h2>
-        <p className="mt-1 text-sm text-zinc-400">{t('task.createTaskHelp')}</p>
+    <form onSubmit={submit} className="space-y-3.5">
+      <div>
+        <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
+          {t('task.title')}
+        </label>
+        <Input
+          {...register('title')}
+          placeholder={t('task.titlePlaceholder')}
+          autoFocus
+        />
+        {errors.title && (
+          <p className="mt-1 text-xs text-[var(--status-danger-fg)]" role="alert">
+            {errors.title.message}
+          </p>
+        )}
       </div>
 
-      <form onSubmit={submit} className="space-y-4">
-        <div className="flex flex-col gap-3 md:flex-row md:items-start">
-          <div className="flex-1">
-            <label className="mb-1 block text-xs font-medium text-zinc-400">
-              {t('task.title')}
-            </label>
-            <input
-              {...register('title')}
-              placeholder={t('task.titlePlaceholder')}
-              className="w-full rounded-xl border border-zinc-800 bg-zinc-950/60 px-3 py-2 text-sm text-zinc-100 outline-none placeholder:text-zinc-600 focus:border-zinc-400"
-            />
-            {errors.title && (
-              <div className="mt-1 text-xs text-amber-200">
-                {errors.title.message}
-              </div>
-            )}
-          </div>
-
-          <div className="w-full md:w-32">
-            <label className="mb-1 block text-xs font-medium text-zinc-400">
-              {t('task.defaultDuration')}
-            </label>
-            <input
-              type="number"
-              min={1}
-              max={720}
-              {...register('durationMinutes')}
-              className="w-full rounded-xl border border-zinc-800 bg-zinc-950/60 px-3 py-2 text-sm text-zinc-100 outline-none focus:border-zinc-400"
-            />
-            {errors.durationMinutes && (
-              <div className="mt-1 text-xs text-amber-200">
-                {errors.durationMinutes.message}
-              </div>
-            )}
-          </div>
-
-          <div className="w-full md:w-56">
-            <label className="mb-1 block text-xs font-medium text-zinc-400">
-              {t('task.schedule')}
-            </label>
-            <select
-              {...register('category')}
-              className="w-full rounded-xl border border-zinc-800 bg-zinc-950/60 px-3 py-2 text-sm text-zinc-100 outline-none focus:border-zinc-400">
-              <option value="weekday">{t('task.addScheduleWeekday')}</option>
-              <option value="weekend">{t('task.addScheduleWeekend')}</option>
-              <option value="daily">{t('task.addScheduleDaily')}</option>
-              <option value="custom">{t('task.addScheduleCustom')}</option>
-            </select>
-          </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div>
+          <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
+            {t('task.defaultDuration')}
+          </label>
+          <Input
+            type="number"
+            min={1}
+            max={720}
+            {...register('durationMinutes')}
+            className="tabular-nums"
+          />
+          {errors.durationMinutes && (
+            <p className="mt-1 text-xs text-[var(--status-danger-fg)]" role="alert">
+              {errors.durationMinutes.message}
+            </p>
+          )}
         </div>
 
         <div>
-          <label className="mb-1 block text-xs font-medium text-zinc-400">
-            {t('task.description')}
+          <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
+            {t('task.recurrence')}
           </label>
-          <textarea
-            {...register('description')}
-            rows={4}
-            placeholder={t('task.descriptionPlaceholder')}
-            className="min-h-24 w-full resize-y rounded-xl border border-zinc-800 bg-zinc-950/60 p-3 text-sm text-zinc-100 outline-none placeholder:text-zinc-600 focus:border-zinc-400"
-          />
+          <Select {...register('category')}>
+            <option value="weekday">{t('task.addScheduleWeekday')}</option>
+            <option value="weekend">{t('task.addScheduleWeekend')}</option>
+            <option value="daily">{t('task.addScheduleDaily')}</option>
+            <option value="custom">{t('task.addScheduleCustom')}</option>
+          </Select>
         </div>
+      </div>
 
-        <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
-          <div className="flex flex-wrap items-end gap-4">
-            <div className="space-y-1">
-              <label className="mb-1 block text-xs font-medium text-zinc-400">
+      {category === 'custom' && (
+        <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--surface-subtle)] p-2.5">
+          <div className="mb-1.5 text-xs font-medium text-[var(--text-secondary)]">
+            {t('task.pickDays')}
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {ALL_DAYS.map((d) => {
+              const checked = customDays.includes(d);
+              return (
+                <Button
+                  key={d}
+                  size="xs"
+                  variant="secondary"
+                  active={checked}
+                  onClick={() => toggleDay(d)}
+                  aria-pressed={checked}
+                  className={clsx('min-w-9')}>
+                  {t(`time.day.${d}`)}
+                </Button>
+              );
+            })}
+          </div>
+          {errors.customDays && (
+            <p className="mt-1.5 text-xs text-[var(--status-danger-fg)]" role="alert">
+              {String(errors.customDays.message)}
+            </p>
+          )}
+        </div>
+      )}
+
+      <div>
+        <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
+          {t('task.description')}
+        </label>
+        <Textarea
+          {...register('description')}
+          rows={2}
+          placeholder={t('task.descriptionPlaceholder')}
+        />
+      </div>
+
+      {/* Collapsed Advanced Options */}
+      <div className="border-t border-[var(--border-subtle)] pt-2.5">
+        <button
+          type="button"
+          onClick={() => setAdvancedOpen((prev) => !prev)}
+          aria-expanded={showAdvanced}
+          className="inline-flex items-center gap-1 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]">
+          {showAdvanced ? (
+            <ChevronDown size={14} aria-hidden="true" />
+          ) : (
+            <ChevronRight size={14} aria-hidden="true" />
+          )}
+          {t('task.advancedOptions')}
+        </button>
+
+        {showAdvanced && (
+          <div className="mt-3 grid gap-3 sm:grid-cols-3">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
                 {t('task.startDate')}
               </label>
-              <input
+              <Input
                 type="date"
                 {...register('startYmd')}
-                className="w-44 rounded-xl border border-zinc-800 bg-zinc-950/60 px-3 py-2 text-sm text-zinc-100 outline-none focus:border-zinc-400"
+                className="tabular-nums"
               />
-              <p className="text-xs text-zinc-500">{t('task.startDateHint')}</p>
+              <p className="mt-1 text-[11px] text-[var(--text-muted)]">
+                {t('task.startDateHint')}
+              </p>
               {errors.startYmd && (
-                <div className="text-xs text-amber-200">
+                <p className="mt-1 text-xs text-[var(--status-danger-fg)]" role="alert">
                   {errors.startYmd.message}
-                </div>
+                </p>
               )}
             </div>
 
-            <div className="space-y-1">
-              <label className="mb-1 block text-xs font-medium text-zinc-400">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
                 {t('task.autoArchiveAfter')}
               </label>
-              <input
+              <Input
                 type="number"
                 min={1}
                 step={1}
                 {...register('completionLimit')}
-                placeholder="2"
-                className="w-32 rounded-xl border border-zinc-800 bg-zinc-950/60 px-3 py-2 text-sm text-zinc-100 outline-none placeholder:text-zinc-600 focus:border-zinc-400"
+                placeholder={t('task.unlimited')}
+                className="tabular-nums"
               />
-              <p className="text-xs text-zinc-500">
+              <p className="mt-1 text-[11px] text-[var(--text-muted)]">
                 {t('task.autoArchiveAfterHint')}
               </p>
+              {errors.completionLimit && (
+                <p className="mt-1 text-xs text-[var(--status-danger-fg)]" role="alert">
+                  {errors.completionLimit.message}
+                </p>
+              )}
             </div>
 
-            <div className="space-y-1">
-              <label className="mb-1 block text-xs font-medium text-zinc-400">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
                 {t('task.repeatCount')}
               </label>
-              <input
+              <Input
                 type="number"
                 min={1}
                 step={1}
                 {...register('occurrenceLimit')}
                 placeholder={t('task.unlimited')}
-                className="w-36 rounded-xl border border-zinc-800 bg-zinc-950/60 px-3 py-2 text-sm text-zinc-100 outline-none placeholder:text-zinc-600 focus:border-zinc-400"
+                className="tabular-nums"
               />
-              <p className="text-xs text-zinc-500">
+              <p className="mt-1 text-[11px] text-[var(--text-muted)]">
                 {t('task.repeatCountHint')}
               </p>
               {errors.occurrenceLimit && (
-                <div className="text-xs text-amber-200">
+                <p className="mt-1 text-xs text-[var(--status-danger-fg)]" role="alert">
                   {errors.occurrenceLimit.message}
-                </div>
+                </p>
               )}
             </div>
           </div>
-
-          <div>
-            <button
-              type="submit"
-              disabled={!canSubmit || isSubmitting}
-              className={[
-                'w-full rounded-xl px-4 py-2 text-sm font-medium transition md:w-auto',
-                'border',
-                canSubmit
-                  ? 'border-zinc-200 bg-zinc-100 text-zinc-900 hover:bg-white'
-                  : 'border-zinc-800 bg-zinc-900 text-zinc-500',
-                'disabled:cursor-not-allowed disabled:opacity-70',
-              ].join(' ')}>
-              {t('common.add')}
-            </button>
-          </div>
-        </div>
-
-        {category === 'custom' && (
-          <div className="rounded-xl border border-zinc-800 bg-zinc-950/40 p-3">
-            <div className="mb-2 text-xs font-medium text-zinc-400">
-              {t('task.pickDays')}
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              {ALL_DAYS.map((d) => {
-                const checked = customDays.includes(d);
-                return (
-                  <button
-                    key={d}
-                    type="button"
-                    onClick={() => toggleDay(d)}
-                    className={[
-                      'rounded-full px-3 py-1.5 text-sm transition',
-                      'border',
-                      checked
-                        ? 'border-zinc-200 bg-zinc-100 text-zinc-900'
-                        : 'border-zinc-800 bg-zinc-900/40 text-zinc-200 hover:bg-zinc-900/70',
-                    ].join(' ')}
-                    aria-pressed={checked}>
-                    {t(`time.day.${d}`)}
-                  </button>
-                );
-              })}
-            </div>
-
-            {errors.customDays && (
-              <div className="mt-2 text-xs text-amber-200">
-                {String(errors.customDays.message)}
-              </div>
-            )}
-
-            <p className="mt-2 text-xs text-zinc-500">
-              {t('task.customCheckableNote')}
-            </p>
-          </div>
         )}
-      </form>
-    </div>
+      </div>
+
+      <div className="flex items-center justify-end gap-2 border-t border-[var(--border-subtle)] pt-3">
+        {onCancel && (
+          <Button variant="secondary" size="sm" onClick={onCancel}>
+            {t('common.cancel')}
+          </Button>
+        )}
+        <Button
+          type="submit"
+          variant="primary"
+          size="sm"
+          disabled={!canSubmit || isSubmitting}>
+          {isEditing ? t('common.save') : t('common.add')}
+        </Button>
+      </div>
+    </form>
   );
 }

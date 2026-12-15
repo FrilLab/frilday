@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import './styles/index.css';
 import App from './app/App.tsx';
 import { LocaleProvider } from './i18n/provider.tsx';
+import { ThemeProvider } from './app/theme/ThemeProvider.tsx';
 import { initializePlatform } from './infrastructure/platform';
 import { useFrilDayStore } from './app/store/useFrilDayStore';
 
@@ -27,10 +28,14 @@ class RootErrorBoundary extends Component<
   render() {
     if (this.state.error) {
       return (
-        <div className="flex min-h-screen items-center justify-center bg-zinc-950 px-6 text-zinc-100">
-          <div className="w-full max-w-xl rounded-2xl border border-red-500/30 bg-red-500/10 p-5">
-            <h1 className="text-base font-semibold">App failed to render</h1>
-            <p className="mt-2 text-sm text-zinc-300">{this.state.error}</p>
+        <div className="flex h-screen w-screen items-center justify-center bg-[var(--surface-base)] px-6 text-[var(--text-primary)]">
+          <div className="w-full max-w-lg rounded-lg border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] p-5">
+            <h1 className="text-sm font-semibold text-[var(--status-danger-fg)]">
+              App failed to render
+            </h1>
+            <p className="mt-2 text-xs text-[var(--text-secondary)]">
+              {this.state.error}
+            </p>
           </div>
         </div>
       );
@@ -80,7 +85,7 @@ function BootstrapApp() {
 
   if (!boot.ready) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-zinc-950 text-sm text-zinc-400">
+      <div className="flex h-screen w-screen items-center justify-center bg-[var(--surface-base)] text-xs text-[var(--text-muted)]">
         Loading data...
       </div>
     );
@@ -88,9 +93,11 @@ function BootstrapApp() {
 
   return (
     <RootErrorBoundary>
-      <LocaleProvider>
-        <App />
-      </LocaleProvider>
+      <ThemeProvider>
+        <LocaleProvider>
+          <App />
+        </LocaleProvider>
+      </ThemeProvider>
     </RootErrorBoundary>
   );
 }

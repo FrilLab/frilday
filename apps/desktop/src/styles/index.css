@@ -1,5 +1,168 @@
 @import 'tailwindcss';
 
+:root {
+  color-scheme: light;
+
+  --surface-shell: #f4f4f5;
+  --surface-base: #ffffff;
+  --surface-subtle: #fafafa;
+  --surface-muted: #f4f4f5;
+  --surface-hover: #ededf0;
+  --surface-active: #e4e4e7;
+  --surface-elevated: #ffffff;
+  --backdrop: rgba(9, 9, 11, 0.42);
+
+  --border-subtle: #ececef;
+  --border-default: #dedee3;
+  --border-strong: #c4c4cc;
+
+  --text-primary: #111114;
+  --text-secondary: #52525b;
+  --text-muted: #6c6c75;
+  --text-inverse: #ffffff;
+
+  --action-primary-bg: #18181b;
+  --action-primary-hover: #2c2c31;
+  --action-primary-fg: #ffffff;
+
+  --brand-fril: #1677b8;
+  --brand-day: #a16207;
+  --accent-progress: #1677b8;
+  --accent-track: #e4e4e7;
+
+  --status-warning-fg: #9a5b04;
+  --status-warning-bg: rgba(217, 119, 6, 0.1);
+  --status-warning-border: rgba(180, 83, 9, 0.28);
+  --status-warning-bar: #d97706;
+
+  --status-danger-fg: #b91c1c;
+  --status-danger-bg: rgba(220, 38, 38, 0.08);
+  --status-danger-border: rgba(185, 28, 28, 0.28);
+
+  --status-info-fg: #13669e;
+  --status-info-bg: rgba(22, 119, 184, 0.08);
+  --status-info-border: rgba(22, 119, 184, 0.26);
+
+  --focus-ring: #1677b8;
+  --scrollbar-thumb: rgba(113, 113, 122, 0.34);
+  --scrollbar-thumb-hover: rgba(113, 113, 122, 0.54);
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --surface-shell: #0c0c0e;
+  --surface-base: #111113;
+  --surface-subtle: #161619;
+  --surface-muted: #1c1c21;
+  --surface-hover: #222228;
+  --surface-active: #2a2a32;
+  --surface-elevated: #18181c;
+  --backdrop: rgba(0, 0, 0, 0.65);
+
+  --border-subtle: #1f1f25;
+  --border-default: #2b2b33;
+  --border-strong: #41414c;
+
+  --text-primary: #f4f4f6;
+  --text-secondary: #a4a4b0;
+  --text-muted: #7c7c88;
+  --text-inverse: #111114;
+
+  --action-primary-bg: #f4f4f6;
+  --action-primary-hover: #ffffff;
+  --action-primary-fg: #111114;
+
+  --brand-fril: #1186ce;
+  --brand-day: #ffcd49;
+  --accent-progress: #1186ce;
+  --accent-track: #27272e;
+
+  --status-warning-fg: #fbbf24;
+  --status-warning-bg: rgba(245, 158, 11, 0.12);
+  --status-warning-border: rgba(245, 158, 11, 0.32);
+  --status-warning-bar: #f59e0b;
+
+  --status-danger-fg: #fca5a5;
+  --status-danger-bg: rgba(239, 68, 68, 0.12);
+  --status-danger-border: rgba(239, 68, 68, 0.32);
+
+  --status-info-fg: #7dd3fc;
+  --status-info-bg: rgba(17, 134, 206, 0.14);
+  --status-info-border: rgba(56, 189, 248, 0.28);
+
+  --focus-ring: #38bdf8;
+  --scrollbar-thumb: rgba(161, 161, 170, 0.26);
+  --scrollbar-thumb-hover: rgba(161, 161, 170, 0.44);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: var(--surface-base);
+    color: var(--text-primary);
+    font-family:
+      -apple-system,
+      BlinkMacSystemFont,
+      'Segoe UI',
+      'Apple SD Gothic Neo',
+      'Noto Sans KR',
+      'Hiragino Sans',
+      'Hiragino Kaku Gothic ProN',
+      'Yu Gothic UI',
+      sans-serif;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  button,
+  [role='button'] {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.scroll-region {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+.scroll-region::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.scroll-region::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.scroll-region::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar-thumb);
+  border-radius: 9999px;
+}
+
+.scroll-region::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scrollbar-thumb-hover);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
