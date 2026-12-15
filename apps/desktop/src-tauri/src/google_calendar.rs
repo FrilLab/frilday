@@ -9,7 +9,7 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use chrono::{DateTime, FixedOffset};
 use frilday_core::LocalDate;
 use keyring::Entry;
-use rand::RngCore;
+use rand::Rng;
 use reqwest::{Client, Response, StatusCode};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
