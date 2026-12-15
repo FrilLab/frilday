@@ -7,14 +7,16 @@ import {
 } from '../../domain/schedule/weeklyTimeBudget';
 import {
   connectGoogleCalendar,
-  disconnectGoogleCalendar,
   getGoogleCalendarState,
-  importGoogleCalendarEvents,
-  refreshGoogleCalendars,
-  saveGoogleCalendarSelection,
   type GoogleCalendarViewState,
 } from '../../infrastructure/tauri/googleCalendar';
 import { toYmd } from '../../shared/utils/date';
+import {
+  disconnectCalendar,
+  refreshCalendars,
+  saveCalendarSelection,
+  syncCalendarEvents,
+} from './calendarSettingsActions';
 
 function errorMessage(error: unknown): string {
   if (error instanceof Error) return error.message;
@@ -103,7 +105,7 @@ function GoogleCalendarSettings() {
       return;
     }
     void runAction('save', () =>
-      saveGoogleCalendarSelection(selectedCalendarIds),
+      saveCalendarSelection(selectedCalendarIds),
     );
   };
 
@@ -117,7 +119,7 @@ function GoogleCalendarSettings() {
       const start = new Date(end);
       start.setDate(start.getDate() - 90);
       end.setDate(end.getDate() + 365);
-      const result = await importGoogleCalendarEvents(toYmd(start), toYmd(end));
+      const result = await syncCalendarEvents(toYmd(start), toYmd(end));
       applyState(await getGoogleCalendarState());
       setNotice(
         t('settings.googleCalendar.syncComplete', {
@@ -202,7 +204,7 @@ function GoogleCalendarSettings() {
                 type="button"
                 disabled={busyAction !== null || !state.connected}
                 onClick={() =>
-                  void runAction('refresh', refreshGoogleCalendars)
+                  void runAction('refresh', refreshCalendars)
                 }
                 className="h-9 rounded-xl border border-zinc-700 px-3 text-sm text-zinc-200 hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-50">
                 {t('settings.googleCalendar.refresh')}
@@ -225,7 +227,7 @@ function GoogleCalendarSettings() {
                 type="button"
                 disabled={busyAction !== null}
                 onClick={() =>
-                  void runAction('disconnect', disconnectGoogleCalendar)
+                  void runAction('disconnect', disconnectCalendar)
                 }
                 className="h-9 rounded-xl border border-rose-300/20 px-3 text-sm text-rose-200 hover:bg-rose-300/10 disabled:cursor-not-allowed disabled:opacity-50">
                 {t('settings.googleCalendar.disconnect')}
