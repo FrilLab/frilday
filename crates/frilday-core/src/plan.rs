@@ -287,6 +287,13 @@ impl Plan {
         self.source.is_available() && !matches!(self.status, PlanStatus::Skipped)
     }
 
+    /// An unavailable external occurrence still has a historical baseline
+    /// when it has matching execution or completion records.
+    pub(crate) fn counts_in_history(&self, has_history: bool) -> bool {
+        self.is_executable()
+            || (self.source.is_external() && self.status != PlanStatus::Skipped && has_history)
+    }
+
     /// A Plan with actual-work or completion history is an immutable
     /// historical snapshot. Adapters can use this before applying a
     /// date-specific adjustment so recorded actuals are never rewritten.
