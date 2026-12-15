@@ -1,4 +1,4 @@
-import { useContext, useMemo } from 'react';
+import { useCallback, useContext, useMemo, useState } from 'react';
 
 import { AppSidebar } from './layout/AppSidebar';
 import { ErrorBanner } from './layout/ErrorBanner';
@@ -18,6 +18,8 @@ import { initNotifier } from './bootstrap/initNotifier';
 import { startOfWeekMonday, toYmd } from '../shared/utils/date';
 import { LocaleContext } from '../i18n/context';
 import { useTimerKeyboardShortcuts } from '../features/task/hooks/useTimerKeyboardShortcuts';
+import { CommandPalette } from '../features/quickActions/CommandPalette';
+import { useCommandPaletteShortcut } from '../features/quickActions/useCommandPaletteShortcut';
 
 // NOTE: Initializing outside App prevents re-init on every render.
 initNotifier();
@@ -27,6 +29,22 @@ export default function App() {
 
   const m = useAppModel();
   const { t } = useContext(LocaleContext);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+
+  const openCommandPalette = useCallback(() => {
+    setCommandPaletteOpen(true);
+  }, []);
+
+  const closeCommandPalette = useCallback(() => {
+    setCommandPaletteOpen(false);
+  }, []);
+
+  useCommandPaletteShortcut({
+    enabled: m.hydrated,
+    isOpen: commandPaletteOpen,
+    onOpen: openCommandPalette,
+    onClose: closeCommandPalette,
+  });
 
   useTimerKeyboardShortcuts({
     tab: m.tab,
@@ -38,6 +56,7 @@ export default function App() {
     onPauseTimer: m.handleStopTimer,
     onFinishTimer: m.handleFinishTimer,
     t,
+    disabled: commandPaletteOpen,
   });
 
   const scheduleWeekStartYmd = useMemo(() => {
@@ -64,6 +83,27 @@ export default function App() {
         onChange={m.setTab}
         hasRunningSession={hasRunningSession}
         hasPausedSession={hasPausedSession}
+        onOpenCommandPalette={openCommandPalette}
+      />
+
+      <CommandPalette
+        open={commandPaletteOpen}
+        onClose={closeCommandPalette}
+        tab={m.tab}
+        onNavigate={m.setTab}
+        todayYmd={m.todayYmd}
+        todayTasks={m.todayTasks}
+        displayTasks={m.displayTasks}
+        taskDayStates={m.taskDayStates}
+        runningTaskId={m.runningTaskId}
+        openTimerTaskId={m.openTimerTaskId}
+        activeTimerPhase={m.activeTimerPhase}
+        getMemoText={m.getMemoText}
+        onSaveMemo={m.handleSaveDailyMemo}
+        onStartTimer={m.handleStartTimer}
+        onPauseTimer={m.handlePauseTimer}
+        onResumeTimer={m.handleResumeTimer}
+        onFinishTimer={m.handleFinishTimer}
       />
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">

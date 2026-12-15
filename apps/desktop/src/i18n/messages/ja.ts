@@ -227,11 +227,63 @@ export const ja = {
 
   keyboard: {
     title: 'キーボードショートカット',
+    commandPalette: 'クイックアクション コマンドパレットを開く',
     start: '最初に実行可能なタスクを開始/再開',
     pause: '実行中のタイマーを一時停止',
     finish: '実行中のタイマーを終了',
     today: '今日に戻ってタイマーにフォーカス',
-    hint: 'テキスト入力中はショートカットが無効になります。',
+    hint: 'テキスト入力中はタイマーショートカットが無効になります。',
+  },
+
+  commandPalette: {
+    title: 'クイックアクション',
+    trigger: 'クイックアクション',
+    searchLabel: 'クイックアクションと今日の予定を検索',
+    searchPlaceholder: '予定、セッション操作、画面を検索...',
+    resultsLabel: '利用可能なアクション',
+    resultsCount: '{count}件のアクションが利用可能',
+    empty: '一致するアクションがありません。',
+    back: '戻る',
+    backToCommands: 'アクション一覧に戻る',
+    groups: {
+      session: 'アクティブセッション',
+      plans: '今日の実行可能な予定',
+      memo: 'クイックメモ',
+      navigation: '画面移動',
+    },
+    actions: {
+      openToday: '今日へ移動',
+      openSchedule: 'スケジュールへ移動',
+      openManage: '管理へ移動',
+      openSettings: '設定へ移動',
+      startPlan: '「{task}」を開始',
+      pauseSession: '「{task}」を一時停止',
+      resumeSession: '「{task}」を再開',
+      finishSession: '「{task}」を終了',
+      finishSessionHint: '確認が必要 · 記録済みの時間は保持',
+      quickMemo: '今日のクイックメモ',
+    },
+    badges: {
+      current: '表示中',
+      switch: '切替',
+      hasMemo: '保存済み',
+    },
+    confirm: {
+      finishTitle: 'アクティブセッションを終了しますか？',
+      finishAction: 'セッションを終了',
+      switchTitle: 'アクティブセッションを切り替えますか？',
+      switchAction: '予定を切り替え',
+    },
+    memo: {
+      title: 'クイックメモ',
+      targetLabel: '予定',
+      hint: '{shortcut} で保存します。空欄のまま保存すると今日のメモを削除します。',
+    },
+    hints: {
+      navigate: '↑↓ 移動',
+      select: '↵ 選択',
+      close: 'Esc 閉じる',
+    },
   },
 
   schedule: {

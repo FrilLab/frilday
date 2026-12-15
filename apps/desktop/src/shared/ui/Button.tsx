@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes } from 'react';
+import { forwardRef, type ButtonHTMLAttributes } from 'react';
 import clsx from 'clsx';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
@@ -28,16 +28,20 @@ const SIZE_CLASSES: Record<ButtonSize, string> = {
   icon: 'h-8 w-8 p-0 rounded-md',
 };
 
-export function Button({
-  variant = 'secondary',
-  size = 'sm',
-  active = false,
-  className,
-  type = 'button',
-  ...props
-}: ButtonProps) {
+export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
+  {
+    variant = 'secondary',
+    size = 'sm',
+    active = false,
+    className,
+    type = 'button',
+    ...props
+  },
+  ref,
+) {
   return (
     <button
+      ref={ref}
       type={type}
       className={clsx(
         'inline-flex shrink-0 items-center justify-center font-medium whitespace-nowrap transition-colors',
@@ -51,4 +55,4 @@ export function Button({
       {...props}
     />
   );
-}
+});

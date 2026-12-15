@@ -32,5 +32,18 @@ describe('timer keyboard shortcuts', () => {
     expect(resolveTimerShortcut(event('s', { shiftKey: false }), false)).toBeNull();
     expect(resolveTimerShortcut(event('s', { ctrlKey: true }), false)).toBeNull();
     expect(resolveTimerShortcut(event('x'), false)).toBeNull();
+    // Command palette shortcuts never collide with timer shortcuts
+    expect(
+      resolveTimerShortcut(
+        event('k', { altKey: false, shiftKey: false, metaKey: true }),
+        false,
+      ),
+    ).toBeNull();
+    expect(
+      resolveTimerShortcut(
+        event('k', { altKey: false, shiftKey: false, ctrlKey: true }),
+        false,
+      ),
+    ).toBeNull();
   });
 });

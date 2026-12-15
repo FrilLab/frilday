@@ -229,11 +229,63 @@ export const en = {
 
   keyboard: {
     title: 'Keyboard shortcuts',
+    commandPalette: 'Open quick actions command palette',
     start: 'Start or resume the first available task',
     pause: 'Pause the running timer',
     finish: 'Finish the running timer',
     today: 'Return to Today and focus the timer',
-    hint: 'Shortcuts are disabled while typing in a text field.',
+    hint: 'Timer shortcuts are disabled while typing in a text field.',
+  },
+
+  commandPalette: {
+    title: 'Quick actions',
+    trigger: 'Quick actions',
+    searchLabel: 'Search quick actions and today’s plans',
+    searchPlaceholder: 'Search plans, session actions, or views...',
+    resultsLabel: 'Available actions',
+    resultsCount: '{count} actions available',
+    empty: 'No matching actions.',
+    back: 'Back',
+    backToCommands: 'Back to actions list',
+    groups: {
+      session: 'Active session',
+      plans: "Today's executable plans",
+      memo: 'Quick memo',
+      navigation: 'Navigation',
+    },
+    actions: {
+      openToday: 'Go to Today',
+      openSchedule: 'Go to Schedule',
+      openManage: 'Go to Manage',
+      openSettings: 'Go to Settings',
+      startPlan: 'Start "{task}"',
+      pauseSession: 'Pause "{task}"',
+      resumeSession: 'Resume "{task}"',
+      finishSession: 'Finish "{task}"',
+      finishSessionHint: 'Requires confirmation · keeps tracked time',
+      quickMemo: 'Quick memo for today',
+    },
+    badges: {
+      current: 'Current',
+      switch: 'Switch',
+      hasMemo: 'Saved',
+    },
+    confirm: {
+      finishTitle: 'Finish active session?',
+      finishAction: 'Finish session',
+      switchTitle: 'Switch active session?',
+      switchAction: 'Switch plan',
+    },
+    memo: {
+      title: 'Quick memo',
+      targetLabel: 'Plan',
+      hint: 'Press {shortcut} to save. Leave blank to clear today’s memo.',
+    },
+    hints: {
+      navigate: '↑↓ Navigate',
+      select: '↵ Select',
+      close: 'Esc Close',
+    },
   },
 
   schedule: {
