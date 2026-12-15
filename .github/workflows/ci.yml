@@ -63,6 +63,24 @@ jobs:
         with:
           components: rustfmt
 
+      - name: Check workspace lockfile layout
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f Cargo.lock
+          cargo metadata --no-deps --locked --format-version 1 |
+            jq -r '.packages[].manifest_path' |
+            while IFS= read -r manifest; do
+              if [[ ${manifest%/*} == "$PWD" ]]; then
+                continue
+              fi
+              redundant_lockfiles="$(find "${manifest%/*}" -name Cargo.lock -print)"
+              if [[ -n "$redundant_lockfiles" ]]; then
+                printf 'Use the root Cargo.lock. Remove the redundant lockfile(s):\n%s\n' "$redundant_lockfiles" >&2
+                exit 1
+              fi
+            done
+
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 

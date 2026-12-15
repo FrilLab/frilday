@@ -1,6 +1,10 @@
 name: Lockfile audit
 
 on:
+  pull_request:
+    branches: [main]
+  merge_group:
+    types: [checks_requested]
   schedule:
     - cron: "16 4 * * 2"
   workflow_dispatch:
@@ -10,7 +14,10 @@ permissions:
 
 jobs:
   cargo-audit:
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      github.event_name == 'pull_request' ||
+      github.event_name == 'merge_group' ||
+      github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -29,7 +36,10 @@ jobs:
           "$tool_dir/cargo-audit" audit --file Cargo.lock --deny warnings
 
   bun-audit:
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      github.event_name == 'pull_request' ||
+      github.event_name == 'merge_group' ||
+      github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
