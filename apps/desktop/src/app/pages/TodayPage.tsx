@@ -1,7 +1,8 @@
 import { useContext, useState } from 'react';
-import { Keyboard } from 'lucide-react';
+import { Clock, Keyboard } from 'lucide-react';
 import clsx from 'clsx';
 import { TaskList } from '../../features/task/components/TaskList';
+import { isExternalTask } from '../../domain/plan/externalPlan';
 import type {
   Task,
   Completion,
@@ -55,6 +56,7 @@ export function TodayPage(props: {
   onSetPlanDuration: (input: {
     taskId: string;
     date: string;
+    planId?: string;
     durationMinutes: number | null;
   }) => void;
   onSkipPlan: (input: { taskId: string; date: string }) => void;
@@ -71,6 +73,7 @@ export function TodayPage(props: {
 }) {
   const { t } = useContext(LocaleContext);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [readyTaskId, setReadyTaskId] = useState<string | null>(null);
 
   const {
     todayYmd,
@@ -110,6 +113,51 @@ export function TodayPage(props: {
     plannedMinutesToday <= 0
       ? 0
       : clamp((spentMinutesToday / plannedMinutesToday) * 100, 0, 100);
+
+  const nextExecutableTask =
+    todayTasks.find((task) => {
+      const state = taskDayStates.get(task.id);
+      return Boolean(state?.scheduled && !state.completed);
+    }) ?? null;
+
+  const readyTask =
+    activeTimerTask == null && readyTaskId != null
+      ? todayTasks.find((task) => task.id === readyTaskId) ?? null
+      : null;
+
+  const effectiveTimerTask = activeTimerTask ?? readyTask;
+  const effectiveTimerPhase: ActiveTimerPhase =
+    activeTimerTask != null ? activeTimerPhase : 'ready';
+  const effectiveTaskDayState = effectiveTimerTask
+    ? taskDayStates.get(effectiveTimerTask.id)
+    : undefined;
+  const effectiveTimerPlannedMinutes =
+    activeTimerTask != null
+      ? activeTimerPlannedMinutes
+      : effectiveTaskDayState?.plannedMinutes ??
+        effectiveTimerTask?.durationMinutes ??
+        0;
+
+  const effectiveTimerHasHistory =
+    effectiveTimerTask != null &&
+    (timeEntries.some(
+      (entry) =>
+        entry.taskId === effectiveTimerTask.id &&
+        (effectiveTaskDayState?.planId
+          ? entry.planId === effectiveTaskDayState.planId
+          : entry.date === todayYmd),
+    ) ||
+      (effectiveTaskDayState?.completed ?? false));
+
+  const canAdjustTimerPlannedMinutes =
+    effectiveTimerTask != null &&
+    effectiveTimerPhase === 'ready' &&
+    !effectiveTimerHasHistory &&
+    !isExternalTask(effectiveTimerTask) &&
+    Boolean(
+      effectiveTaskDayState?.scheduled ||
+        effectiveTaskDayState?.planStatus === 'skipped',
+    );
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
@@ -169,27 +217,44 @@ export function TodayPage(props: {
         </div>
       </header>
 
-      {/* Main workspace: splits into timer + plans when a session is active */}
+      {/* Main workspace: splits into timer + plans when a session is active or prepared */}
       <div
         className={clsx(
           'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden',
-          activeTimerTask &&
+          effectiveTimerTask &&
             'min-[960px]:[@media(min-height:600px)]:flex-row',
         )}>
-        {activeTimerTask && (
+        {effectiveTimerTask && (
           <div className="flex shrink-0 flex-col border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)] min-[960px]:[@media(min-height:600px)]:min-h-0 min-[960px]:[@media(min-height:600px)]:w-[46%] min-[960px]:[@media(min-height:600px)]:max-w-[520px] min-[960px]:[@media(min-height:600px)]:min-w-[340px] min-[960px]:[@media(min-height:600px)]:border-r min-[960px]:[@media(min-height:600px)]:border-b-0">
             <ActiveTimer
-              task={activeTimerTask}
-              plannedMinutes={activeTimerPlannedMinutes}
+              task={effectiveTimerTask}
+              plannedMinutes={effectiveTimerPlannedMinutes}
               timeEntries={timeEntries}
               dateYmd={todayYmd}
               nowIso={nowIso}
-              phase={activeTimerPhase}
-              onStart={() => onStartTimer(activeTimerTask)}
-              onPause={() => onPauseTimer(activeTimerTask)}
-              onResume={() => onResumeTimer(activeTimerTask)}
-              onFinish={() => onFinishTimer(activeTimerTask)}
-              onBackToPlan={onBackToPlan}
+              phase={effectiveTimerPhase}
+              onStart={() => {
+                setReadyTaskId(null);
+                onStartTimer(effectiveTimerTask);
+              }}
+              onPause={() => onPauseTimer(effectiveTimerTask)}
+              onResume={() => onResumeTimer(effectiveTimerTask)}
+              onFinish={() => onFinishTimer(effectiveTimerTask)}
+              onBackToPlan={() => {
+                setReadyTaskId(null);
+                if (activeTimerTask != null) {
+                  onBackToPlan();
+                }
+              }}
+              canAdjustPlannedMinutes={canAdjustTimerPlannedMinutes}
+              onSelectPlannedMinutes={(minutes) =>
+                onSetPlanDuration({
+                  taskId: effectiveTimerTask.id,
+                  date: todayYmd,
+                  planId: effectiveTaskDayState?.planId ?? undefined,
+                  durationMinutes: minutes,
+                })
+              }
             />
           </div>
         )}
@@ -201,9 +266,20 @@ export function TodayPage(props: {
             <h2 className="text-xs font-semibold text-[var(--text-secondary)]">
               {t('task.todayTasks')}
             </h2>
-            <span className="tabular-nums text-xs text-[var(--text-muted)]">
-              {todayTasks.length} {t('task.plansToday')}
-            </span>
+            <div className="flex items-center gap-2">
+              {effectiveTimerTask == null && nextExecutableTask != null && (
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  onClick={() => setReadyTaskId(nextExecutableTask.id)}>
+                  <Clock size={12} aria-hidden="true" />
+                  {t('timer.prepareTimer')}
+                </Button>
+              )}
+              <span className="tabular-nums text-xs text-[var(--text-muted)]">
+                {todayTasks.length} {t('task.plansToday')}
+              </span>
+            </div>
           </div>
 
           <div className="scroll-region min-h-0 flex-1 overflow-y-auto">
@@ -224,13 +300,16 @@ export function TodayPage(props: {
               onSkipPlan={onSkipPlan}
               onRestorePlan={onRestorePlan}
               onArchive={onArchive}
-              onStartTimer={onStartTimer}
+              onStartTimer={(task) => {
+                setReadyTaskId(null);
+                onStartTimer(task);
+              }}
               onStopTimer={onStopTimer}
               onFinishTimer={onFinishTimer}
               onError={onError}
               taskDayStates={taskDayStates}
               targetReachedTaskIds={targetReachedTaskIds}
-              isExecutionFocused={Boolean(activeTimerTask)}
+              isExecutionFocused={Boolean(effectiveTimerTask)}
               emptyMessage={t('task.noTasksScheduledToday')}
             />
           </div>

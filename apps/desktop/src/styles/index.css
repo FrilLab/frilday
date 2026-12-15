@@ -29,6 +29,9 @@
   --brand-day: #a16207;
   --accent-progress: #1677b8;
   --accent-track: #e4e4e7;
+  --timer-goal-track: rgba(22, 119, 184, 0.16);
+  --timer-tick-major: #a1a1aa;
+  --timer-tick-minor: #d4d4db;
 
   --status-warning-fg: #9a5b04;
   --status-warning-bg: rgba(217, 119, 6, 0.1);
@@ -77,6 +80,9 @@
   --brand-day: #ffcd49;
   --accent-progress: #1186ce;
   --accent-track: #27272e;
+  --timer-goal-track: rgba(17, 134, 206, 0.22);
+  --timer-tick-major: #52525e;
+  --timer-tick-minor: #2f2f38;
 
   --status-warning-fg: #fbbf24;
   --status-warning-bg: rgba(245, 158, 11, 0.12);
