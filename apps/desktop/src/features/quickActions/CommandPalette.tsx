@@ -31,13 +31,16 @@ import { Badge, Button, Dialog, Select, Textarea } from '../../shared/ui';
 import type { ActiveTimerPhase } from '../timer/activeTimerModel';
 import {
   buildCommandPaletteModel,
+  createQuickMemoSession,
   filterCommandPaletteItems,
   groupCommandPaletteItems,
   moveActiveIndex,
+  switchQuickMemoTarget,
   type CommandAction,
   type CommandConfirmation,
   type CommandGroup,
   type CommandPaletteItem,
+  type QuickMemoSession,
 } from './commandPaletteModel';
 import {
   detectShortcutPlatform,
@@ -70,7 +73,7 @@ export interface CommandPaletteProps {
 type PaletteMode =
   | { kind: 'search' }
   | { kind: 'confirm'; confirmation: CommandConfirmation; action: CommandAction }
-  | { kind: 'memo'; taskId: string; draft: string };
+  | ({ kind: 'memo' } & QuickMemoSession);
 
 const GROUP_LABEL_KEYS: Record<CommandGroup, string> = {
   session: 'commandPalette.groups.session',
@@ -296,8 +299,11 @@ function CommandPaletteContent(props: CommandPaletteContentProps) {
         case 'open-quick-memo': {
           setMode({
             kind: 'memo',
-            taskId: action.defaultTaskId,
-            draft: getMemoText(action.defaultTaskId, todayYmd),
+            ...createQuickMemoSession({
+              taskId: action.defaultTaskId,
+              date: todayYmd,
+              getMemoText,
+            }),
           });
           return;
         }
@@ -413,11 +419,15 @@ function CommandPaletteContent(props: CommandPaletteContentProps) {
   }
 
   if (mode.kind === 'memo') {
-    const selectedTask =
-      model.memoTargets.find((target) => target.id === mode.taskId) ??
-      model.memoTargets[0] ??
-      null;
+    const capturedTask = findTaskById(mode.taskId);
+    const memoTargets =
+      capturedTask &&
+      !model.memoTargets.some((target) => target.id === capturedTask.id)
+        ? [capturedTask, ...model.memoTargets]
+        : model.memoTargets;
+    const selectedTask = capturedTask ?? memoTargets[0] ?? null;
     const effectiveTaskId = selectedTask?.id ?? mode.taskId;
+    const capturedDate = mode.date;
     const saveShortcutLabel =
       resolvedPlatform === 'macos' ? '⌘↵' : 'Ctrl+Enter';
 
@@ -425,7 +435,7 @@ function CommandPaletteContent(props: CommandPaletteContentProps) {
       if (!selectedTask) return;
       onSaveMemo({
         taskId: effectiveTaskId,
-        date: todayYmd,
+        date: capturedDate,
         text: mode.draft,
       });
       onClose();
@@ -448,11 +458,11 @@ function CommandPaletteContent(props: CommandPaletteContentProps) {
             </span>
           </div>
           <span className="shrink-0 tabular-nums text-[11px] text-[var(--text-muted)]">
-            {todayYmd}
+            {capturedDate}
           </span>
         </div>
 
-        {model.memoTargets.length > 1 ? (
+        {memoTargets.length > 1 ? (
           <div className="space-y-1">
             <label
               htmlFor={memoSelectId}
@@ -466,11 +476,10 @@ function CommandPaletteContent(props: CommandPaletteContentProps) {
                 const nextTaskId = event.target.value;
                 setMode({
                   kind: 'memo',
-                  taskId: nextTaskId,
-                  draft: getMemoText(nextTaskId, todayYmd),
+                  ...switchQuickMemoTarget(mode, nextTaskId, getMemoText),
                 });
               }}>
-              {model.memoTargets.map((target) => (
+              {memoTargets.map((target) => (
                 <option key={target.id} value={target.id}>
                   {target.title}
                 </option>
@@ -501,6 +510,7 @@ function CommandPaletteContent(props: CommandPaletteContentProps) {
               setMode({
                 kind: 'memo',
                 taskId: effectiveTaskId,
+                date: capturedDate,
                 draft: event.target.value,
               })
             }

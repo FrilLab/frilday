@@ -71,6 +71,36 @@ export interface CommandPaletteModel {
   memoTargets: Task[];
 }
 
+export interface QuickMemoSession {
+  taskId: string;
+  date: string;
+  draft: string;
+}
+
+export function createQuickMemoSession(input: {
+  taskId: string;
+  date: string;
+  getMemoText: (taskId: string, date: string) => string;
+}): QuickMemoSession {
+  return {
+    taskId: input.taskId,
+    date: input.date,
+    draft: input.getMemoText(input.taskId, input.date),
+  };
+}
+
+export function switchQuickMemoTarget(
+  session: QuickMemoSession,
+  nextTaskId: string,
+  getMemoText: (taskId: string, date: string) => string,
+): QuickMemoSession {
+  return {
+    taskId: nextTaskId,
+    date: session.date,
+    draft: getMemoText(nextTaskId, session.date),
+  };
+}
+
 export function isPlanStartableToday(
   task: Task,
   state: TaskDayState | undefined,

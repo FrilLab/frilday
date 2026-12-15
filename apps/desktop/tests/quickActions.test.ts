@@ -5,8 +5,10 @@ import { AppSidebar } from '../src/app/layout/AppSidebar';
 import { CommandPalette } from '../src/features/quickActions/CommandPalette';
 import {
   buildCommandPaletteModel,
+  createQuickMemoSession,
   filterCommandPaletteItems,
   moveActiveIndex,
+  switchQuickMemoTarget,
 } from '../src/features/quickActions/commandPaletteModel';
 import {
   detectShortcutConflicts,
@@ -22,7 +24,12 @@ import {
 import { resolveCommandPaletteShortcutDecision } from '../src/features/quickActions/useCommandPaletteShortcut';
 import { LocaleContext } from '../src/i18n/context';
 import { translate } from '../src/i18n/translate';
-import { restoreDialogFocus } from '../src/shared/ui/dialogFocus';
+import {
+  TABBABLE_SELECTOR,
+  getTabbableElements,
+  isTabbableElement,
+  restoreDialogFocus,
+} from '../src/shared/ui/dialogFocus';
 import type { Task, TaskDayState } from '../src/shared/types';
 
 function makeTask(overrides: Partial<Task> & Pick<Task, 'id' | 'title'>): Task {
@@ -390,9 +397,79 @@ describe('command palette state gating and search', () => {
     expect(moveActiveIndex(1, 1, 4)).toBe(2);
     expect(moveActiveIndex(0, 1, 0)).toBe(-1);
   });
+  test('keeps Quick Memo session pinned to its captured date across midnight', () => {
+    const memos = new Map<string, string>([
+      ['t1:2026-12-15', 'Yesterday note for t1'],
+      ['t2:2026-12-15', 'Yesterday note for t2'],
+      ['t1:2026-12-16', 'Existing next-day note'],
+      ['t2:2026-12-16', 'Existing next-day note for t2'],
+    ]);
+    const getMemoText = (taskId: string, date: string) =>
+      memos.get(`${taskId}:${date}`) ?? '';
+
+    const opened = createQuickMemoSession({
+      taskId: 't1',
+      date: '2026-12-15',
+      getMemoText,
+    });
+    expect(opened).toEqual({
+      taskId: 't1',
+      date: '2026-12-15',
+      draft: 'Yesterday note for t1',
+    });
+
+    // Switching targets still reads from the captured date, not the rolled-over day
+    const switched = switchQuickMemoTarget(opened, 't2', getMemoText);
+    expect(switched).toEqual({
+      taskId: 't2',
+      date: '2026-12-15',
+      draft: 'Yesterday note for t2',
+    });
+  });
 });
 
-describe('focus restoration helper', () => {
+describe('focus trap and focus restoration helpers', () => {
+  test('excludes negative-tabindex option buttons and disabled controls from dialog focus trap', () => {
+    const makeEl = (opts: {
+      id: string;
+      tabIndex: number;
+      tabindexAttr?: string | null;
+      disabled?: boolean;
+    }) =>
+      ({
+        id: opts.id,
+        tabIndex: opts.tabIndex,
+        getAttribute: (name: string) =>
+          name === 'tabindex' ? (opts.tabindexAttr ?? null) : null,
+        hasAttribute: (name: string) =>
+          name === 'disabled' ? Boolean(opts.disabled) : false,
+      }) as unknown as HTMLElement;
+
+    const closeBtn = makeEl({ id: 'close', tabIndex: 0 });
+    const searchInput = makeEl({ id: 'search', tabIndex: 0 });
+    const optionBtn = makeEl({ id: 'opt-1', tabIndex: -1, tabindexAttr: '-1' });
+    const negativeBtn = makeEl({ id: 'opt-2', tabIndex: -2, tabindexAttr: '-2' });
+    const disabledBtn = makeEl({ id: 'disabled', tabIndex: 0, disabled: true });
+
+    expect(isTabbableElement(closeBtn)).toBe(true);
+    expect(isTabbableElement(searchInput)).toBe(true);
+    expect(isTabbableElement(optionBtn)).toBe(false);
+    expect(isTabbableElement(negativeBtn)).toBe(false);
+    expect(isTabbableElement(disabledBtn)).toBe(false);
+
+    let receivedSelector = '';
+    const tabbable = getTabbableElements({
+      querySelectorAll: ((selector: string) => {
+        receivedSelector = selector;
+        return [closeBtn, searchInput, optionBtn, negativeBtn, disabledBtn];
+      }) as unknown as ParentNode['querySelectorAll'],
+    });
+
+    expect(receivedSelector).toBe(TABBABLE_SELECTOR);
+    expect(TABBABLE_SELECTOR).toContain('button:not([disabled]):not([tabindex="-1"])');
+    expect(tabbable.map((el) => el.id)).toEqual(['close', 'search']);
+  });
+
   test('restores connected previous element or falls back to active nav / main landmark', () => {
     let focusedTarget = '';
     const connectedEl = {

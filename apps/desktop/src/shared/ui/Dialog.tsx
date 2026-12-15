@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, type ReactNode, type RefObject } from 'react';
 import { X } from 'lucide-react';
 import clsx from 'clsx';
-import { restoreDialogFocus } from './dialogFocus';
+import { getTabbableElements, restoreDialogFocus } from './dialogFocus';
 
 export interface DialogProps {
   open: boolean;
@@ -18,9 +18,6 @@ export interface DialogProps {
   onEscapeKeyDown?: (event: KeyboardEvent) => void;
   restoreFocus?: boolean;
 }
-
-const FOCUSABLE_SELECTOR =
-  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 export function Dialog({
   open,
@@ -64,7 +61,7 @@ export function Dialog({
     if (requestedInitialFocus) {
       requestedInitialFocus.focus();
     } else if (panel) {
-      const firstFocusable = panel.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
+      const firstFocusable = getTabbableElements(panel)[0];
       (firstFocusable ?? panel).focus();
     }
 
@@ -79,19 +76,27 @@ export function Dialog({
       }
 
       if (event.key !== 'Tab' || !panelRef.current) return;
-      const focusables = Array.from(
-        panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
-      );
-      if (focusables.length === 0) return;
+      const focusables = getTabbableElements(panelRef.current);
+      if (focusables.length === 0) {
+        event.preventDefault();
+        panelRef.current.focus();
+        return;
+      }
 
       const first = focusables[0];
       const last = focusables[focusables.length - 1];
+      const activeElement = document.activeElement;
+      const activeIndex =
+        activeElement instanceof HTMLElement
+          ? focusables.indexOf(activeElement)
+          : -1;
+
       if (event.shiftKey) {
-        if (document.activeElement === first || document.activeElement === panelRef.current) {
+        if (activeIndex <= 0) {
           event.preventDefault();
           last.focus();
         }
-      } else if (document.activeElement === last) {
+      } else if (activeIndex === -1 || activeIndex === focusables.length - 1) {
         event.preventDefault();
         first.focus();
       }
