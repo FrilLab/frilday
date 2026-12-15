@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use frilday_core::{
     actual_minutes_for_routine, aggregate_for_date, completed_dates_between,
@@ -451,10 +451,25 @@ pub fn core_review(request: ReviewRequest) -> Result<ReviewOutput, String> {
         .iter()
         .map(plan_from_input)
         .collect::<Result<Vec<_>, _>>()?;
+    let external_plan_ids = persisted_plans
+        .iter()
+        .filter(|plan| plan.source().is_external() && plan.routine_id().is_none())
+        .map(|plan| plan.id().as_str())
+        .collect::<HashSet<_>>();
     let sessions = request
         .time_entries
         .iter()
-        .map(session_from_input)
+        .map(|entry| {
+            // Desktop timer controls use the imported Plan id as a task key.
+            // Strip that alias when mapping the Session into Review.
+            if entry.plan_id.as_deref() == Some(entry.task_id.as_str())
+                && external_plan_ids.contains(entry.task_id.as_str())
+            {
+                session_from_input_with_routine(entry, None)
+            } else {
+                session_from_input(entry)
+            }
+        })
         .collect::<Result<Vec<_>, _>>()?;
     let routines = request
         .tasks
@@ -607,6 +622,7 @@ pub struct TimeTotalsOutput {
 #[tauri::command]
 pub fn core_time_totals(request: TimeTotalsRequest) -> Result<TimeTotalsOutput, String> {
     let date = parse_date(&request.date_ymd)?;
+    let now = Timestamp::from_unix_millis(request.now_millis);
     let sessions = request
         .time_entries
         .iter()
@@ -626,7 +642,7 @@ pub fn core_time_totals(request: TimeTotalsRequest) -> Result<TimeTotalsOutput, 
         .task_ids
         .iter()
         .map(String::as_str)
-        .collect::<std::collections::HashSet<_>>();
+        .collect::<HashSet<_>>();
     let mut plans = Vec::new();
     let mut selected_sessions = Vec::new();
     let mut by_task = Vec::new();
@@ -645,12 +661,7 @@ pub fn core_time_totals(request: TimeTotalsRequest) -> Result<TimeTotalsOutput, 
                 date,
             ));
         }
-        let actual_minutes = actual_minutes_for_routine(
-            &sessions,
-            routine.id(),
-            date,
-            Timestamp::from_unix_millis(request.now_millis),
-        );
+        let actual_minutes = actual_minutes_for_routine(&sessions, routine.id(), date, now);
         by_task.push(TaskTimeOutput {
             task_id: task.id.clone(),
             actual_minutes,
@@ -658,40 +669,40 @@ pub fn core_time_totals(request: TimeTotalsRequest) -> Result<TimeTotalsOutput, 
     }
 
     let external_plans = resolve_external_plans(&persisted_plans, date, date);
+    let mut external_plan_ids = HashSet::new();
     for plan in external_plans {
-        if !selected.contains(plan.id().as_str()) {
+        let task_id = plan.id().to_string();
+        if !selected.contains(task_id.as_str()) && plan.source().is_available() {
             continue;
         }
-        let routine_id =
-            RoutineId::new(plan.id().to_string()).map_err(|error| error.to_string())?;
-        let actual_minutes = actual_minutes_for_routine(
-            &sessions,
-            &routine_id,
-            date,
-            Timestamp::from_unix_millis(request.now_millis),
-        );
+        // Unavailable imports are hidden from Today, but their tracked time
+        // still contributes to the day's actual total.
+        external_plan_ids.insert(plan.id().clone());
+        let actual_minutes = sessions
+            .iter()
+            .filter(|session| session.date() == date && session.plan_id() == Some(plan.id()))
+            .map(|session| session.actual_duration_at(now).minutes())
+            .fold(0, u64::saturating_add);
         plans.push(plan);
         by_task.push(TaskTimeOutput {
-            task_id: routine_id.to_string(),
+            task_id,
             actual_minutes,
         });
     }
 
     for session in sessions {
-        let Some(routine_id) = session.routine_id() else {
-            continue;
-        };
-        if selected.contains(routine_id.as_str()) {
+        if session
+            .routine_id()
+            .is_some_and(|id| selected.contains(id.as_str()))
+            || session
+                .plan_id()
+                .is_some_and(|id| external_plan_ids.contains(id))
+        {
             selected_sessions.push(session);
         }
     }
 
-    let totals = aggregate_for_date(
-        &plans,
-        &selected_sessions,
-        date,
-        Timestamp::from_unix_millis(request.now_millis),
-    );
+    let totals = aggregate_for_date(&plans, &selected_sessions, date, now);
     Ok(TimeTotalsOutput {
         planned_minutes: totals.planned_minutes(),
         actual_minutes: totals.actual_minutes(),
@@ -1142,6 +1153,13 @@ fn plan_to_output(plan: &Plan) -> PlanOutput {
 }
 
 fn session_from_input(input: &TimeEntryInput) -> Result<Session, String> {
+    session_from_input_with_routine(input, Some(routine_id_from_task(&input.task_id)?))
+}
+
+fn session_from_input_with_routine(
+    input: &TimeEntryInput,
+    routine_id: Option<RoutineId>,
+) -> Result<Session, String> {
     let started_at = Timestamp::from_unix_millis(input.started_at_millis);
     let ended_at = input.ended_at_millis.map(Timestamp::from_unix_millis);
     let paused_at = input.paused_at_millis.map(Timestamp::from_unix_millis);
@@ -1159,7 +1177,7 @@ fn session_from_input(input: &TimeEntryInput) -> Result<Session, String> {
     };
     Session::from_persisted(
         SessionId::new(input.id.clone()).map_err(|error| error.to_string())?,
-        Some(routine_id_from_task(&input.task_id)?),
+        routine_id,
         input
             .plan_id
             .clone()

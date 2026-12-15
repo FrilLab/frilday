@@ -311,11 +311,11 @@ pub fn completion_stats_for_week_with_plans(
         }
     }
 
-    for plan in resolve_external_plans(persisted_plans, week_start, week_end)
-        .into_iter()
-        .filter(|plan| plan.is_executable())
-    {
-        total = add_completion(total, completion_matches_plan(completions, &plan));
+    for plan in resolve_external_plans(persisted_plans, week_start, week_end) {
+        let completed = completion_matches_plan(completions, &plan);
+        if plan.counts_in_history(completed) {
+            total = add_completion(total, completed);
+        }
     }
 
     WeeklyCompletionStats {
@@ -378,13 +378,10 @@ pub fn completion_stats_between_with_plans(
         }
     }
 
-    for plan in resolve_external_plans(persisted_plans, start, end)
-        .into_iter()
-        .filter(|plan| plan.is_executable())
-    {
-        totals.scheduled_count = totals.scheduled_count.saturating_add(1);
-        if completion_matches_plan(completions, &plan) {
-            totals.completed_count = totals.completed_count.saturating_add(1);
+    for plan in resolve_external_plans(persisted_plans, start, end) {
+        let completed = completion_matches_plan(completions, &plan);
+        if plan.counts_in_history(completed) {
+            totals = add_completion(totals, completed);
         }
     }
     totals

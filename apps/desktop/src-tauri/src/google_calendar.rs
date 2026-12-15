@@ -1351,6 +1351,14 @@ pub async fn google_calendar_disconnect(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{
+        core_commands::{
+            core_review, core_start_timer, core_statistics, core_stop_timer, core_time_totals,
+        },
+        persistence::{initialize_schema, AppData},
+    };
+    use serde_json::{json, Value};
+    use sqlx::sqlite::SqlitePoolOptions;
 
     fn calendar(summary: &str) -> GoogleCalendarSummary {
         GoogleCalendarSummary {
@@ -1388,6 +1396,202 @@ mod tests {
             Some(ExternalEventChange::Upsert(event)) => event,
             other => panic!("expected an upsert, got {other:?}"),
         }
+    }
+
+    const HISTORY_DATE: &str = "2026-01-05";
+    const STARTED_AT: &str = "2026-01-05T20:00:00+09:00";
+    const ENDED_AT: &str = "2026-01-05T20:12:00+09:00";
+
+    fn history_totals(data: &AppData, task_ids: &[&str]) -> Value {
+        let mut entries = serde_json::to_value(&data.time_entries).unwrap();
+        for (input, record) in entries
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .zip(&data.time_entries)
+        {
+            input["startedAtMillis"] = json!(DateTime::parse_from_rfc3339(&record.started_at)
+                .unwrap()
+                .timestamp_millis());
+            input["endedAtMillis"] = json!(record.ended_at.as_deref().map(|ended_at| {
+                DateTime::parse_from_rfc3339(ended_at)
+                    .unwrap()
+                    .timestamp_millis()
+            }));
+        }
+        let now = DateTime::parse_from_rfc3339(ENDED_AT)
+            .unwrap()
+            .timestamp_millis();
+        let review = core_review(serde_json::from_value(json!({
+            "tasks": [], "plans": data.plans, "completions": data.completions,
+            "timeEntries": entries, "startYmd": HISTORY_DATE, "endYmd": HISTORY_DATE, "nowMillis": now,
+        })).unwrap()).unwrap();
+        let statistics = core_statistics(serde_json::from_value(json!({
+            "tasks": [], "plans": data.plans, "completions": data.completions,
+            "weekStartYmd": HISTORY_DATE, "todayYmd": HISTORY_DATE, "monthStartYmd": "2026-01-01",
+        })).unwrap()).unwrap();
+        let today = core_time_totals(
+            serde_json::from_value(json!({
+                "tasks": [], "plans": data.plans, "timeEntries": entries,
+                "dateYmd": HISTORY_DATE, "nowMillis": now, "taskIds": task_ids,
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+
+        json!({"review": review, "statistics": statistics, "today": today})
+    }
+
+    #[test]
+    fn imported_session_history_survives_source_removal() {
+        tauri::async_runtime::block_on(async {
+            let pool = SqlitePoolOptions::new()
+                .max_connections(1)
+                .connect("sqlite::memory:")
+                .await
+                .unwrap();
+            initialize_schema(&pool).await.unwrap();
+            let calendar = calendar("Work");
+            let event = || {
+                timed_event(
+                    "[frilday] Rust study",
+                    STARTED_AT,
+                    "2026-01-05T20:30:00+09:00",
+                )
+            };
+            let date = LocalDate::parse(HISTORY_DATE).unwrap();
+            let window = ExternalImportWindow::new(date, date).unwrap();
+            let selected = HashSet::from([calendar.id.clone()]);
+            let no_full_rescans = HashSet::new();
+            let changes = normalize_events(&calendar, vec![event()], window).0;
+            let plans = reconcile_external_plan_records_with_changes(
+                &[],
+                &changes,
+                &[],
+                &[],
+                GOOGLE_PROVIDER_ID,
+                &selected,
+                &no_full_rescans,
+                window,
+            )
+            .unwrap();
+            let plan_id = &plans[0].id;
+            assert_eq!(plans[0].routine_id, None);
+            save_plan_records(&pool, &plans).await.unwrap();
+
+            let started_at_millis = DateTime::parse_from_rfc3339(STARTED_AT)
+                .unwrap()
+                .timestamp_millis();
+            let ended_at_millis = DateTime::parse_from_rfc3339(ENDED_AT)
+                .unwrap()
+                .timestamp_millis();
+            let mut started = serde_json::to_value(core_start_timer(serde_json::from_value(json!({
+                "timeEntries": [], "sessionId": "external-session", "taskId": plan_id,
+                "planId": plan_id, "dateYmd": HISTORY_DATE, "startedAt": STARTED_AT, "startedAtMillis": started_at_millis,
+            })).unwrap()).unwrap()).unwrap();
+            let entries = &mut started["timeEntries"];
+            assert_eq!(entries[0]["taskId"], json!(plan_id));
+            assert_eq!(entries[0]["planId"], json!(plan_id));
+            entries[0]["startedAtMillis"] = json!(started_at_millis);
+            entries[0]["activeStartedAtMillis"] = json!(started_at_millis);
+            let stopped = serde_json::to_value(
+                core_stop_timer(
+                    serde_json::from_value(json!({
+                        "timeEntries": entries, "taskId": plan_id, "dateYmd": HISTORY_DATE,
+                        "endedAt": ENDED_AT, "endedAtMillis": ended_at_millis,
+                    }))
+                    .unwrap(),
+                )
+                .unwrap(),
+            )
+            .unwrap();
+            let stopped = &stopped["timeEntries"][0];
+            assert_eq!(stopped["minutes"], 12);
+            sqlx::query(
+                "INSERT INTO time_entries (id, task_id, plan_id, date, started_at, ended_at, accumulated_millis, minutes)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            )
+            .bind(stopped["id"].as_str().unwrap())
+            .bind(stopped["taskId"].as_str().unwrap())
+            .bind(stopped["planId"].as_str().unwrap())
+            .bind(HISTORY_DATE)
+            .bind(STARTED_AT)
+            .bind(stopped["endedAt"].as_str().unwrap())
+            .bind(stopped["accumulatedMillis"].as_i64().unwrap())
+            .bind(12)
+            .execute(&pool).await.unwrap();
+            sqlx::query("INSERT INTO completions (task_id, plan_id, date) VALUES (?, ?, ?)")
+                .bind(plan_id)
+                .bind(plan_id)
+                .bind(HISTORY_DATE)
+                .execute(&pool)
+                .await
+                .unwrap();
+            let original = load_app_data_from_pool(&pool).await.unwrap();
+            let before = history_totals(&original, &[plan_id]);
+            let review = &before["review"]["totals"];
+            assert_eq!(review["plannedMinutes"], 30);
+            assert_eq!(review["actualMinutes"], 12);
+            assert_eq!(review["plannedOccurrences"], 1);
+            assert_eq!(review["completedOccurrences"], 1);
+            assert_eq!(review["unplannedActualMinutes"], 0);
+            assert_eq!(before["statistics"]["today"]["completedCount"], 1);
+            assert_eq!(before["today"]["plannedMinutes"], 30);
+            assert_eq!(before["today"]["actualMinutes"], 12);
+
+            let cancelled = GoogleCalendarEventDto {
+                status: Some("cancelled".to_owned()),
+                ..event()
+            };
+            let untagged = GoogleCalendarEventDto {
+                summary: Some("Rust study".to_owned()),
+                ..event()
+            };
+            for (case, events, complete_scan) in [
+                ("cancellation", vec![cancelled], false),
+                ("deletion", vec![], true),
+                ("tag removal", vec![untagged], false),
+                ("disconnect", vec![], false),
+            ] {
+                let removed = if case == "disconnect" {
+                    mark_external_plan_records_unavailable_for_selection(
+                        &original.plans,
+                        GOOGLE_PROVIDER_ID,
+                        &HashSet::new(),
+                    )
+                } else {
+                    let changes = normalize_events(&calendar, events, window).0;
+                    let full_rescans = if complete_scan {
+                        &selected
+                    } else {
+                        &no_full_rescans
+                    };
+                    reconcile_external_plan_records_with_changes(
+                        &original.plans,
+                        &changes,
+                        &original.completions,
+                        &original.time_entries,
+                        GOOGLE_PROVIDER_ID,
+                        &selected,
+                        full_rescans,
+                        window,
+                    )
+                }
+                .unwrap();
+                save_plan_records(&pool, &removed).await.unwrap();
+                let loaded = load_app_data_from_pool(&pool).await.unwrap();
+                let mut preserved = original.plans.clone();
+                preserved[0].source.availability = "unavailable".to_owned();
+                assert_eq!(loaded.plans, preserved, "{case}");
+                assert_eq!(loaded.time_entries, original.time_entries, "{case}");
+                assert_eq!(loaded.completions, original.completions, "{case}");
+                let after = history_totals(&loaded, &[]);
+                assert_eq!(after["review"], before["review"], "{case}");
+                assert_eq!(after["statistics"], before["statistics"], "{case}");
+                assert_eq!(after["today"]["plannedMinutes"], 0, "{case}");
+                assert_eq!(after["today"]["actualMinutes"], 12, "{case}");
+            }
+        });
     }
 
     #[test]

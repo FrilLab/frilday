@@ -804,7 +804,7 @@ mod tests {
     }
 
     #[test]
-    fn unavailable_external_plan_preserves_actual_history_without_future_plan_time() {
+    fn unavailable_external_plan_preserves_only_its_own_review_history() {
         let date = LocalDate::parse("2026-01-05").unwrap();
         let identity =
             ExternalPlanIdentity::new("calendar-provider", "calendar-1", "event-1", None::<String>)
@@ -821,6 +821,15 @@ mod tests {
         )
         .unwrap();
         plan.mark_source_unavailable();
+        let another_identity =
+            ExternalPlanIdentity::new("calendar-provider", "calendar-1", "event-2", None::<String>)
+                .unwrap();
+        let mut unavailable_without_history = Plan::from_external(
+            another_identity,
+            date,
+            PlannedDuration::from_minutes(60).unwrap(),
+        );
+        unavailable_without_history.mark_source_unavailable();
 
         assert!(!plan.is_executable());
         assert_eq!(
@@ -829,14 +838,16 @@ mod tests {
         );
         let review = review_for_date(
             &[],
-            std::slice::from_ref(&plan),
+            &[plan, unavailable_without_history],
             &[],
             std::slice::from_ref(&session),
             date,
             Timestamp::from_unix_seconds(1_767_601_800),
         );
-        assert_eq!(review.totals().planned_minutes(), 0);
+        assert_eq!(review.totals().planned_minutes(), 30);
         assert_eq!(review.totals().actual_minutes(), 30);
-        assert_eq!(review.totals().unplanned_actual_minutes(), 30);
+        assert_eq!(review.totals().planned_occurrences(), 1);
+        assert_eq!(review.totals().completed_occurrences(), 0);
+        assert_eq!(review.totals().unplanned_actual_minutes(), 0);
     }
 }

@@ -192,6 +192,7 @@ pub fn review_for_week(
 /// Persisted Plans are resolved at their effective date. Skipped Plans do not
 /// contribute planned minutes or planned occurrences, while Sessions tied to
 /// them remain actual history and are reported as unplanned actual time.
+/// Unavailable external Plans with matching history retain their Review baseline.
 /// Sessions without a Plan id still match an executable Routine/date Plan,
 /// preserving migrated history without requiring a second statistics source.
 pub fn review_for_range(
@@ -220,6 +221,19 @@ pub fn review_for_range(
         })
         .collect::<Vec<_>>();
     let external_plans = resolve_external_plans(persisted_plans, start, end);
+    let external_plans = external_plans
+        .iter()
+        .filter_map(|plan| {
+            let completed = completion_matches_plan(completions, plan);
+            let has_history = completed
+                || (!plan.is_executable()
+                    && sessions
+                        .iter()
+                        .any(|session| plan_matches_session(plan, session)));
+            plan.counts_in_history(has_history)
+                .then_some((plan, completed))
+        })
+        .collect::<Vec<_>>();
     let mut days = dates
         .iter()
         .copied()
@@ -253,11 +267,7 @@ pub fn review_for_range(
         }
     }
 
-    for plan in &external_plans {
-        if !plan.is_executable() {
-            continue;
-        }
-        let completed = completion_matches_plan(completions, plan);
+    for &(plan, completed) in &external_plans {
         let day_index = date_index(&dates, plan.effective_date())
             .expect("an in-range external Plan must have an in-range effective date");
         days[day_index].totals.add_plan(plan, completed);
@@ -292,7 +302,7 @@ pub fn review_for_range(
         });
         let assigned_to_external_plan = external_plans
             .iter()
-            .any(|plan| plan.is_executable() && plan_matches_session(plan, session));
+            .any(|(plan, _)| plan_matches_session(plan, session));
         let assigned = assigned_to_routine_plan || assigned_to_external_plan;
 
         days[day_index].totals.add_actual(actual_minutes, !assigned);
@@ -369,7 +379,7 @@ fn unique_targets<'a>(targets: &[RoutinePlanTarget<'a>]) -> Vec<RoutinePlanTarge
 }
 
 fn plan_matches_session(plan: &Plan, session: &Session) -> bool {
-    if !plan.is_executable() || plan.effective_date() != session.date() {
+    if plan.effective_date() != session.date() {
         return false;
     }
     if session

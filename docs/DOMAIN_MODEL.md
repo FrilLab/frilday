@@ -81,10 +81,10 @@ SQLite, PostgreSQL, and serialization libraries.
   outside frilday-core.
 - An external event that disappears upstream is retained with an unavailable
   source state rather than deleted. It is no longer executable or counted as
-  future planned time, but existing Sessions and Completions remain attached
-  for historical review. If the same source identity reappears, reconciliation
-  can mark the Plan available again; a Plan with history keeps its FrilDay
-  snapshot instead of being overwritten by upstream changes.
+  future planned time. Review retains its planned baseline when a Session or
+  Completion is attached to that occurrence. If the same source identity
+  reappears, reconciliation can mark the Plan available again while preserving
+  its FrilDay snapshot when it has history.
 - Calendar reconciliation is incremental when the provider supplies a cursor.
   A complete read reconciles missing identities only for that calendar and
   date window; a change feed applies explicit upserts/tombstones only. An
