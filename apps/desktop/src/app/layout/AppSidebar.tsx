@@ -16,6 +16,8 @@ interface NavItem {
   icon: typeof CalendarCheck;
 }
 
+const BRAND_WORDMARK_SRC = `${import.meta.env?.BASE_URL ?? './'}frilday.svg`;
+
 const PRIMARY_NAV: readonly NavItem[] = [
   { id: 'today', labelKey: 'common.today', icon: CalendarCheck },
   { id: 'schedule', labelKey: 'common.schedule', icon: CalendarDays },
@@ -76,15 +78,16 @@ export function AppSidebar(props: {
     <aside
       aria-label="Primary navigation"
       className="flex h-full w-14 shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--surface-shell)] select-none min-[960px]:w-48">
-      <div className="flex h-12 shrink-0 items-center justify-center border-b border-[var(--border-subtle)] px-2 min-[960px]:justify-start min-[960px]:px-3.5">
-        <span className="text-[15px] font-semibold tracking-tight min-[960px]:hidden">
-          <span className="text-[var(--brand-fril)]">F</span>
-          <span className="text-[var(--brand-day)]">D</span>
-        </span>
-        <span className="hidden text-[15px] font-semibold tracking-tight min-[960px]:inline">
-          <span className="text-[var(--brand-fril)]">Fril</span>
-          <span className="text-[var(--brand-day)]">Day</span>
-        </span>
+      <div className="hidden h-12 shrink-0 items-center overflow-hidden border-b border-[var(--border-subtle)] px-3.5 min-[960px]:flex">
+        <img
+          src={BRAND_WORDMARK_SRC}
+          alt="FrilDay"
+          width={310}
+          height={100}
+          draggable={false}
+          decoding="async"
+          className="block h-7 w-auto max-w-full shrink-0 object-contain"
+        />
       </div>
 
       <nav className="flex min-h-0 flex-1 flex-col justify-between p-2">
