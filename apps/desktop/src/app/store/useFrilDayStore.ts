@@ -120,7 +120,9 @@ interface FrilDayState {
 }
 
 function uid(): string {
-  return `${Date.now()}_${Math.random().toString(16).slice(2)}`;
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  const suffix = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return `${Date.now()}_${suffix}`;
 }
 
 function formatError(error: unknown): string {
