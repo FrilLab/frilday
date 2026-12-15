@@ -21,7 +21,7 @@ tauri-build = { version = "2.5.4", features = [] }
 base64 = "0.23"
 chrono = { version = "0.4.44", default-features = false, features = ["std"] }
 frilday-core = { path = "../../../crates/frilday-core" }
-rand = "0.9"
+rand = "0.10"
 reqwest = { version = "0.13.2", default-features = false, features = ["form", "json", "query", "rustls"] }
 serde_json = "1.0"
 serde = { version = "1.0", features = ["derive"] }
