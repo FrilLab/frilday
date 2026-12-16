@@ -3,6 +3,7 @@ import {
   CalendarCheck,
   CalendarCog,
   CalendarDays,
+  ClipboardCheck,
   Search,
   Settings,
 } from 'lucide-react';
@@ -14,7 +15,7 @@ import {
   type ShortcutPlatform,
 } from '../../features/quickActions/shortcuts';
 
-export type Tab = 'today' | 'manage' | 'schedule' | 'settings';
+export type Tab = 'today' | 'manage' | 'schedule' | 'review' | 'settings';
 
 interface NavItem {
   id: Tab;
@@ -27,6 +28,7 @@ const BRAND_WORDMARK_SRC = `${import.meta.env?.BASE_URL ?? './'}frilday.svg`;
 const PRIMARY_NAV: readonly NavItem[] = [
   { id: 'today', labelKey: 'common.today', icon: CalendarCheck },
   { id: 'schedule', labelKey: 'common.schedule', icon: CalendarDays },
+  { id: 'review', labelKey: 'common.review', icon: ClipboardCheck },
   { id: 'manage', labelKey: 'common.manage', icon: CalendarCog },
 ];
 
@@ -96,7 +98,7 @@ export function AppSidebar(props: {
 
   return (
     <aside
-      aria-label="Primary navigation"
+      aria-label={t('common.primaryNavigation')}
       className="flex h-full w-14 shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--surface-shell)] select-none min-[960px]:w-48">
       <div className="hidden h-12 shrink-0 items-center overflow-hidden border-b border-[var(--border-subtle)] px-3.5 min-[960px]:flex">
         <img

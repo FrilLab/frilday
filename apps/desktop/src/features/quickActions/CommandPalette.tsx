@@ -14,6 +14,7 @@ import {
   CalendarCheck,
   CalendarCog,
   CalendarDays,
+  ClipboardCheck,
   Check,
   Pause,
   Play,
@@ -100,6 +101,9 @@ function CommandIcon({ action }: { action: CommandAction }) {
       }
       if (action.tab === 'schedule') {
         return <CalendarDays size={15} aria-hidden="true" />;
+      }
+      if (action.tab === 'review') {
+        return <ClipboardCheck size={15} aria-hidden="true" />;
       }
       if (action.tab === 'manage') {
         return <CalendarCog size={15} aria-hidden="true" />;

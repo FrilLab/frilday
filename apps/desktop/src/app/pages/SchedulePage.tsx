@@ -49,6 +49,13 @@ type PlanMoveMutation = (input: {
   destinationDate: string;
 }) => boolean | void | Promise<boolean | void>;
 
+export type SchedulePlanFocus = {
+  taskId: string;
+  dateYmd: string;
+};
+
+const EMPTY_SCHEDULE_SLOTS: CoreScheduleSlot[] = [];
+
 function formatDuration(
   minutes: number,
   t: (key: string, params?: Record<string, string | number>) => string,
@@ -538,6 +545,8 @@ export function SchedulePage(props: {
   onRestorePlan?: PlanDateMutation;
   onMovePlan?: PlanMoveMutation;
   dailyCapacityMinutes?: number;
+  focusPlan?: SchedulePlanFocus | null;
+  onPlanFocusHandled?: () => void;
 }) {
   const { t } = useContext(LocaleContext);
   const {
@@ -553,6 +562,8 @@ export function SchedulePage(props: {
     onRestorePlan,
     onMovePlan,
     dailyCapacityMinutes,
+    focusPlan,
+    onPlanFocusHandled,
   } = props;
 
   const currentWeekStartYmd = useMemo(
@@ -562,7 +573,14 @@ export function SchedulePage(props: {
   const [selectedWeek, setSelectedWeek] = useState<{
     baseWeekStartYmd: string;
     weekStartYmd: string;
-  } | null>(null);
+  } | null>(() =>
+    focusPlan
+      ? {
+          baseWeekStartYmd: normalizeWeekStart(weekStartYmd),
+          weekStartYmd: normalizeWeekStart(focusPlan.dateYmd),
+        }
+      : null,
+  );
   const [activeItemKey, setActiveItemKey] = useState<string | null>(null);
 
   const displayWeekStartYmd =
@@ -587,7 +605,10 @@ export function SchedulePage(props: {
     () => normalizeWeekStart(displayWeekStartYmd),
     [displayWeekStartYmd],
   );
-  const [scheduleSlots, setScheduleSlots] = useState<CoreScheduleSlot[]>([]);
+  const [scheduleSlotsState, setScheduleSlotsState] = useState<{
+    weekStartYmd: string;
+    slots: CoreScheduleSlot[];
+  } | null>(null);
 
   useEffect(() => {
     let current = true;
@@ -599,17 +620,37 @@ export function SchedulePage(props: {
       includeArchived: true,
     })
       .then((slots) => {
-        if (current) setScheduleSlots(slots);
+        if (current) {
+          setScheduleSlotsState({
+            weekStartYmd: normalizedWeekStartYmd,
+            slots,
+          });
+        }
       })
       .catch((error: unknown) => {
         console.error('Failed to calculate schedule with frilday-core', error);
-        if (current) setScheduleSlots([]);
+        if (current) {
+          setScheduleSlotsState({
+            weekStartYmd: normalizedWeekStartYmd,
+            slots: [],
+          });
+        }
       });
 
     return () => {
       current = false;
     };
   }, [tasks, completions, plans, normalizedWeekStartYmd]);
+
+  const scheduleSlots = useMemo(
+    () =>
+      scheduleSlotsState?.weekStartYmd === normalizedWeekStartYmd
+        ? scheduleSlotsState.slots
+        : EMPTY_SCHEDULE_SLOTS,
+    [scheduleSlotsState, normalizedWeekStartYmd],
+  );
+  const scheduleSlotsLoaded =
+    scheduleSlotsState?.weekStartYmd === normalizedWeekStartYmd;
 
   const weekDates = useMemo(
     () => buildWeekDates(normalizedWeekStartYmd),
@@ -636,7 +677,23 @@ export function SchedulePage(props: {
   );
   const weekEndYmd = weekDates[6] ?? normalizedWeekStartYmd;
 
+  const focusedItem = useMemo(() => {
+    if (!focusPlan || !scheduleSlotsLoaded) return null;
+    for (const day of days) {
+      for (const item of day.plans) {
+        if (
+          item.task.id === focusPlan.taskId &&
+          item.dateYmd === focusPlan.dateYmd
+        ) {
+          return item;
+        }
+      }
+    }
+    return null;
+  }, [days, focusPlan, scheduleSlotsLoaded]);
+
   const activeItem = useMemo(() => {
+    if (focusedItem) return focusedItem;
     if (!activeItemKey) return null;
     for (const day of days) {
       for (const item of day.plans) {
@@ -645,7 +702,16 @@ export function SchedulePage(props: {
       }
     }
     return null;
-  }, [activeItemKey, days]);
+  }, [activeItemKey, days, focusedItem]);
+  const activeItemKeyForDialog = focusedItem
+    ? `${focusedItem.task.id}:${focusedItem.plan.id}:${focusedItem.dateYmd}`
+    : activeItemKey;
+
+  useEffect(() => {
+    if (focusPlan && scheduleSlotsLoaded && !focusedItem) {
+      onPlanFocusHandled?.();
+    }
+  }, [focusPlan, focusedItem, onPlanFocusHandled, scheduleSlotsLoaded]);
 
   const openPlanItem = (item: WeeklyPlanItem) => {
     setActiveItemKey(`${item.task.id}:${item.plan.id}:${item.dateYmd}`);
@@ -912,10 +978,13 @@ export function SchedulePage(props: {
 
       {/* Accessible Plan Adjustment Dialog */}
       <PlanDetailDialog
-        key={activeItemKey ?? 'closed'}
+        key={activeItemKeyForDialog ?? 'closed'}
         item={activeItem}
         todayYmd={todayYmd}
-        onClose={() => setActiveItemKey(null)}
+        onClose={() => {
+          setActiveItemKey(null);
+          if (focusPlan) onPlanFocusHandled?.();
+        }}
         onOpenTask={onOpenTask}
         onSetPlanDuration={onSetPlanDuration}
         onSkipPlan={onSkipPlan}

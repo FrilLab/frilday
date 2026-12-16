@@ -8,7 +8,9 @@ import { LocaleContext } from '../src/i18n/context';
 
 const MESSAGES: Record<string, string> = {
   'common.today': 'Today',
+  'common.primaryNavigation': 'Primary navigation',
   'common.schedule': 'Schedule',
+  'common.review': 'Review',
   'common.manage': 'Manage',
   'common.settings': 'Settings',
   'timer.running': 'Running',
@@ -63,6 +65,7 @@ describe('AppSidebar branding and navigation', () => {
 
     expect(runningHtml).toContain('data-nav-tab="today"');
     expect(runningHtml).toContain('data-nav-tab="schedule"');
+    expect(runningHtml).toContain('data-nav-tab="review"');
     expect(runningHtml).toContain('data-nav-tab="manage"');
     expect(runningHtml).toContain('data-nav-tab="settings"');
     expect(runningHtml).toContain('data-nav-tab="schedule" aria-current="page"');
