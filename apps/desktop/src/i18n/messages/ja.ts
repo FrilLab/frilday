@@ -196,6 +196,20 @@ export const ja = {
       '別のセッションを開始する前に、「{current}」を再開するか終了してください。',
   },
 
+  miniTimer: {
+    title: 'FrilDay ミニタイマー',
+    open: 'ミニタイマーを開く',
+    idle: '待機中',
+    noActiveSession: 'アクティブなセッションはありません',
+    idleHint: 'FrilDay のメイン画面から予定を開始するとここに同期されます。',
+    openMain: 'FrilDay を開く',
+    returnToMain: 'メインウィンドウに戻る',
+    returnToMainShort: 'メイン',
+    alwaysOnTopOn: 'ミニタイマーを常に最前面に表示',
+    alwaysOnTopOff: '最前面表示を解除',
+    alwaysOnTopUnsupported: 'このデスクトップ環境では常に最前面表示を利用できません。',
+  },
+
   today: {
     executionHint: '準備ができたら次の予定を開始しましょう。',
     activeExecutionHint: '現在の予定に集中してください。実績時間を記録しています。',
@@ -335,6 +349,7 @@ export const ja = {
     sections: {
       appearance: '外観と言語',
       planning: '計画',
+      desktop: 'ミニタイマーとシステムトレイ',
       integrations: '連携',
     },
     theme: {
@@ -361,6 +376,37 @@ export const ja = {
       label: '1日の分数',
       range: '1〜1440分で設定できます。あくまで目安で、計画を妨げません。',
       validation: '上限は1〜1440分の整数で入力してください。',
+    },
+    desktop: {
+      enabled: 'オン',
+      disabled: 'オフ',
+      trayAvailable: 'トレイ有効',
+      trayUnavailable: 'トレイ利用不可',
+      miniTimer: {
+        title: 'ミニタイマーウィンドウ',
+        desc: 'アクティブなセッションと同期する、コンパクトでリサイズ可能なウィンドウを開きます。',
+      },
+      alwaysOnTop: {
+        title: 'ミニタイマーを常に最前面に表示',
+        desc: '有効にすると、ミニタイマーを他のウィンドウの手前に固定します。',
+        unsupported:
+          'このデスクトップ環境では最前面表示を利用できません。ミニタイマーは通常のウィンドウとして引き続き動作します。',
+      },
+      closeToTray: {
+        title: 'ウィンドウを閉じたときにシステムトレイで実行を継続',
+        desc: 'メインウィンドウを閉じてもシステムトレイに格納され、計測は継続されます。完全に終了するにはトレイメニューまたは終了ショートカットを使用してください。',
+        unsupported:
+          'この環境ではシステムトレイを利用できないため、メインウィンドウを閉じるとアプリが終了します。未終了のセッションは保存され、次回起動時に復元されます。',
+      },
+      trayPrivacy: {
+        title: 'システムトレイにアクティビティ名を表示',
+        desc: '画面共有や外出先で機密のタイトルが見えないよう既定では非表示です。経過時間と状態は引き続き表示されます。',
+      },
+      quit: {
+        title: 'FrilDay を終了',
+        desc: 'すべての FrilDay ウィンドウを終了します。実行中または一時停止中のセッションは保存され、次回起動時に復元されます。',
+        action: 'FrilDay を終了',
+      },
     },
     notifications: {
       timerDone: {

@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { platformSettings } from '../../infrastructure/platform';
+import { listenPreferencesChanged } from '../../infrastructure/tauri/desktopShell';
 import {
   ThemeContext,
   parseThemePreference,
@@ -20,6 +21,7 @@ export function ThemeProvider(props: { children: React.ReactNode }) {
   const [theme, setThemeState] = useState<ThemePreference>('system');
   const [loaded, setLoaded] = useState(false);
   const [systemDark, setSystemDark] = useState<boolean>(readSystemPrefersDark);
+  const skipNextPersist = useRef(false);
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
@@ -42,6 +44,7 @@ export function ThemeProvider(props: { children: React.ReactNode }) {
           'system',
         );
         if (alive) {
+          skipNextPersist.current = true;
           setThemeState(parseThemePreference(stored));
           setLoaded(true);
         }
@@ -55,6 +58,24 @@ export function ThemeProvider(props: { children: React.ReactNode }) {
     };
   }, []);
 
+  useEffect(() => {
+    let active = true;
+    let unlisten: (() => void) | null = null;
+    void listenPreferencesChanged((event) => {
+      if (!active || event.key !== THEME_SETTING_KEY) return;
+      skipNextPersist.current = true;
+      setThemeState(parseThemePreference(event.value));
+    }).then((fn) => {
+      if (active) unlisten = fn;
+      else fn();
+    });
+
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, []);
+
   const resolvedTheme = resolveTheme(theme, systemDark);
 
   useEffect(() => {
@@ -65,12 +86,17 @@ export function ThemeProvider(props: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!loaded) return;
+    if (skipNextPersist.current) {
+      skipNextPersist.current = false;
+      return;
+    }
     void platformSettings.set(THEME_SETTING_KEY, theme).catch(() => {
       // Keep local theme choice even if settings storage fails.
     });
   }, [theme, loaded]);
 
   const setTheme = (next: ThemePreference) => {
+    skipNextPersist.current = false;
     setThemeState(parseThemePreference(next));
   };
 

@@ -1,7 +1,12 @@
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use tauri::{App, Manager};
 
-use crate::{migration::migrate_legacy_app_config_dir, plugins::register_plugins};
+use crate::{
+    desktop_shell::{setup_desktop_shell, DesktopShellState},
+    migration::migrate_legacy_app_config_dir,
+    plugins::register_plugins,
+    session_authority::SessionAuthorityState,
+};
 
 pub fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     migrate_legacy_app_config_dir(app.handle())?;
@@ -12,6 +17,9 @@ pub fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         .create_if_missing(true);
     let pool = tauri::async_runtime::block_on(SqlitePoolOptions::new().connect_with(options))?;
     app.manage(pool);
+    app.manage(SessionAuthorityState::default());
+    app.manage(DesktopShellState::default());
     register_plugins(app.handle())?;
+    setup_desktop_shell(app);
     Ok(())
 }

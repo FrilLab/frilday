@@ -1,8 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { Locale } from './messages';
 import { LocaleContext } from './context';
 import { translate } from './translate';
 import { platformSettings } from '../infrastructure/platform';
+import { listenPreferencesChanged } from '../infrastructure/tauri/desktopShell';
 
 // (role: safe locale parser, type: (unknown)=>Locale)
 function parseLocale(value: unknown): Locale {
@@ -15,6 +16,7 @@ export function LocaleProvider(props: {
 }) {
   const [locale, setLocaleState] = useState<Locale>('en');
   const [localeLoaded, setLocaleLoaded] = useState<boolean>(false);
+  const skipNextPersist = useRef(false);
 
   useEffect(() => {
     let alive = true;
@@ -22,6 +24,7 @@ export function LocaleProvider(props: {
     void (async () => {
       const next = parseLocale(await platformSettings.get<Locale>('locale', 'en'));
       if (alive) {
+        skipNextPersist.current = true;
         setLocaleState(next);
         setLocaleLoaded(true);
       }
@@ -32,13 +35,36 @@ export function LocaleProvider(props: {
     };
   }, []);
 
+  useEffect(() => {
+    let active = true;
+    let unlisten: (() => void) | null = null;
+    void listenPreferencesChanged((event) => {
+      if (!active || event.key !== 'locale') return;
+      skipNextPersist.current = true;
+      setLocaleState(parseLocale(event.value));
+    }).then((fn) => {
+      if (active) unlisten = fn;
+      else fn();
+    });
+
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, []);
+
   // (role: set locale and persist, type: (Locale)=>void)
   const setLocale = (next: Locale) => {
+    skipNextPersist.current = false;
     setLocaleState(next);
   };
 
   useEffect(() => {
     if (!localeLoaded) return;
+    if (skipNextPersist.current) {
+      skipNextPersist.current = false;
+      return;
+    }
 
     void platformSettings.set('locale', locale).catch(() => {
       // ignore persistence failure

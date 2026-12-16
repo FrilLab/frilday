@@ -1,17 +1,20 @@
 mod bootstrap;
 mod core_commands;
+mod desktop_shell;
 pub mod external_calendar;
 mod google_calendar;
 mod migration;
 mod persistence;
 mod plugins;
+mod session_authority;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_store::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
+        .on_window_event(desktop_shell::handle_window_event)
         .invoke_handler(tauri::generate_handler![
             persistence::initialize_app_database,
             persistence::load_app_data,
@@ -40,6 +43,19 @@ pub fn run() {
             core_commands::core_pause_timer,
             core_commands::core_resume_timer,
             core_commands::core_target_reached,
+            session_authority::desktop_get_session_snapshot,
+            session_authority::desktop_session_start,
+            session_authority::desktop_session_pause,
+            session_authority::desktop_session_resume,
+            session_authority::desktop_session_finish,
+            desktop_shell::desktop_get_capabilities,
+            desktop_shell::desktop_open_mini_timer,
+            desktop_shell::desktop_close_mini_timer,
+            desktop_shell::desktop_focus_main_window,
+            desktop_shell::desktop_set_mini_timer_always_on_top,
+            desktop_shell::desktop_set_close_to_tray,
+            desktop_shell::desktop_set_tray_show_activity_title,
+            desktop_shell::desktop_quit_app,
             google_calendar::google_calendar_get_state,
             google_calendar::google_calendar_begin_auth,
             google_calendar::google_calendar_refresh_calendars,
@@ -48,6 +64,8 @@ pub fn run() {
             google_calendar::google_calendar_disconnect
         ])
         .setup(bootstrap::setup)
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application");
+
+    app.run(desktop_shell::handle_run_event);
 }

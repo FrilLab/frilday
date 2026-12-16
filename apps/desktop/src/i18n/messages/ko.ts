@@ -197,6 +197,20 @@ export const ko = {
       '다른 세션을 시작하기 전에 "{current}" 세션을 재개하거나 마쳐 주세요.',
   },
 
+  miniTimer: {
+    title: 'FrilDay 미니 타이머',
+    open: '미니 타이머 열기',
+    idle: '대기 중',
+    noActiveSession: '진행 중인 세션이 없습니다',
+    idleHint: 'FrilDay 메인 창에서 계획을 시작하면 여기에 동기화됩니다.',
+    openMain: 'FrilDay 열기',
+    returnToMain: '메인 창으로 돌아가기',
+    returnToMainShort: '메인',
+    alwaysOnTopOn: '미니 타이머를 항상 위에 고정',
+    alwaysOnTopOff: '항상 위 고정 해제',
+    alwaysOnTopUnsupported: '현재 데스크톱 환경에서는 항상 위 고정을 지원하지 않습니다.',
+  },
+
   today: {
     executionHint: '준비되면 다음 계획을 바로 시작하세요.',
     activeExecutionHint: '현재 계획에 집중하세요. 실제 시간이 기록되고 있습니다.',
@@ -334,6 +348,7 @@ export const ko = {
     sections: {
       appearance: '화면 및 언어',
       planning: '계획',
+      desktop: '미니 타이머 및 시스템 트레이',
       integrations: '연동',
     },
     theme: {
@@ -360,6 +375,37 @@ export const ko = {
       label: '하루 분량(분)',
       range: '1~1440분으로 설정할 수 있습니다. 참고용 안내이며 계획을 차단하지 않습니다.',
       validation: '용량은 1~1440분 사이의 정수여야 합니다.',
+    },
+    desktop: {
+      enabled: '켜짐',
+      disabled: '꺼짐',
+      trayAvailable: '트레이 활성',
+      trayUnavailable: '트레이 미지원',
+      miniTimer: {
+        title: '미니 타이머 창',
+        desc: '활성 세션과 동기화되는 작고 크기 조절 가능한 창을 엽니다.',
+      },
+      alwaysOnTop: {
+        title: '미니 타이머 항상 위에 표시',
+        desc: '선택 시 미니 타이머 창을 다른 창 위에 고정합니다.',
+        unsupported:
+          '현재 데스크톱 세션에서는 항상 위 표시를 사용할 수 없습니다. 미니 타이머는 일반 창으로 계속 동작합니다.',
+      },
+      closeToTray: {
+        title: '창을 닫을 때 시스템 트레이에서 계속 실행',
+        desc: '메인 창을 닫아도 시스템 트레이로 숨겨져 세션 추적이 유지됩니다. 앱을 완전히 종료하려면 트레이 메뉴나 시스템 종료 단축키를 사용하세요.',
+        unsupported:
+          '현재 환경에서는 시스템 트레이를 사용할 수 없어 메인 창을 닫으면 앱이 정상 종료됩니다. 열려 있던 세션은 종료되지 않고 다음 실행 시 복구됩니다.',
+      },
+      trayPrivacy: {
+        title: '시스템 트레이에 활동 제목 표시',
+        desc: '화면 공유나 공공장소에서 민감한 제목이 노출되지 않도록 기본으로 숨깁니다. 경과 시간과 세션 상태는 계속 표시됩니다.',
+      },
+      quit: {
+        title: 'FrilDay 종료',
+        desc: '모든 FrilDay 창을 안전하게 닫습니다. 실행 중이거나 일시정지된 세션은 유지되며 다음 실행 시 복구됩니다.',
+        action: 'FrilDay 종료',
+      },
     },
     notifications: {
       timerDone: {
