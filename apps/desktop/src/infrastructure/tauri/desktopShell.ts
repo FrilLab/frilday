@@ -5,6 +5,7 @@ import { isTauri } from './runtime';
 export const EVENT_SESSION_STATE_CHANGED = 'frilday://session-state-changed';
 export const EVENT_PREFERENCES_CHANGED = 'frilday://preferences-changed';
 export const EVENT_NAVIGATE_TAB = 'frilday://navigate-tab';
+export const EVENT_OPEN_QUICK_ACTIONS = 'frilday://open-quick-actions';
 
 export const MINI_TIMER_ALWAYS_ON_TOP_KEY = 'settings.desktop.miniTimerAlwaysOnTop';
 export const CLOSE_TO_TRAY_KEY = 'settings.desktop.closeToTray';
@@ -53,6 +54,21 @@ export type DesktopCapabilities = {
   miniTimerAlwaysOnTop: boolean;
   closeToTray: boolean;
   trayShowActivityTitle: boolean;
+};
+
+export type GlobalShortcutError =
+  | 'unsupportedPlatform'
+  | 'invalidShortcut'
+  | 'shortcutConflict'
+  | 'registrationFailed'
+  | 'storageFailed';
+
+export type GlobalShortcutSettings = {
+  supported: boolean;
+  enabled: boolean;
+  accelerator: string;
+  registered: boolean;
+  error: GlobalShortcutError | null;
 };
 
 export type SessionStateChangedEvent = {
@@ -104,6 +120,16 @@ export function createFallbackCapabilities(): DesktopCapabilities {
     miniTimerAlwaysOnTop: false,
     closeToTray: false,
     trayShowActivityTitle: false,
+  };
+}
+
+export function createFallbackGlobalShortcutSettings(): GlobalShortcutSettings {
+  return {
+    supported: false,
+    enabled: false,
+    accelerator: 'CommandOrControl+Shift+Space',
+    registered: false,
+    error: 'unsupportedPlatform',
   };
 }
 
@@ -183,6 +209,26 @@ export async function quitDesktopApp(): Promise<void> {
     return;
   }
   await invoke<void>('desktop_quit_app');
+}
+
+export async function getGlobalShortcutSettings(): Promise<GlobalShortcutSettings> {
+  if (!isTauri()) return createFallbackGlobalShortcutSettings();
+  return invoke<GlobalShortcutSettings>('desktop_get_global_shortcut');
+}
+
+export async function setGlobalShortcutSettings(input: {
+  enabled: boolean;
+  accelerator: string;
+}): Promise<GlobalShortcutSettings> {
+  if (!isTauri()) return createFallbackGlobalShortcutSettings();
+  return invoke<GlobalShortcutSettings>('desktop_set_global_shortcut', {
+    request: input,
+  });
+}
+
+export async function takePendingQuickActionsRequest(): Promise<boolean> {
+  if (!isTauri()) return false;
+  return invoke<boolean>('desktop_take_pending_request');
 }
 
 export async function getDesktopSessionSnapshot(): Promise<DesktopSessionSnapshot> {
@@ -300,4 +346,12 @@ export async function listenNavigateTab(
       handler(event.payload);
     }
   });
+}
+
+export async function listenQuickActionsRequested(
+  handler: () => void,
+): Promise<() => void> {
+  if (!isTauri()) return () => {};
+  const { listen } = await import('@tauri-apps/api/event');
+  return listen(EVENT_OPEN_QUICK_ACTIONS, handler);
 }

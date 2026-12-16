@@ -9,5 +9,16 @@ pub fn register_plugins(app: &AppHandle) -> Result<()> {
         )?;
     }
 
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+    app.plugin(
+        tauri_plugin_global_shortcut::Builder::new()
+            .with_handler(|app, _shortcut, event| {
+                if event.state == tauri_plugin_global_shortcut::ShortcutState::Pressed {
+                    crate::quick_actions::request_open(app);
+                }
+            })
+            .build(),
+    )?;
+
     Ok(())
 }

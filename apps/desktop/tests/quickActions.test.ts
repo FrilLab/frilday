@@ -17,6 +17,7 @@ import {
   getBuiltInShortcuts,
   isCommandPaletteShortcutEvent,
   isSubmitShortcutEvent,
+  shortcutStringFromKeyboardEvent,
   validateShortcutCandidate,
   type KeyboardShortcutEventLike,
   type ShortcutPlatform,
@@ -225,6 +226,28 @@ describe('quick actions shortcut registry and conflict detection', () => {
       formatShortcutLabel(getBuiltInShortcuts('other')[0], 'other'),
     ).toBe('Ctrl + K');
   });
+
+  test('records modifier shortcuts without capturing normal typing', () => {
+    expect(
+      shortcutStringFromKeyboardEvent(
+        keyEvent(' ', { metaKey: true, shiftKey: true }),
+      ),
+    ).toBe('Cmd+Shift+space');
+    expect(
+      shortcutStringFromKeyboardEvent(
+        keyEvent('ArrowUp', { ctrlKey: true, altKey: true }),
+      ),
+    ).toBe('Ctrl+Alt+up');
+    expect(
+      shortcutStringFromKeyboardEvent(
+        keyEvent('ㅏ', { code: 'KeyK', metaKey: true, shiftKey: true }),
+      ),
+    ).toBe('Cmd+Shift+k');
+    expect(shortcutStringFromKeyboardEvent(keyEvent('a'))).toBeNull();
+    expect(
+      shortcutStringFromKeyboardEvent(keyEvent('Shift', { shiftKey: true })),
+    ).toBeNull();
+  });
 });
 
 describe('command palette state gating and search', () => {
@@ -279,6 +302,23 @@ describe('command palette state gating and search', () => {
     expect(ids).toContain('nav:schedule');
     expect(ids).toContain('nav:manage');
     expect(ids).toContain('nav:settings');
+
+    const withMiniTimer = buildCommandPaletteModel({
+      tab: 'today',
+      todayTasks: [planA],
+      displayTasks: [planA],
+      taskDayStates: dayStates,
+      runningTaskId: null,
+      openTimerTaskId: null,
+      activeTimerPhase: 'ready',
+      miniTimerAvailable: true,
+      hasMemoForTask: () => false,
+      platform: 'macos',
+      t: tEn,
+    });
+    expect(
+      withMiniTimer.items.find((item) => item.id === 'nav:mini-timer')?.action,
+    ).toEqual({ type: 'open-mini-timer' });
 
     const startPlanA = model.items.find((item) => item.id === 'plan:start:t1');
     expect(startPlanA?.confirmation).toBeUndefined();

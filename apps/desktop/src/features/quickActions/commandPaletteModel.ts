@@ -35,7 +35,8 @@ export type CommandAction =
   | { type: 'pause-session'; taskId: string }
   | { type: 'resume-session'; taskId: string }
   | { type: 'finish-session'; taskId: string }
-  | { type: 'open-quick-memo'; defaultTaskId: string };
+  | { type: 'open-quick-memo'; defaultTaskId: string }
+  | { type: 'open-mini-timer' };
 
 export interface CommandPaletteItem {
   id: string;
@@ -58,6 +59,7 @@ export interface CommandPaletteStateInput {
   runningTaskId: string | null;
   openTimerTaskId: string | null;
   activeTimerPhase: ActiveTimerPhase;
+  miniTimerAvailable?: boolean;
   hasMemoForTask: (taskId: string) => boolean;
   platform: ShortcutPlatform;
   t: TranslateFn;
@@ -144,6 +146,7 @@ export function buildCommandPaletteModel(
     runningTaskId,
     openTimerTaskId,
     activeTimerPhase,
+    miniTimerAvailable = false,
     hasMemoForTask,
     platform,
     t,
@@ -387,6 +390,16 @@ export function buildCommandPaletteModel(
       shortcutHint: nav.shortcutHint,
       keywords: [...nav.extraKeywords, 'go to', 'open', 'navigate'],
       action: { type: 'navigate', tab: nav.tab },
+    });
+  }
+
+  if (miniTimerAvailable) {
+    items.push({
+      id: 'nav:mini-timer',
+      group: 'navigation',
+      title: t('commandPalette.actions.openMiniTimer'),
+      keywords: ['mini timer', 'mini', 'timer window', 'picture in picture'],
+      action: { type: 'open-mini-timer' },
     });
   }
 

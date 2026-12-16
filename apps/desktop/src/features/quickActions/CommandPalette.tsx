@@ -16,6 +16,7 @@ import {
   CalendarDays,
   Check,
   Pause,
+  PictureInPicture2,
   Play,
   RotateCcw,
   Search,
@@ -67,6 +68,8 @@ export interface CommandPaletteProps {
   onPauseTimer: (task: Task) => void;
   onResumeTimer: (task: Task) => void;
   onFinishTimer: (task: Task) => void;
+  onOpenMiniTimer: () => void;
+  miniTimerAvailable: boolean;
   platform?: ShortcutPlatform;
 }
 
@@ -94,6 +97,8 @@ function CommandIcon({ action }: { action: CommandAction }) {
       return <Play size={15} aria-hidden="true" />;
     case 'open-quick-memo':
       return <StickyNote size={15} aria-hidden="true" />;
+    case 'open-mini-timer':
+      return <PictureInPicture2 size={15} aria-hidden="true" />;
     case 'navigate':
       if (action.tab === 'today') {
         return <CalendarCheck size={15} aria-hidden="true" />;
@@ -133,6 +138,8 @@ function CommandPaletteContent(props: CommandPaletteContentProps) {
     onPauseTimer,
     onResumeTimer,
     onFinishTimer,
+    onOpenMiniTimer,
+    miniTimerAvailable,
     searchInputRef,
     resolvedPlatform,
     escapeInterceptorRef,
@@ -182,6 +189,7 @@ function CommandPaletteContent(props: CommandPaletteContentProps) {
         runningTaskId,
         openTimerTaskId,
         activeTimerPhase,
+        miniTimerAvailable,
         hasMemoForTask,
         platform: resolvedPlatform,
         t,
@@ -194,6 +202,7 @@ function CommandPaletteContent(props: CommandPaletteContentProps) {
       runningTaskId,
       openTimerTaskId,
       activeTimerPhase,
+      miniTimerAvailable,
       hasMemoForTask,
       resolvedPlatform,
       t,
@@ -307,6 +316,11 @@ function CommandPaletteContent(props: CommandPaletteContentProps) {
           });
           return;
         }
+        case 'open-mini-timer': {
+          onOpenMiniTimer();
+          onClose();
+          return;
+        }
       }
     },
     [
@@ -315,6 +329,7 @@ function CommandPaletteContent(props: CommandPaletteContentProps) {
       onClose,
       onFinishTimer,
       onNavigate,
+      onOpenMiniTimer,
       onPauseTimer,
       onResumeTimer,
       onStartTimer,

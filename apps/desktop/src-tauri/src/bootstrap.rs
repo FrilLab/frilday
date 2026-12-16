@@ -5,6 +5,7 @@ use crate::{
     desktop_shell::{setup_desktop_shell, DesktopShellState},
     migration::migrate_legacy_app_config_dir,
     plugins::register_plugins,
+    quick_actions::{setup_quick_actions, QuickActionsState},
     session_authority::SessionAuthorityState,
 };
 
@@ -19,7 +20,9 @@ pub fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(pool);
     app.manage(SessionAuthorityState::default());
     app.manage(DesktopShellState::default());
+    app.manage(QuickActionsState::default());
     register_plugins(app.handle())?;
     setup_desktop_shell(app);
+    setup_quick_actions(app);
     Ok(())
 }

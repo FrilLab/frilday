@@ -25,16 +25,28 @@ import {
   TRAY_SHOW_ACTIVITY_TITLE_KEY,
   createFallbackCapabilities,
   getDesktopCapabilities,
+  getGlobalShortcutSettings,
   listenPreferencesChanged,
   openMiniTimer,
   quitDesktopApp,
   setCloseToTray,
   setMiniTimerAlwaysOnTop,
   setTrayShowActivityTitle,
+  setGlobalShortcutSettings,
+  type GlobalShortcutError,
+  type GlobalShortcutSettings,
   type DesktopCapabilities,
 } from '../../infrastructure/tauri/desktopShell';
 import { platformRuntime } from '../../infrastructure/platform';
 import { Badge, Button, Input, Select } from '../../shared/ui';
+import {
+  detectShortcutPlatform,
+  formatShortcutLabel,
+  getBuiltInShortcuts,
+  parseShortcutString,
+  shortcutStringFromKeyboardEvent,
+  validateShortcutCandidate,
+} from '../../features/quickActions/shortcuts';
 
 function errorMessage(error: unknown): string {
   if (error instanceof Error) return error.message;
@@ -494,6 +506,8 @@ function DesktopTraySettings() {
         </label>
       </div>
 
+      <GlobalQuickActionsShortcutSettings />
+
       {/* Close window vs Quit semantics */}
       <div className="flex flex-wrap items-center justify-between gap-3 py-3">
         <div className="min-w-0 flex-1">
@@ -596,6 +610,214 @@ function DesktopTraySettings() {
           {error}
         </p>
       )}
+    </div>
+  );
+}
+
+function GlobalQuickActionsShortcutSettings() {
+  const { t } = useContext(LocaleContext);
+  const isNative = platformRuntime.isNativeDesktop();
+  const platform = detectShortcutPlatform();
+  const [settings, setSettings] = useState<GlobalShortcutSettings | null>(null);
+  const [enabled, setEnabled] = useState(false);
+  const [accelerator, setAccelerator] = useState('CommandOrControl+Shift+Space');
+  const [recording, setRecording] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<GlobalShortcutError | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void getGlobalShortcutSettings()
+      .then((next) => {
+        if (!active) return;
+        setSettings(next);
+        setEnabled(next.enabled);
+        setAccelerator(next.accelerator);
+        setError(next.error);
+      })
+      .catch(() => {
+        if (active) setError('registrationFailed');
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!recording) return;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (
+        event.key === 'Escape' &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey &&
+        !event.shiftKey
+      ) {
+        setRecording(false);
+        return;
+      }
+      const captured = shortcutStringFromKeyboardEvent(event);
+      if (captured) {
+        setAccelerator(captured);
+        setError(null);
+        setRecording(false);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [recording]);
+
+  const validation = validateShortcutCandidate(
+    accelerator,
+    getBuiltInShortcuts(platform),
+    platform,
+  );
+  const dirty =
+    settings != null &&
+    (enabled !== settings.enabled || accelerator !== settings.accelerator);
+  const retryRegistration = Boolean(settings?.enabled && !settings.registered);
+  const canSave =
+    isNative &&
+    Boolean(settings?.supported) &&
+    !busy &&
+    (dirty || retryRegistration) &&
+    (!enabled || validation.ok);
+
+  const errorText = (value: GlobalShortcutError): string => {
+    switch (value) {
+      case 'unsupportedPlatform':
+        return t('settings.desktop.globalShortcut.errors.unsupported');
+      case 'invalidShortcut':
+        return t('settings.desktop.globalShortcut.errors.invalid');
+      case 'shortcutConflict':
+        return t('settings.desktop.globalShortcut.errors.conflict');
+      case 'registrationFailed':
+        return t('settings.desktop.globalShortcut.errors.registration');
+      case 'storageFailed':
+        return t('settings.desktop.globalShortcut.errors.storage');
+    }
+  };
+
+  const validationText = () => {
+    if (validation.ok) return null;
+    if (validation.reason === 'conflict') {
+      return t('settings.desktop.globalShortcut.errors.conflict');
+    }
+    if (validation.reason === 'missing-modifier') {
+      return t('settings.desktop.globalShortcut.errors.modifierRequired');
+    }
+    return t('settings.desktop.globalShortcut.errors.invalid');
+  };
+
+  const shownShortcut = (() => {
+    const parsed = parseShortcutString(accelerator, platform);
+    return parsed.ok ? formatShortcutLabel(parsed.binding, platform) : accelerator;
+  })();
+
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await setGlobalShortcutSettings({ enabled, accelerator });
+      setSettings(next);
+      setEnabled(next.enabled);
+      setAccelerator(next.accelerator);
+      setError(next.error);
+    } catch {
+      setError('storageFailed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const statusText = settings?.registered
+    ? t('settings.desktop.globalShortcut.registered')
+    : t('settings.desktop.globalShortcut.notRegistered');
+
+  return (
+    <div className="flex flex-wrap items-start justify-between gap-3 py-3">
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-sm font-medium text-[var(--text-primary)]">
+            {t('settings.desktop.globalShortcut.title')}
+          </h3>
+          {settings && (
+            <Badge tone={settings.registered ? 'info' : 'neutral'}>
+              {statusText}
+            </Badge>
+          )}
+        </div>
+        <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+          {t('settings.desktop.globalShortcut.desc')}
+        </p>
+        {settings && !settings.supported && (
+          <p className="mt-1 text-[11px] text-[var(--status-warning-fg)]">
+            {t('settings.desktop.globalShortcut.errors.unsupported')}
+          </p>
+        )}
+        {recording && (
+          <p className="mt-1 text-[11px] text-[var(--status-info-fg)]" aria-live="polite">
+            {t('settings.desktop.globalShortcut.recording')}
+          </p>
+        )}
+        {enabled && validationText() && (
+          <p className="mt-1 text-[11px] text-[var(--status-danger-fg)]" role="alert">
+            {validationText()}
+          </p>
+        )}
+        {error && settings?.supported && (
+          <p className="mt-1 text-[11px] text-[var(--status-danger-fg)]" role="alert">
+            {errorText(error)}
+          </p>
+        )}
+      </div>
+
+      <div className="flex shrink-0 flex-wrap items-center gap-2">
+        <label className="flex cursor-pointer items-center gap-2 text-xs text-[var(--text-secondary)]">
+          <input
+            type="checkbox"
+            checked={enabled}
+            aria-label={t('settings.desktop.globalShortcut.title')}
+            disabled={!isNative || !settings?.supported || busy}
+            onChange={(event) => {
+              setEnabled(event.target.checked);
+              setError(null);
+            }}
+            className="accent-[var(--accent-progress)]"
+          />
+          <span>
+            {enabled
+              ? t('settings.desktop.enabled')
+              : t('settings.desktop.disabled')}
+          </span>
+        </label>
+        <kbd className="rounded border border-[var(--border-default)] bg-[var(--surface-muted)] px-2 py-1 font-mono text-[11px] text-[var(--text-secondary)]">
+          {shownShortcut}
+        </kbd>
+        <Button
+          variant="secondary"
+          size="sm"
+          aria-pressed={recording}
+          disabled={!isNative || !settings?.supported || busy}
+          onClick={() => setRecording((current) => !current)}>
+          {recording
+            ? t('settings.desktop.globalShortcut.recording')
+            : t('settings.desktop.globalShortcut.record')}
+        </Button>
+        <Button
+          variant="primary"
+          size="sm"
+          disabled={!canSave}
+          onClick={() => void save()}>
+          {busy
+            ? t('settings.desktop.globalShortcut.saving')
+            : t('settings.desktop.globalShortcut.save')}
+        </Button>
+      </div>
     </div>
   );
 }

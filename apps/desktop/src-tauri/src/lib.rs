@@ -6,6 +6,7 @@ mod google_calendar;
 mod migration;
 mod persistence;
 mod plugins;
+mod quick_actions;
 mod session_authority;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -56,6 +57,9 @@ pub fn run() {
             desktop_shell::desktop_set_close_to_tray,
             desktop_shell::desktop_set_tray_show_activity_title,
             desktop_shell::desktop_quit_app,
+            quick_actions::desktop_get_global_shortcut,
+            quick_actions::desktop_set_global_shortcut,
+            quick_actions::desktop_take_pending_request,
             google_calendar::google_calendar_get_state,
             google_calendar::google_calendar_begin_auth,
             google_calendar::google_calendar_refresh_calendars,
