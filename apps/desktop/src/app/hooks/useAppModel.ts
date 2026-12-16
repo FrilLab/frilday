@@ -662,6 +662,7 @@ export function useAppModel() {
         nextTab === 'today' ||
         nextTab === 'manage' ||
         nextTab === 'schedule' ||
+        nextTab === 'review' ||
         nextTab === 'settings'
       ) {
         setTab(nextTab);

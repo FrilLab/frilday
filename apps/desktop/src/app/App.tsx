@@ -7,6 +7,8 @@ import { TodayPage } from './pages/TodayPage';
 import { ManagePage } from './pages/ManagePage';
 import { SchedulePage } from './pages/SchedulePage';
 import { SettingsPage } from './pages/SettingsPage';
+import { ReviewPage } from './pages/ReviewPage';
+import type { SchedulePlanFocus } from './pages/SchedulePage';
 
 import { useAppModel } from './hooks/useAppModel';
 import { useTargetReachedTick } from '../features/task/hooks/useTargetReachedTick';
@@ -30,6 +32,11 @@ export default function App() {
   const m = useAppModel();
   const { t } = useContext(LocaleContext);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [schedulePlanFocus, setSchedulePlanFocus] =
+    useState<SchedulePlanFocus | null>(null);
+  const clearSchedulePlanFocus = useCallback(() => {
+    setSchedulePlanFocus(null);
+  }, []);
 
   const openCommandPalette = useCallback(() => {
     setCommandPaletteOpen(true);
@@ -195,6 +202,33 @@ export default function App() {
               onRestorePlan={m.restorePlan}
               onMovePlan={m.movePlan}
               dailyCapacityMinutes={m.dailyPlanningCapacityMinutes}
+              focusPlan={schedulePlanFocus}
+              onPlanFocusHandled={clearSchedulePlanFocus}
+            />
+          )}
+
+          {m.tab === 'review' && (
+            <ReviewPage
+              hydrated={m.hydrated}
+              tasks={m.tasks}
+              plans={m.plans}
+              completions={m.completions}
+              timeEntries={m.timeEntries}
+              nowIso={m.nowIso}
+              todayYmd={m.todayYmd}
+              onOpenRoutine={(taskId) => {
+                const task = m.tasks.find((item) => item.id === taskId);
+                if (task) {
+                  m.setManageQuery(task.title);
+                  m.setShowArchived(!task.isActive);
+                  m.setManageCategory('all');
+                }
+                m.setTab('manage');
+              }}
+              onOpenPlan={(taskId, dateYmd) => {
+                setSchedulePlanFocus({ taskId, dateYmd });
+                m.setTab('schedule');
+              }}
             />
           )}
 

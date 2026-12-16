@@ -277,6 +277,7 @@ describe('command palette state gating and search', () => {
     expect(ids).toContain('memo:quick:t1');
     expect(ids).toContain('nav:today');
     expect(ids).toContain('nav:schedule');
+    expect(ids).toContain('nav:review');
     expect(ids).toContain('nav:manage');
     expect(ids).toContain('nav:settings');
 
@@ -585,6 +586,43 @@ describe('CommandPalette accessibility, localization, and sidebar trigger markup
 
   test('provides complete translations across en, ko, and ja', () => {
     const requiredKeys = [
+      'common.review',
+      'common.primaryNavigation',
+      'review.day',
+      'review.week',
+      'review.range',
+      'review.today',
+      'review.thisWeek',
+      'review.previousPeriod',
+      'review.nextPeriod',
+      'review.dayHeading',
+      'review.weekHeading',
+      'review.summaryHint',
+      'review.timeSummary',
+      'review.planned',
+      'review.actual',
+      'review.variance',
+      'review.overBy',
+      'review.underBy',
+      'review.onPlan',
+      'review.completionContext',
+      'review.unplannedActual',
+      'review.unplannedHint',
+      'review.unplannedRoutineHint',
+      'review.routineBreakdown',
+      'review.routineCount',
+      'review.archivedRoutine',
+      'review.unknownRoutine',
+      'review.adjustRoutine',
+      'review.adjustRoutineAction',
+      'review.openPlan',
+      'review.openPlanAction',
+      'review.dayBreakdown',
+      'review.daysCount',
+      'review.noTrackedTime',
+      'review.loading',
+      'review.loadError',
+      'review.retry',
       'keyboard.commandPalette',
       'commandPalette.title',
       'commandPalette.trigger',
@@ -601,6 +639,7 @@ describe('CommandPalette accessibility, localization, and sidebar trigger markup
       'commandPalette.groups.navigation',
       'commandPalette.actions.openToday',
       'commandPalette.actions.openSchedule',
+      'commandPalette.actions.openReview',
       'commandPalette.actions.openManage',
       'commandPalette.actions.openSettings',
       'commandPalette.actions.startPlan',

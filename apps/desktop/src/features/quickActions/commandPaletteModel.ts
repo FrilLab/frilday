@@ -341,7 +341,7 @@ export function buildCommandPaletteModel(
     });
   }
 
-  // 4. Navigation commands (Today, Schedule, Manage, Settings)
+  // 4. Navigation commands (Today, Schedule, Review, Manage, Settings)
   const navSpecs: Array<{
     tab: Tab;
     titleKey: string;
@@ -358,6 +358,11 @@ export function buildCommandPaletteModel(
       tab: 'schedule',
       titleKey: 'commandPalette.actions.openSchedule',
       extraKeywords: ['schedule', 'week', 'plan', 'calendar', t('common.schedule')],
+    },
+    {
+      tab: 'review',
+      titleKey: 'commandPalette.actions.openReview',
+      extraKeywords: ['review', 'actual', 'variance', t('common.review')],
     },
     {
       tab: 'manage',
