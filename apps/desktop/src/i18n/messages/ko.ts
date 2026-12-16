@@ -316,6 +316,7 @@ export const ko = {
       finishSession: '"{task}" 종료',
       finishSessionHint: '확인 필요 · 기록된 시간 유지',
       quickMemo: '오늘 빠른 메모 작성',
+      openMiniTimer: '미니 타이머 열기',
     },
     badges: {
       current: '현재',
@@ -389,7 +390,7 @@ export const ko = {
     sections: {
       appearance: '화면 및 언어',
       planning: '계획',
-      desktop: '미니 타이머 및 시스템 트레이',
+      desktop: '데스크톱',
       integrations: '연동',
     },
     theme: {
@@ -441,6 +442,24 @@ export const ko = {
       trayPrivacy: {
         title: '시스템 트레이에 활동 제목 표시',
         desc: '화면 공유나 공공장소에서 민감한 제목이 노출되지 않도록 기본으로 숨깁니다. 경과 시간과 세션 상태는 계속 표시됩니다.',
+      },
+      globalShortcut: {
+        title: '전역 빠른 실행 단축키',
+        desc: 'FrilDay를 복원하고 빠른 실행을 여는 선택형 OS 단축키입니다. 단축키를 녹음할 때만 키를 읽으며 값은 로컬에 저장됩니다.',
+        record: '단축키 입력',
+        recording: '단축키를 누르세요. Escape를 누르면 취소됩니다.',
+        save: '저장',
+        saving: '저장 중…',
+        registered: '등록됨',
+        notRegistered: '등록되지 않음',
+        errors: {
+          unsupported: '현재 플랫폼에서는 전역 단축키를 사용할 수 없습니다.',
+          invalid: '지원되는 키와 보조 키를 조합해 주세요.',
+          conflict: 'FrilDay 기본 단축키와 충돌합니다.',
+          modifierRequired: '일반 입력을 가로채지 않도록 Control, Command 또는 Alt를 포함하세요.',
+          registration: '운영체제에서 단축키를 등록하지 못했습니다. 다른 앱에서 사용 중일 수 있습니다.',
+          storage: '단축키 설정을 저장하지 못했습니다.',
+        },
       },
       quit: {
         title: 'FrilDay 종료',

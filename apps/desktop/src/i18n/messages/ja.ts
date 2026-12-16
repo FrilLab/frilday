@@ -317,6 +317,7 @@ export const ja = {
       finishSession: '「{task}」を終了',
       finishSessionHint: '確認が必要 · 記録済みの時間は保持',
       quickMemo: '今日のクイックメモ',
+      openMiniTimer: 'ミニタイマーを開く',
     },
     badges: {
       current: '表示中',
@@ -390,7 +391,7 @@ export const ja = {
     sections: {
       appearance: '外観と言語',
       planning: '計画',
-      desktop: 'ミニタイマーとシステムトレイ',
+      desktop: 'デスクトップ',
       integrations: '連携',
     },
     theme: {
@@ -442,6 +443,24 @@ export const ja = {
       trayPrivacy: {
         title: 'システムトレイにアクティビティ名を表示',
         desc: '画面共有や外出先で機密のタイトルが見えないよう既定では非表示です。経過時間と状態は引き続き表示されます。',
+      },
+      globalShortcut: {
+        title: 'クイックアクションのグローバルショートカット',
+        desc: 'FrilDay を表示してクイックアクションを開く任意の OS ショートカットです。記録中だけキーを読み取り、設定はローカルに保存します。',
+        record: 'ショートカットを記録',
+        recording: 'ショートカットを押してください。Escape でキャンセルします。',
+        save: '保存',
+        saving: '保存中…',
+        registered: '登録済み',
+        notRegistered: '未登録',
+        errors: {
+          unsupported: 'このプラットフォームではグローバルショートカットを利用できません。',
+          invalid: '対応するキーと修飾キーを選択してください。',
+          conflict: 'FrilDay の標準ショートカットと競合しています。',
+          modifierRequired: '通常の入力を捕捉しないよう Control、Command、または Alt を含めてください。',
+          registration: 'OS がショートカットを登録できませんでした。他のアプリで使用中の可能性があります。',
+          storage: 'ショートカット設定を保存できませんでした。',
+        },
       },
       quit: {
         title: 'FrilDay を終了',

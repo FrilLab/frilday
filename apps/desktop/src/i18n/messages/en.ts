@@ -319,6 +319,7 @@ export const en = {
       finishSession: 'Finish "{task}"',
       finishSessionHint: 'Requires confirmation · keeps tracked time',
       quickMemo: 'Quick memo for today',
+      openMiniTimer: 'Open Mini Timer',
     },
     badges: {
       current: 'Current',
@@ -392,7 +393,7 @@ export const en = {
     sections: {
       appearance: 'Appearance',
       planning: 'Planning',
-      desktop: 'Mini Timer & System Tray',
+      desktop: 'Desktop',
       integrations: 'Integrations',
     },
     theme: {
@@ -444,6 +445,24 @@ export const en = {
       trayPrivacy: {
         title: 'Show activity title in system tray',
         desc: 'Hidden by default to protect sensitive titles during screen sharing or in public spaces. Elapsed time and session state remain visible.',
+      },
+      globalShortcut: {
+        title: 'Global Quick Actions shortcut',
+        desc: 'Optional OS shortcut to restore FrilDay and open Quick Actions. FrilDay reads a key only while you record a shortcut; it stays local.',
+        record: 'Record shortcut',
+        recording: 'Press a shortcut. Escape cancels recording.',
+        save: 'Save',
+        saving: 'Saving…',
+        registered: 'Registered',
+        notRegistered: 'Not registered',
+        errors: {
+          unsupported: 'Global shortcuts are unavailable on this platform.',
+          invalid: 'Choose a shortcut with a supported key and a modifier.',
+          conflict: 'This shortcut conflicts with a built-in FrilDay shortcut.',
+          modifierRequired: 'Include Control, Command, or Alt so normal typing is not captured.',
+          registration: 'The operating system could not register this shortcut. It may be in use by another app.',
+          storage: 'The shortcut setting could not be saved.',
+        },
       },
       quit: {
         title: 'Quit FrilDay',

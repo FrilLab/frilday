@@ -36,7 +36,9 @@ states and accessible controls; use a stable screen reader announcement policy.
 Mini Timer, tray/menu bar and Quick Actions are optional convenience surfaces,
 not new timers. Display actionable controls near the activity. Avoid exposing
 private titles by default in native surfaces and notifications. Keep always-on-top
-and global shortcuts opt-in; explain unsupported platform capabilities.
+and global shortcuts opt-in; explain unsupported platform capabilities. The
+global Quick Actions shortcut restores the main window and opens the existing
+keyboard-accessible Command Palette.
 
 ## Daily life and review
 

@@ -48,6 +48,7 @@ const MENU_ID_RESUME: &str = "tray-resume";
 const MENU_ID_FINISH: &str = "tray-finish";
 const MENU_ID_MINI_TIMER: &str = "tray-mini-timer";
 const MENU_ID_OPEN_MAIN: &str = "tray-open-main";
+const MENU_ID_QUICK_ACTIONS: &str = "tray-quick-actions";
 const MENU_ID_QUIT: &str = "tray-quit";
 
 const MAX_TRAY_TITLE_CHARS: usize = 36;
@@ -209,6 +210,7 @@ struct TrayMenuHandles {
     finish_item: MenuItem<Wry>,
     mini_timer_item: MenuItem<Wry>,
     open_main_item: MenuItem<Wry>,
+    quick_actions_item: MenuItem<Wry>,
     quit_item: MenuItem<Wry>,
 }
 
@@ -288,6 +290,7 @@ pub struct TrayPresentation {
     pub finish_label: String,
     pub mini_timer_label: String,
     pub open_main_label: String,
+    pub quick_actions_label: String,
     pub quit_label: String,
     pub can_pause: bool,
     pub can_resume: bool,
@@ -307,6 +310,7 @@ struct TrayStrings {
     open_mini_timer: &'static str,
     focus_mini_timer: &'static str,
     open_main: &'static str,
+    quick_actions: &'static str,
     quit: &'static str,
     mini_window_title: &'static str,
     left_suffix: &'static str,
@@ -327,6 +331,7 @@ fn tray_strings(locale: &str) -> TrayStrings {
             open_mini_timer: "미니 타이머 열기",
             focus_mini_timer: "미니 타이머 보기",
             open_main: "FrilDay 열기",
+            quick_actions: "빠른 작업",
             quit: "FrilDay 종료",
             mini_window_title: "FrilDay 미니 타이머",
             left_suffix: "남음",
@@ -344,6 +349,7 @@ fn tray_strings(locale: &str) -> TrayStrings {
             open_mini_timer: "ミニタイマーを開く",
             focus_mini_timer: "ミニタイマーを表示",
             open_main: "FrilDay を開く",
+            quick_actions: "クイックアクション",
             quit: "FrilDay を終了",
             mini_window_title: "FrilDay ミニタイマー",
             left_suffix: "残り",
@@ -361,6 +367,7 @@ fn tray_strings(locale: &str) -> TrayStrings {
             open_mini_timer: "Open Mini Timer",
             focus_mini_timer: "Show Mini Timer",
             open_main: "Open FrilDay",
+            quick_actions: "Quick Actions",
             quit: "Quit FrilDay",
             mini_window_title: "FrilDay Mini Timer",
             left_suffix: "left",
@@ -428,6 +435,7 @@ pub fn format_tray_presentation(
             finish_label: strings.finish.to_owned(),
             mini_timer_label,
             open_main_label: strings.open_main.to_owned(),
+            quick_actions_label: strings.quick_actions.to_owned(),
             quit_label: strings.quit.to_owned(),
             can_pause: false,
             can_resume: false,
@@ -505,6 +513,7 @@ pub fn format_tray_presentation(
         finish_label: strings.finish.to_owned(),
         mini_timer_label,
         open_main_label: strings.open_main.to_owned(),
+        quick_actions_label: strings.quick_actions.to_owned(),
         quit_label: strings.quit.to_owned(),
         can_pause: !is_paused,
         can_resume: is_paused,
@@ -658,6 +667,14 @@ fn init_system_tray(
         None::<&str>,
     )
     .map_err(|error| error.to_string())?;
+    let quick_actions_item = MenuItem::with_id(
+        app,
+        MENU_ID_QUICK_ACTIONS,
+        &presentation.quick_actions_label,
+        true,
+        None::<&str>,
+    )
+    .map_err(|error| error.to_string())?;
     let sep3 = PredefinedMenuItem::separator(app).map_err(|error| error.to_string())?;
     let quit_item = MenuItem::with_id(
         app,
@@ -679,6 +696,7 @@ fn init_system_tray(
             &sep2,
             &mini_timer_item,
             &open_main_item,
+            &quick_actions_item,
             &sep3,
             &quit_item,
         ],
@@ -725,6 +743,7 @@ fn init_system_tray(
         finish_item,
         mini_timer_item,
         open_main_item,
+        quick_actions_item,
         quit_item,
     })
 }
@@ -807,6 +826,9 @@ fn handle_tray_menu_event(app: &AppHandle, menu_id: &str) {
         MENU_ID_OPEN_MAIN => {
             let _ = focus_main_window(app, Some("today"));
         }
+        MENU_ID_QUICK_ACTIONS => {
+            crate::quick_actions::request_open(app);
+        }
         MENU_ID_QUIT => {
             quit_application(app);
         }
@@ -847,6 +869,9 @@ pub fn refresh_tray_display(app: &AppHandle) {
             let _ = handles
                 .open_main_item
                 .set_text(&presentation.open_main_label);
+            let _ = handles
+                .quick_actions_item
+                .set_text(&presentation.quick_actions_label);
             let _ = handles.quit_item.set_text(&presentation.quit_label);
         }
         presentation
@@ -1257,6 +1282,23 @@ mod tests {
             assert!(!presentation.can_resume);
             assert!(presentation.can_finish);
         }
+    }
+
+    #[test]
+    fn tray_quick_actions_entry_is_localized() {
+        let snapshot = DesktopSessionSnapshot::idle(0);
+        assert_eq!(
+            format_tray_presentation(&snapshot, "en", false, false).quick_actions_label,
+            "Quick Actions"
+        );
+        assert_eq!(
+            format_tray_presentation(&snapshot, "ko", false, false).quick_actions_label,
+            "빠른 작업"
+        );
+        assert_eq!(
+            format_tray_presentation(&snapshot, "ja", false, false).quick_actions_label,
+            "クイックアクション"
+        );
     }
 
     #[test]

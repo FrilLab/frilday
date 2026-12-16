@@ -1,4 +1,4 @@
-import { useCallback, useContext, useMemo, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 
 import { AppSidebar } from './layout/AppSidebar';
 import { ErrorBanner } from './layout/ErrorBanner';
@@ -22,6 +22,11 @@ import { LocaleContext } from '../i18n/context';
 import { useTimerKeyboardShortcuts } from '../features/task/hooks/useTimerKeyboardShortcuts';
 import { CommandPalette } from '../features/quickActions/CommandPalette';
 import { useCommandPaletteShortcut } from '../features/quickActions/useCommandPaletteShortcut';
+import {
+  listenQuickActionsRequested,
+  takePendingQuickActionsRequest,
+} from '../infrastructure/tauri/desktopShell';
+import { platformRuntime } from '../infrastructure/platform';
 
 // NOTE: Initializing outside App prevents re-init on every render.
 initNotifier();
@@ -45,6 +50,35 @@ export default function App() {
   const closeCommandPalette = useCallback(() => {
     setCommandPaletteOpen(false);
   }, []);
+
+  useEffect(() => {
+    if (!m.hydrated) return;
+
+    let active = true;
+    let unlisten: (() => void) | null = null;
+    void (async () => {
+      const stopListening = await listenQuickActionsRequested(
+        () => {
+          openCommandPalette();
+          void takePendingQuickActionsRequest().catch(() => {});
+        },
+      );
+      if (!active) {
+        stopListening();
+        return;
+      }
+      unlisten = stopListening;
+
+      if (await takePendingQuickActionsRequest()) {
+        openCommandPalette();
+      }
+    })().catch(() => {});
+
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, [m.hydrated, openCommandPalette]);
 
   useCommandPaletteShortcut({
     enabled: m.hydrated,
@@ -111,6 +145,8 @@ export default function App() {
         onPauseTimer={m.handlePauseTimer}
         onResumeTimer={m.handleResumeTimer}
         onFinishTimer={m.handleFinishTimer}
+        onOpenMiniTimer={m.handleOpenMiniTimer}
+        miniTimerAvailable={platformRuntime.isNativeDesktop()}
       />
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">

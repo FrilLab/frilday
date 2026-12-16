@@ -82,6 +82,9 @@ const VALID_NAMED_KEYS = new Set([
   'f12',
 ]);
 
+export const DEFAULT_GLOBAL_QUICK_ACTIONS_SHORTCUT =
+  'CommandOrControl+Shift+Space';
+
 export function detectShortcutPlatform(
   navigatorLike?: { platform?: string; userAgent?: string } | null,
 ): ShortcutPlatform {
@@ -264,6 +267,41 @@ export function parseShortcutString(
     binding,
     signature: normalizeShortcutSignature(binding),
   };
+}
+
+export function shortcutStringFromKeyboardEvent(
+  event: KeyboardShortcutEventLike,
+): string | null {
+  const keyMap: Record<string, string> = {
+    ' ': 'Space',
+    ArrowUp: 'Up',
+    ArrowDown: 'Down',
+    ArrowLeft: 'Left',
+    ArrowRight: 'Right',
+  };
+  const code = event.code ?? '';
+  const physicalKey = /^Key[A-Z]$/.test(code)
+    ? code.slice(3)
+    : /^Digit[0-9]$/.test(code)
+      ? code.slice(5)
+      : /^F(?:[1-9]|1[0-2])$/.test(code)
+        ? code
+        : null;
+  const rawKey =
+    physicalKey ??
+    keyMap[event.key] ??
+    (code === 'Space' ? 'Space' : event.key);
+  const key = rawKey.toLowerCase();
+  const parts: string[] = [];
+  if (event.ctrlKey) parts.push('Ctrl');
+  if (event.metaKey) parts.push('Cmd');
+  if (event.altKey) parts.push('Alt');
+  if (event.shiftKey) parts.push('Shift');
+  if (!key || parts.length === 0) return null;
+  parts.push(key);
+
+  const candidate = parts.join('+');
+  return parseShortcutString(candidate, 'other').ok ? candidate : null;
 }
 
 export function validateShortcutCandidate(

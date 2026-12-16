@@ -210,8 +210,11 @@ See [ROADMAP.md](ROADMAP.md) for dependencies and validation gates and
   adapter. The dial is presentation; its 60-minute cycle is distinct from
   goal progress. Repaint timers never own elapsed time. Preserve pause,
   overtime, restart recovery, independent Completion and existing session
-  transition policy. Define close versus quit, opt-in always-on-top and
-  shortcut behavior; OS capabilities may differ.
+  transition policy. Quick Actions reuse the Command Palette and its Session
+  transition confirmations. The optional OS global shortcut is off by default,
+  restores the main window before opening the palette, and reports unsupported
+  platforms or registration conflicts without disabling local actions. Define
+  close versus quit and opt-in always-on-top behavior; OS capabilities may differ.
 - Daily Reading, Journal and Reminder: core owns reusable recurrence, identity,
   acknowledgement and due rules. Adapter persists user text, resolves local
   date/timezone and schedules OS notifications using stable occurrence keys.
