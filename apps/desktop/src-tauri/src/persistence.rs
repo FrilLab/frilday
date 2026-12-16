@@ -1,7 +1,9 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::{FromRow, Sqlite, SqlitePool, Transaction};
-use tauri::State;
+use tauri::{AppHandle, State};
+
+use crate::{desktop_shell, session_authority::SessionAuthorityState};
 
 const LEGACY_STORAGE_MIGRATION_KEY: &str = "legacy_storage_migrated_v1";
 
@@ -1053,8 +1055,65 @@ pub async fn import_legacy_app_data(
     import_app_data(&pool, &data).await
 }
 
+pub(crate) async fn save_time_entry_records(
+    pool: &SqlitePool,
+    entries: &[TimeEntryRecord],
+) -> Result<(), String> {
+    let mut transaction = pool
+        .begin()
+        .await
+        .map_err(|error| format!("Failed to begin app data transaction: {error}"))?;
+    for entry in entries {
+        insert_time_entry(&mut transaction, entry).await?;
+    }
+    transaction
+        .commit()
+        .await
+        .map_err(|error| format!("Failed to commit app data transaction: {error}"))
+}
+
+pub(crate) async fn get_setting_value(
+    pool: &SqlitePool,
+    key: &str,
+) -> Result<Option<Value>, String> {
+    let row =
+        sqlx::query_as::<_, SettingRow>("SELECT value FROM settings_kv WHERE key = ? LIMIT 1")
+            .bind(key)
+            .fetch_optional(pool)
+            .await
+            .map_err(|error| format!("Failed to load setting: {error}"))?;
+
+    match row {
+        Some(row) => Ok(serde_json::from_str(&row.value).ok()),
+        None => Ok(None),
+    }
+}
+
+pub(crate) async fn set_setting_value(
+    pool: &SqlitePool,
+    key: &str,
+    value: &Value,
+) -> Result<(), String> {
+    let encoded = serde_json::to_string(value)
+        .map_err(|error| format!("Failed to encode setting: {error}"))?;
+    sqlx::query(
+        "INSERT INTO settings_kv (key, value) VALUES (?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    )
+    .bind(key)
+    .bind(encoded)
+    .execute(pool)
+    .await
+    .map(|_| ())
+    .map_err(|error| format!("Failed to save setting: {error}"))
+}
+
 #[tauri::command]
-pub async fn save_task(database: State<'_, SqlitePool>, task: TaskRecord) -> Result<(), String> {
+pub async fn save_task(
+    app: AppHandle,
+    database: State<'_, SqlitePool>,
+    task: TaskRecord,
+) -> Result<(), String> {
     let pool = database.inner().clone();
     let mut transaction = pool
         .begin()
@@ -1064,11 +1123,17 @@ pub async fn save_task(database: State<'_, SqlitePool>, task: TaskRecord) -> Res
     transaction
         .commit()
         .await
-        .map_err(|error| format!("Failed to commit app data transaction: {error}"))
+        .map_err(|error| format!("Failed to commit app data transaction: {error}"))?;
+    desktop_shell::sync_session_snapshot_from_db(&app, &pool).await;
+    Ok(())
 }
 
 #[tauri::command]
-pub async fn save_plan(database: State<'_, SqlitePool>, plan: PlanRecord) -> Result<(), String> {
+pub async fn save_plan(
+    app: AppHandle,
+    database: State<'_, SqlitePool>,
+    plan: PlanRecord,
+) -> Result<(), String> {
     let pool = database.inner().clone();
     let mut transaction = pool
         .begin()
@@ -1078,7 +1143,9 @@ pub async fn save_plan(database: State<'_, SqlitePool>, plan: PlanRecord) -> Res
     transaction
         .commit()
         .await
-        .map_err(|error| format!("Failed to commit app data transaction: {error}"))
+        .map_err(|error| format!("Failed to commit app data transaction: {error}"))?;
+    desktop_shell::sync_session_snapshot_from_db(&app, &pool).await;
+    Ok(())
 }
 
 #[tauri::command]
@@ -1172,21 +1239,18 @@ pub async fn set_completion(
 
 #[tauri::command]
 pub async fn save_time_entries(
+    app: AppHandle,
     database: State<'_, SqlitePool>,
+    authority: State<'_, SessionAuthorityState>,
     entries: Vec<TimeEntryRecord>,
 ) -> Result<(), String> {
     let pool = database.inner().clone();
-    let mut transaction = pool
-        .begin()
-        .await
-        .map_err(|error| format!("Failed to begin app data transaction: {error}"))?;
-    for entry in &entries {
-        insert_time_entry(&mut transaction, entry).await?;
+    {
+        let _guard = authority.lock().await;
+        save_time_entry_records(&pool, &entries).await?;
     }
-    transaction
-        .commit()
-        .await
-        .map_err(|error| format!("Failed to commit app data transaction: {error}"))
+    desktop_shell::sync_session_snapshot_from_db(&app, &pool).await;
+    Ok(())
 }
 
 #[tauri::command]
@@ -1222,37 +1286,19 @@ pub async fn get_setting(
     key: String,
 ) -> Result<Option<Value>, String> {
     let pool = database.inner().clone();
-    let row =
-        sqlx::query_as::<_, SettingRow>("SELECT value FROM settings_kv WHERE key = ? LIMIT 1")
-            .bind(key)
-            .fetch_optional(&pool)
-            .await
-            .map_err(|error| format!("Failed to load setting: {error}"))?;
-
-    match row {
-        Some(row) => Ok(serde_json::from_str(&row.value).ok()),
-        None => Ok(None),
-    }
+    get_setting_value(&pool, &key).await
 }
 
 #[tauri::command]
 pub async fn set_setting(
+    app: AppHandle,
     database: State<'_, SqlitePool>,
     request: SettingRequest,
 ) -> Result<(), String> {
     let pool = database.inner().clone();
-    let value = serde_json::to_string(&request.value)
-        .map_err(|error| format!("Failed to encode setting: {error}"))?;
-    sqlx::query(
-        "INSERT INTO settings_kv (key, value) VALUES (?, ?)
-         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-    )
-    .bind(request.key)
-    .bind(value)
-    .execute(&pool)
-    .await
-    .map(|_| ())
-    .map_err(|error| format!("Failed to save setting: {error}"))
+    set_setting_value(&pool, &request.key, &request.value).await?;
+    desktop_shell::notify_setting_changed(&app, &request.key, &request.value);
+    Ok(())
 }
 
 #[cfg(test)]

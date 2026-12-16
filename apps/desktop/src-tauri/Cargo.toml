@@ -29,7 +29,7 @@ sha2 = "0.11"
 sqlx = { version = "0.9.1", default-features = false, features = ["derive", "json", "runtime-tokio", "sqlite-bundled"] }
 tokio = { version = "1", features = ["rt"] }
 log = "0.4"
-tauri = { version = "2.10.0", features = [] }
+tauri = { version = "2.10.0", features = ["tray-icon"] }
 tauri-plugin-log = "2"
 tauri-plugin-opener = "2.5.4"
 tauri-plugin-store = "2.4.2"
