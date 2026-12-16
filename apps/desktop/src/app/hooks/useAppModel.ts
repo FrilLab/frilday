@@ -19,6 +19,11 @@ import {
 } from '../../domain/schedule/weeklyTimeBudget';
 import { platformSettings } from '../../infrastructure/platform';
 import {
+  listenNavigateTab,
+  listenSessionStateChanged,
+  openMiniTimer,
+} from '../../infrastructure/tauri/desktopShell';
+import {
   getCoreStatistics,
   getCoreTimeTotals,
   getRunningTaskIdWithCore,
@@ -103,6 +108,7 @@ export function useAppModel() {
     pauseTimer,
     resumeTimer,
     finishTimer,
+    syncTimeEntriesFromDesktop,
   } = useFrilDayStore();
 
   const [tab, setTab] = useState<Tab>('today');
@@ -122,11 +128,23 @@ export function useAppModel() {
   const [nowIso, setNowIso] = useState<string>(() => new Date().toISOString());
 
   useEffect(() => {
-    const id = window.setInterval(() => {
+    const syncClock = () => {
       setNowIso(new Date().toISOString());
-    }, 30000);
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        syncClock();
+      }
+    };
+    const id = window.setInterval(syncClock, 30000);
+    window.addEventListener('focus', syncClock);
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
-    return () => window.clearInterval(id);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener('focus', syncClock);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
   }, []);
 
   // Derive "today" from ui clock so day changes (midnight) are reflected.
@@ -610,6 +628,62 @@ export function useAppModel() {
     });
   };
 
+  useEffect(() => {
+    if (!hydrated) return;
+    let active = true;
+    let unlistenSession: (() => void) | null = null;
+    let unlistenTab: (() => void) | null = null;
+
+    void listenSessionStateChanged((event) => {
+      if (!active) return;
+      setNowIso(new Date().toISOString());
+      void syncTimeEntriesFromDesktop();
+      if (event.snapshot.hasOpenSession && event.snapshot.taskId) {
+        setActiveTimerTaskId(event.snapshot.taskId);
+        setActiveTimerPhase(
+          event.snapshot.phase === 'paused' ? 'paused' : 'running',
+        );
+      } else if (event.lastFinishedTaskId) {
+        setActiveTimerTaskId(event.lastFinishedTaskId);
+        setActiveTimerPhase('finished');
+      } else {
+        setActiveTimerPhase((prev) =>
+          prev === 'running' || prev === 'paused' ? 'ready' : prev,
+        );
+      }
+    }).then((fn) => {
+      if (active) unlistenSession = fn;
+      else fn();
+    });
+
+    void listenNavigateTab((nextTab) => {
+      if (!active) return;
+      if (
+        nextTab === 'today' ||
+        nextTab === 'manage' ||
+        nextTab === 'schedule' ||
+        nextTab === 'settings'
+      ) {
+        setTab(nextTab);
+      }
+    }).then((fn) => {
+      if (active) unlistenTab = fn;
+      else fn();
+    });
+
+    return () => {
+      active = false;
+      unlistenSession?.();
+      unlistenTab?.();
+    };
+  }, [hydrated, syncTimeEntriesFromDesktop]);
+
+  const handleOpenMiniTimer = () => {
+    void openMiniTimer().catch((error: unknown) => {
+      setError(`Failed to open Mini Timer. ${formatError(error)}`);
+    });
+  };
+
   const handleBackToPlan = () => {
     setActiveTimerTaskId(null);
     setActiveTimerPhase('ready');
@@ -685,5 +759,6 @@ export function useAppModel() {
     handleResumeTimer,
     handleFinishTimer,
     handleBackToPlan,
+    handleOpenMiniTimer,
   };
 }

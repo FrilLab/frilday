@@ -198,6 +198,20 @@ export const en = {
       'Resume or finish "{current}" before starting another session.',
   },
 
+  miniTimer: {
+    title: 'FrilDay Mini Timer',
+    open: 'Open Mini Timer',
+    idle: 'Idle',
+    noActiveSession: 'No active session',
+    idleHint: 'Start a plan from FrilDay to track it here.',
+    openMain: 'Open FrilDay',
+    returnToMain: 'Return to main window',
+    returnToMainShort: 'Main',
+    alwaysOnTopOn: 'Pin Mini Timer on top',
+    alwaysOnTopOff: 'Unpin Mini Timer from top',
+    alwaysOnTopUnsupported: 'Always-on-top is not supported in this desktop environment.',
+  },
+
   today: {
     executionHint: 'Start the next plan when you are ready.',
     activeExecutionHint:
@@ -337,6 +351,7 @@ export const en = {
     sections: {
       appearance: 'Appearance',
       planning: 'Planning',
+      desktop: 'Mini Timer & System Tray',
       integrations: 'Integrations',
     },
     theme: {
@@ -363,6 +378,37 @@ export const en = {
       label: 'Minutes per day',
       range: 'Choose from 1 to 1440 minutes. This is advisory and never blocks planning.',
       validation: 'Capacity must be a whole number from 1 to 1440 minutes.',
+    },
+    desktop: {
+      enabled: 'On',
+      disabled: 'Off',
+      trayAvailable: 'Tray active',
+      trayUnavailable: 'Tray unavailable',
+      miniTimer: {
+        title: 'Mini Timer window',
+        desc: 'Open a compact, resizable window synchronized with the active session.',
+      },
+      alwaysOnTop: {
+        title: 'Keep Mini Timer always on top',
+        desc: 'Opt in to keep the Mini Timer above other windows.',
+        unsupported:
+          'Always-on-top is unavailable in this desktop session. Mini Timer still works as a normal window.',
+      },
+      closeToTray: {
+        title: 'Keep running in system tray on window close',
+        desc: 'Closing the main window hides it to the system tray so active tracking continues. Quit explicitly from the tray menu or system quit shortcut to close all windows.',
+        unsupported:
+          'System tray is unavailable in this environment, so closing the main window quits FrilDay cleanly without finishing open sessions.',
+      },
+      trayPrivacy: {
+        title: 'Show activity title in system tray',
+        desc: 'Hidden by default to protect sensitive titles during screen sharing or in public spaces. Elapsed time and session state remain visible.',
+      },
+      quit: {
+        title: 'Quit FrilDay',
+        desc: 'Close all FrilDay windows cleanly. Any running or paused session stays saved and recovers on next launch.',
+        action: 'Quit FrilDay',
+      },
     },
     notifications: {
       timerDone: {

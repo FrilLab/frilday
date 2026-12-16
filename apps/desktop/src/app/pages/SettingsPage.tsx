@@ -1,5 +1,5 @@
 import { useContext, useEffect, useRef, useState } from 'react';
-import { Monitor, Moon, Sun } from 'lucide-react';
+import { Monitor, Moon, PictureInPicture2, Sun } from 'lucide-react';
 import type { Locale } from '../../i18n';
 import { LocaleContext } from '../../i18n/context';
 import { ThemeContext, type ThemePreference } from '../theme/theme';
@@ -19,6 +19,21 @@ import {
   saveCalendarSelection,
   syncCalendarEvents,
 } from './calendarSettingsActions';
+import {
+  CLOSE_TO_TRAY_KEY,
+  MINI_TIMER_ALWAYS_ON_TOP_KEY,
+  TRAY_SHOW_ACTIVITY_TITLE_KEY,
+  createFallbackCapabilities,
+  getDesktopCapabilities,
+  listenPreferencesChanged,
+  openMiniTimer,
+  quitDesktopApp,
+  setCloseToTray,
+  setMiniTimerAlwaysOnTop,
+  setTrayShowActivityTitle,
+  type DesktopCapabilities,
+} from '../../infrastructure/tauri/desktopShell';
+import { platformRuntime } from '../../infrastructure/platform';
 import { Badge, Button, Input, Select } from '../../shared/ui';
 
 function errorMessage(error: unknown): string {
@@ -347,6 +362,244 @@ function GoogleCalendarSettings() {
   );
 }
 
+function DesktopTraySettings() {
+  const { t } = useContext(LocaleContext);
+  const isNative = platformRuntime.isNativeDesktop();
+  const [capabilities, setCapabilities] = useState<DesktopCapabilities>(() =>
+    createFallbackCapabilities(),
+  );
+  const [loaded, setLoaded] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void getDesktopCapabilities()
+      .then((next) => {
+        if (active) {
+          setCapabilities(next);
+          setLoaded(true);
+        }
+      })
+      .catch((nextError: unknown) => {
+        if (active) {
+          setError(errorMessage(nextError));
+          setLoaded(true);
+        }
+      });
+
+    let unlisten: (() => void) | null = null;
+    void listenPreferencesChanged((event) => {
+      if (!active) return;
+      if (
+        event.key === MINI_TIMER_ALWAYS_ON_TOP_KEY ||
+        event.key === CLOSE_TO_TRAY_KEY ||
+        event.key === TRAY_SHOW_ACTIVITY_TITLE_KEY
+      ) {
+        void getDesktopCapabilities()
+          .then((next) => {
+            if (active) setCapabilities(next);
+          })
+          .catch(() => {});
+      }
+    }).then((fn) => {
+      if (active) unlisten = fn;
+      else fn();
+    });
+
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, []);
+
+  const runToggle = async (
+    key: string,
+    action: () => Promise<DesktopCapabilities>,
+  ) => {
+    setBusy(key);
+    setError(null);
+    try {
+      setCapabilities(await action());
+    } catch (actionError: unknown) {
+      setError(errorMessage(actionError));
+      try {
+        setCapabilities(await getDesktopCapabilities());
+      } catch {
+        // Keep actionable error message visible.
+      }
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <div className="divide-y divide-[var(--border-subtle)]">
+      {/* Mini Timer window + always-on-top opt-in */}
+      <div className="flex flex-wrap items-center justify-between gap-3 py-3">
+        <div className="min-w-0 flex-1">
+          <h3 className="text-sm font-medium text-[var(--text-primary)]">
+            {t('settings.desktop.miniTimer.title')}
+          </h3>
+          <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+            {t('settings.desktop.miniTimer.desc')}
+          </p>
+        </div>
+
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={!isNative || busy !== null}
+          onClick={() => void runToggle('open', openMiniTimer)}>
+          <PictureInPicture2 size={14} aria-hidden="true" />
+          {t('miniTimer.open')}
+        </Button>
+      </div>
+
+      {/* Opt-in Always on Top */}
+      <div className="flex flex-wrap items-center justify-between gap-3 py-3">
+        <div className="min-w-0 flex-1">
+          <h3 className="text-sm font-medium text-[var(--text-primary)]">
+            {t('settings.desktop.alwaysOnTop.title')}
+          </h3>
+          <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+            {t('settings.desktop.alwaysOnTop.desc')}
+          </p>
+          {loaded && !capabilities.alwaysOnTopSupported && (
+            <p className="mt-1 text-[11px] text-[var(--status-warning-fg)]">
+              {t('settings.desktop.alwaysOnTop.unsupported')}
+            </p>
+          )}
+        </div>
+
+        <label className="flex shrink-0 cursor-pointer items-center gap-2 text-xs text-[var(--text-secondary)]">
+          <input
+            type="checkbox"
+            checked={capabilities.miniTimerAlwaysOnTop}
+            disabled={
+              !isNative || !capabilities.alwaysOnTopSupported || busy !== null
+            }
+            onChange={(event) =>
+              void runToggle('alwaysOnTop', () =>
+                setMiniTimerAlwaysOnTop(event.target.checked),
+              )
+            }
+            className="accent-[var(--accent-progress)]"
+          />
+          <span>
+            {capabilities.miniTimerAlwaysOnTop
+              ? t('settings.desktop.enabled')
+              : t('settings.desktop.disabled')}
+          </span>
+        </label>
+      </div>
+
+      {/* Close window vs Quit semantics */}
+      <div className="flex flex-wrap items-center justify-between gap-3 py-3">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-sm font-medium text-[var(--text-primary)]">
+              {t('settings.desktop.closeToTray.title')}
+            </h3>
+            {loaded && (
+              <Badge tone={capabilities.traySupported ? 'info' : 'warning'}>
+                {capabilities.traySupported
+                  ? t('settings.desktop.trayAvailable')
+                  : t('settings.desktop.trayUnavailable')}
+              </Badge>
+            )}
+          </div>
+          <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+            {t('settings.desktop.closeToTray.desc')}
+          </p>
+          {loaded && !capabilities.traySupported && (
+            <p className="mt-1 text-[11px] text-[var(--status-warning-fg)]">
+              {t('settings.desktop.closeToTray.unsupported')}
+            </p>
+          )}
+        </div>
+
+        <label className="flex shrink-0 cursor-pointer items-center gap-2 text-xs text-[var(--text-secondary)]">
+          <input
+            type="checkbox"
+            checked={capabilities.traySupported && capabilities.closeToTray}
+            disabled={!isNative || !capabilities.traySupported || busy !== null}
+            onChange={(event) =>
+              void runToggle('closeToTray', () =>
+                setCloseToTray(event.target.checked),
+              )
+            }
+            className="accent-[var(--accent-progress)]"
+          />
+          <span>
+            {capabilities.traySupported && capabilities.closeToTray
+              ? t('settings.desktop.enabled')
+              : t('settings.desktop.disabled')}
+          </span>
+        </label>
+      </div>
+
+      {/* Tray privacy control (hidden by default) */}
+      <div className="flex flex-wrap items-center justify-between gap-3 py-3">
+        <div className="min-w-0 flex-1">
+          <h3 className="text-sm font-medium text-[var(--text-primary)]">
+            {t('settings.desktop.trayPrivacy.title')}
+          </h3>
+          <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+            {t('settings.desktop.trayPrivacy.desc')}
+          </p>
+        </div>
+
+        <label className="flex shrink-0 cursor-pointer items-center gap-2 text-xs text-[var(--text-secondary)]">
+          <input
+            type="checkbox"
+            checked={capabilities.trayShowActivityTitle}
+            disabled={!isNative || !capabilities.traySupported || busy !== null}
+            onChange={(event) =>
+              void runToggle('trayPrivacy', () =>
+                setTrayShowActivityTitle(event.target.checked),
+              )
+            }
+            className="accent-[var(--accent-progress)]"
+          />
+          <span>
+            {capabilities.trayShowActivityTitle
+              ? t('settings.desktop.enabled')
+              : t('settings.desktop.disabled')}
+          </span>
+        </label>
+      </div>
+
+      {/* Explicit Quit control */}
+      {isNative && (
+        <div className="flex flex-wrap items-center justify-between gap-3 py-3">
+          <div className="min-w-0 flex-1">
+            <h3 className="text-sm font-medium text-[var(--text-primary)]">
+              {t('settings.desktop.quit.title')}
+            </h3>
+            <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+              {t('settings.desktop.quit.desc')}
+            </p>
+          </div>
+
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => void quitDesktopApp()}>
+            {t('settings.desktop.quit.action')}
+          </Button>
+        </div>
+      )}
+
+      {error && (
+        <p className="py-2 text-xs text-[var(--status-danger-fg)]" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
 const THEME_OPTIONS: ReadonlyArray<{
   value: ThemePreference;
   labelKey: string;
@@ -503,6 +756,10 @@ export function SettingsPage(props: {
                 </p>
               )}
             </div>
+          </SettingsSection>
+
+          <SettingsSection title={t('settings.sections.desktop')}>
+            <DesktopTraySettings />
           </SettingsSection>
 
           <SettingsSection title={t('settings.sections.integrations')}>

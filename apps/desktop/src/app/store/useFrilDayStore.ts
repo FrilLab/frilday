@@ -44,6 +44,13 @@ import {
   stopTimerWithCore,
   toggleCompletionWithCore,
 } from '../../infrastructure/tauri/core';
+import {
+  finishDesktopSession,
+  pauseDesktopSession,
+  resumeDesktopSession,
+  startDesktopSession,
+} from '../../infrastructure/tauri/desktopShell';
+import { isTauri } from '../../infrastructure/tauri/runtime';
 
 export type Filter = 'all' | Category;
 
@@ -68,6 +75,7 @@ interface FrilDayState {
 
   hydrate: () => Promise<void>;
   reloadPlans: () => Promise<void>;
+  syncTimeEntriesFromDesktop: () => Promise<void>;
   setFilter: (filter: Filter) => void;
   clearError: () => void;
 
@@ -222,6 +230,9 @@ const enqueueCompletionToggle = createSerialQueue();
 // Serialize starts and stops so two quick actions cannot observe the same
 // stale session list and create competing active sessions.
 const enqueueTimerMutation = createSerialQueue<TimerMutationResult>();
+// Monotonic sequence preventing stale async snapshot reads from overwriting a
+// newer authoritative session mutation.
+let latestTimeEntriesSeq = 0;
 
 export const useFrilDayStore = create<FrilDayState>((set, get) => ({
   hydrated: false,
@@ -268,6 +279,18 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
     } catch (error) {
       console.error('Failed to reload plans', error);
       set({ errorMsg: `Failed to reload plans. ${formatError(error)}` });
+    }
+  },
+
+  syncTimeEntriesFromDesktop: async () => {
+    const seq = ++latestTimeEntriesSeq;
+    try {
+      const { timeEntries } = await loadAppData();
+      if (seq === latestTimeEntriesSeq) {
+        set({ timeEntries, targetReached: [], errorMsg: '' });
+      }
+    } catch (error) {
+      console.error('Failed to sync sessions from desktop authority', error);
     }
   },
 
@@ -838,6 +861,22 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
           await enqueuePersistence(() => savePlan(executionPlan));
           set({ plans: [executionPlan, ...get().plans] });
         }
+        if (isTauri()) {
+          const output = await startDesktopSession({
+            sessionId: uid(),
+            taskId,
+            planId: executionPlan.id,
+            dateYmd: date,
+            startedAt: nowIso,
+          });
+          latestTimeEntriesSeq += 1;
+          set({
+            timeEntries: output.timeEntries,
+            targetReached: [],
+            errorMsg: '',
+          });
+          return { ok: true, changed: output.changed };
+        }
         const nextTimeEntries = resuming
           ? await resumeTimerWithCore({
               timeEntries: entries,
@@ -870,6 +909,25 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
     enqueueTimerMutation(async () => {
       const date = toYmd(today);
       const nowIso = new Date().toISOString();
+      if (isTauri()) {
+        try {
+          const output = await pauseDesktopSession({
+            taskId,
+            dateYmd: date,
+            timestampIso: nowIso,
+          });
+          latestTimeEntriesSeq += 1;
+          set({
+            timeEntries: output.timeEntries,
+            targetReached: [],
+            errorMsg: '',
+          });
+          return { ok: true, changed: output.changed };
+        } catch (error) {
+          set({ errorMsg: `Failed to pause timer. ${formatError(error)}` });
+          return { ok: false, changed: false };
+        }
+      }
       const hasRunningEntry = get().timeEntries.some(
         (entry) =>
           entry.taskId === taskId &&
@@ -904,6 +962,25 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
     enqueueTimerMutation(async () => {
       const date = toYmd(today);
       const nowIso = new Date().toISOString();
+      if (isTauri()) {
+        try {
+          const output = await resumeDesktopSession({
+            taskId,
+            dateYmd: date,
+            timestampIso: nowIso,
+          });
+          latestTimeEntriesSeq += 1;
+          set({
+            timeEntries: output.timeEntries,
+            targetReached: [],
+            errorMsg: '',
+          });
+          return { ok: true, changed: output.changed };
+        } catch (error) {
+          set({ errorMsg: `Failed to resume timer. ${formatError(error)}` });
+          return { ok: false, changed: false };
+        }
+      }
       const hasPausedEntry = get().timeEntries.some(
         (entry) =>
           entry.taskId === taskId &&
@@ -938,6 +1015,25 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
     enqueueTimerMutation(async () => {
       const date = toYmd(today);
       const nowIso = new Date().toISOString();
+      if (isTauri()) {
+        try {
+          const output = await finishDesktopSession({
+            taskId,
+            dateYmd: date,
+            timestampIso: nowIso,
+          });
+          latestTimeEntriesSeq += 1;
+          set({
+            timeEntries: output.timeEntries,
+            targetReached: [],
+            errorMsg: '',
+          });
+          return { ok: true, changed: output.changed };
+        } catch (error) {
+          set({ errorMsg: `Failed to finish timer. ${formatError(error)}` });
+          return { ok: false, changed: false };
+        }
+      }
       const hasOpenEntry = get().timeEntries.some(
         (entry) => entry.taskId === taskId && entry.endedAt == null,
       );

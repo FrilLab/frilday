@@ -145,6 +145,7 @@ export default function App() {
               onFinishTimer={m.handleFinishTimer}
               targetReachedTaskIds={m.targetReachedTaskIds}
               onBackToPlan={m.handleBackToPlan}
+              onOpenMiniTimer={m.handleOpenMiniTimer}
             />
           )}
 

@@ -2,9 +2,11 @@ import { Component, StrictMode, useEffect, useState, type ReactNode } from 'reac
 import { createRoot } from 'react-dom/client';
 import './styles/index.css';
 import App from './app/App.tsx';
+import { MiniTimerApp } from './app/MiniTimerApp.tsx';
 import { LocaleProvider } from './i18n/provider.tsx';
 import { ThemeProvider } from './app/theme/ThemeProvider.tsx';
 import { initializePlatform } from './infrastructure/platform';
+import { isMiniTimerSurface } from './infrastructure/tauri/desktopShell';
 import { useFrilDayStore } from './app/store/useFrilDayStore';
 
 type BootState = { ready: boolean };
@@ -46,9 +48,14 @@ class RootErrorBoundary extends Component<
 }
 
 function BootstrapApp() {
-  const [boot, setBoot] = useState<BootState>({ ready: false });
+  const isMiniTimer = isMiniTimerSurface();
+  const [boot, setBoot] = useState<BootState>({ ready: isMiniTimer });
 
   useEffect(() => {
+    if (isMiniTimer) {
+      return;
+    }
+
     let alive = true;
 
     void (async () => {
@@ -81,7 +88,7 @@ function BootstrapApp() {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [isMiniTimer]);
 
   if (!boot.ready) {
     return (
@@ -95,7 +102,7 @@ function BootstrapApp() {
     <RootErrorBoundary>
       <ThemeProvider>
         <LocaleProvider>
-          <App />
+          {isMiniTimer ? <MiniTimerApp /> : <App />}
         </LocaleProvider>
       </ThemeProvider>
     </RootErrorBoundary>

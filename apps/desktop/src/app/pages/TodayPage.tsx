@@ -1,5 +1,5 @@
 import { useContext, useMemo, useState } from 'react';
-import { Clock, Keyboard } from 'lucide-react';
+import { Clock, Keyboard, PictureInPicture2 } from 'lucide-react';
 import clsx from 'clsx';
 import { TaskList } from '../../features/task/components/TaskList';
 import { isExternalTask } from '../../domain/plan/externalPlan';
@@ -74,6 +74,7 @@ export function TodayPage(props: {
   onPauseTimer: (task: Task) => void;
   onResumeTimer: (task: Task) => void;
   onBackToPlan: () => void;
+  onOpenMiniTimer?: () => void;
   onError: (msg: string) => void;
 }) {
   const { t } = useContext(LocaleContext);
@@ -117,6 +118,7 @@ export function TodayPage(props: {
     onPauseTimer,
     onResumeTimer,
     onBackToPlan,
+    onOpenMiniTimer,
     onError,
   } = props;
 
@@ -218,6 +220,17 @@ export function TodayPage(props: {
             {todayStats.completedCount}/{todayStats.scheduledCount}{' '}
             {t('stats.done')}
           </span>
+
+          {onOpenMiniTimer && (
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={onOpenMiniTimer}
+              title={t('miniTimer.open')}
+              aria-label={t('miniTimer.open')}>
+              <PictureInPicture2 size={15} aria-hidden="true" />
+            </Button>
+          )}
 
           <Button
             variant="ghost"
