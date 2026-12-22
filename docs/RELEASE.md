@@ -14,12 +14,14 @@ From the repository root, run the checks before packaging:
 ```sh
 cd apps/desktop
 bun install --frozen-lockfile
+bun audit --audit-level=low
 bun run lint
 bun run test
 bun run build
 cd ../..
 cargo fmt --all -- --check
 cargo check --workspace --locked
+cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --locked
 ```
 
@@ -32,6 +34,10 @@ cargo audit --file Cargo.lock --deny warnings
 Do not treat this gate as passing while issue #124's unmaintained zbus paths
 remain in the lockfile. The regular CI audit uses a less strict policy for pull
 requests; it does not replace this release gate.
+
+Clippy also remains a release check. It currently reports two existing
+`too_many_arguments` findings in `external_calendar.rs`; do not suppress them
+or count the strict Clippy gate as passing.
 
 ## macOS arm64 package
 
