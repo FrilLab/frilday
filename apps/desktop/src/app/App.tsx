@@ -12,6 +12,7 @@ import type { SchedulePlanFocus } from './pages/SchedulePage';
 
 import { useAppModel } from './hooks/useAppModel';
 import { useTargetReachedTick } from '../features/task/hooks/useTargetReachedTick';
+import { useReminderTick } from '../features/reminder/useReminderTick';
 
 import type { Task } from '../shared/types';
 
@@ -33,6 +34,7 @@ initNotifier();
 
 export default function App() {
   useTargetReachedTick();
+  useReminderTick();
 
   const m = useAppModel();
   const { t } = useContext(LocaleContext);

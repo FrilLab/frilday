@@ -1,0 +1,75 @@
+import { useEffect, useRef } from 'react';
+import { platformNotifications } from '../../infrastructure/platform';
+import { completeReminderNotification, reconcileTodayReminders } from '../../infrastructure/storage';
+import { useLocale } from '../../i18n/useLocale';
+import { isTauri } from '../../infrastructure/tauri/runtime';
+
+function localDate(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+export function useReminderTick(): void {
+  const { t } = useLocale();
+  const inFlight = useRef(false);
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    let active = true;
+
+    const check = async () => {
+      if (!active || inFlight.current) return;
+      inFlight.current = true;
+      const now = new Date();
+      const nowMillis = now.getTime();
+      const date = localDate(now);
+      const minuteOfDay = now.getHours() * 60 + now.getMinutes();
+      try {
+        const due = await reconcileTodayReminders(date, nowMillis, minuteOfDay);
+        for (const reminder of due) {
+          if (!active || !reminder.shouldNotify) continue;
+          let permissionGranted = false;
+          try {
+            permissionGranted = (await platformNotifications.getPermission()) === 'granted';
+            if (permissionGranted) {
+              await platformNotifications.sendTimerDone({
+                title: t('reminder.notificationTitle'),
+                body: reminder.delayed
+                  ? t('reminder.delayedNotification')
+                  : t('reminder.genericNotification'),
+              });
+            }
+          } catch {
+            permissionGranted = false;
+          }
+          try {
+            await completeReminderNotification(
+              reminder.schedule.id,
+              reminder.occurrence.date,
+              permissionGranted,
+              reminder.delayed,
+              Date.now(),
+            );
+          } catch (error) {
+            console.error('Failed to record local reminder delivery', error);
+          }
+        }
+      } catch (error) {
+        console.error('Local reminder reconciliation failed', error);
+      } finally {
+        inFlight.current = false;
+      }
+    };
+
+    void check();
+    const interval = window.setInterval(() => void check(), 15_000);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') void check();
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [t]);
+}
