@@ -85,3 +85,25 @@ macOS installation, Windows/Linux package smoke tests, the remaining local
 daily-life features, backup/restore validation and mobile delivery all remain
 open. See the linked GitHub issues from the release PR before preparing a
 public release.
+
+## Mobile store readiness (checked 2026-12-22)
+
+There is no React Native project or iOS/Android package in this repository, so
+store metadata and disclosures cannot be completed or verified yet.
+
+- Apple requires a privacy policy URL for App Store apps and App Store Connect
+  privacy disclosures that include third-party partner behavior. Review the
+  current [App Store privacy requirements](https://developer.apple.com/help/app-store-connect/manage-app-information/manage-app-privacy/)
+  and [App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/)
+  against the actual mobile binary before writing the privacy label.
+- Google Play requires an accurate Data safety form for apps on testing and
+  production tracks. As of 2026-08-31, new apps and updates must target Android
+  16 (API 36) or later. Personal developer accounts created after 2023-11-13
+  must also complete a closed test with at least 12 testers opted in
+  continuously for 14 days before applying for production access. See the
+  official [Data safety](https://support.google.com/googleplay/android-developer/answer/10787469)
+  and [target API requirements](https://support.google.com/googleplay/android-developer/answer/11926878)
+  and [personal account testing requirements](https://support.google.com/googleplay/android-developer/answer/14151465).
+
+Do not claim that no data is collected or shared until the complete mobile
+application and its dependencies have been reviewed.
