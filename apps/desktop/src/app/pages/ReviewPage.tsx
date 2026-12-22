@@ -6,6 +6,7 @@ import type {
   CoreReviewTotals,
 } from '../../infrastructure/tauri/core';
 import { getCoreReview } from '../../infrastructure/tauri/core';
+import { DailyLifeReviewContext } from '../../features/review/components/DailyLifeReviewContext';
 import type { Completion, Plan, Task, TimeEntry } from '../../shared/types';
 import { Button } from '../../shared/ui';
 import { LocaleContext } from '../../i18n/context';
@@ -447,6 +448,8 @@ export function ReviewPage(props: {
               </p>
             )}
           </section>
+
+          <DailyLifeReviewContext date={selectedDate} />
 
           {mode === 'week' && review && (
             <section aria-labelledby="review-days-heading">
