@@ -3,7 +3,6 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use chrono::{DateTime, SecondsFormat, Utc};
 use frilday_core::{
     open_session, pause_session_for_routine, resume_session_for_routine, start_session,
     stop_session_for_routine, LocalDate, PlanId, RoutineId, Session, SessionId, Timestamp,
@@ -11,6 +10,7 @@ use frilday_core::{
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 use tauri::{AppHandle, State};
+use time::{format_description::well_known::Rfc3339, macros::format_description, OffsetDateTime};
 
 use crate::{
     desktop_shell,
@@ -131,15 +131,21 @@ pub fn now_utc_millis_and_iso() -> (i64, String) {
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_millis().min(i64::MAX as u128) as i64)
         .unwrap_or(0);
-    let iso = DateTime::<Utc>::from_timestamp_millis(millis)
-        .map(|dt| dt.to_rfc3339_opts(SecondsFormat::Millis, true))
+    let iso = OffsetDateTime::from_unix_timestamp_nanos(i128::from(millis) * 1_000_000)
+        .ok()
+        .and_then(|dt| {
+            dt.format(&format_description!(
+                "[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:3]Z"
+            ))
+            .ok()
+        })
         .unwrap_or_else(|| "1970-01-01T00:00:00.000Z".to_owned());
     (millis, iso)
 }
 
 pub fn parse_iso_millis(value: &str) -> Result<i64, String> {
-    DateTime::parse_from_rfc3339(value)
-        .map(|dt| dt.timestamp_millis())
+    OffsetDateTime::parse(value, &Rfc3339)
+        .map(|dt| dt.unix_timestamp_nanos().div_euclid(1_000_000) as i64)
         .map_err(|error| format!("Invalid RFC3339 timestamp '{value}': {error}"))
 }
 
@@ -785,6 +791,25 @@ mod tests {
     use super::*;
     use crate::persistence::{save_plan_records, PlanRecord, PlanSourceRecord, TaskRecord};
     use sqlx::sqlite::SqlitePoolOptions;
+
+    #[test]
+    fn rfc3339_offsets_resolve_to_the_same_millisecond_timestamp() {
+        let offset = parse_iso_millis("2026-01-05T20:00:00.125+09:00").unwrap();
+        let utc = parse_iso_millis("2026-01-05T11:00:00.125Z").unwrap();
+
+        assert_eq!(offset, utc);
+        assert_eq!(parse_iso_millis("1969-12-31T23:59:59.999Z").unwrap(), -1);
+    }
+
+    #[test]
+    fn current_session_timestamp_keeps_millisecond_rfc3339_format() {
+        let (millis, iso) = now_utc_millis_and_iso();
+
+        assert_eq!(parse_iso_millis(&iso).unwrap(), millis);
+        assert!(iso.ends_with('Z'));
+        let fractional = iso.split('.').nth(1).unwrap().trim_end_matches('Z');
+        assert_eq!(fractional.len(), 3);
+    }
 
     async fn setup_pool() -> SqlitePool {
         let pool = SqlitePoolOptions::new()

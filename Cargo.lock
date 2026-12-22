@@ -542,15 +542,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "chrono"
-version = "0.4.46"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5431821880927e54cba8ee9780c01a498b96e7ae3e8fc9916bdd85c073c1e8cb"
-dependencies = [
- "num-traits",
-]
-
-[[package]]
 name = "cipher"
 version = "0.4.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1268,7 +1259,6 @@ name = "frilday-desktop"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
- "chrono",
  "frilday-core",
  "keyring",
  "log",
@@ -1285,6 +1275,7 @@ dependencies = [
  "tauri-plugin-notification",
  "tauri-plugin-opener",
  "tauri-plugin-store",
+ "time",
  "tokio",
  "url",
 ]
@@ -3787,9 +3778,6 @@ dependencies = [
 [[package]]
 name = "server"
 version = "0.1.0"
-dependencies = [
- "frilday-core",
-]
 
 [[package]]
 name = "servo_arc"

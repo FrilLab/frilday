@@ -6,7 +6,6 @@ use std::{
 };
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
-use chrono::{DateTime, FixedOffset};
 use frilday_core::LocalDate;
 use keyring::Entry;
 use rand::Rng;
@@ -16,6 +15,7 @@ use sha2::{Digest, Sha256};
 use sqlx::SqlitePool;
 use tauri::State;
 use tauri_plugin_opener::OpenerExt;
+use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 use url::Url;
 
 use crate::{
@@ -775,13 +775,13 @@ fn normalized_event(
     let Some(end_value) = event.end.as_ref().and_then(|end| end.date_time.as_deref()) else {
         return remove_change(calendar, &event);
     };
-    let Some(start) = DateTime::<FixedOffset>::parse_from_rfc3339(start_value).ok() else {
+    let Ok(start) = OffsetDateTime::parse(start_value, &Rfc3339) else {
         return remove_change(calendar, &event);
     };
-    let Some(end) = DateTime::<FixedOffset>::parse_from_rfc3339(end_value).ok() else {
+    let Ok(end) = OffsetDateTime::parse(end_value, &Rfc3339) else {
         return remove_change(calendar, &event);
     };
-    let duration_minutes = end.signed_duration_since(start).num_seconds() / 60;
+    let duration_minutes = (end - start).whole_seconds() / 60;
     let Some(planned_duration_minutes) = u32::try_from(duration_minutes).ok() else {
         return remove_change(calendar, &event);
     };
@@ -795,7 +795,7 @@ fn normalized_event(
         event_id,
         occurrence_id,
         title: title.to_owned(),
-        date_ymd: start.format("%Y-%m-%d").to_string(),
+        date_ymd: start.date().to_string(),
         planned_duration_minutes,
     }))
 }
@@ -1006,7 +1006,11 @@ async fn import_events_with_pool(
         .await
         .map_err(GoogleCalendarError::Database)?;
 
-    config.last_sync_at = Some(DateTime::<chrono::Utc>::from(SystemTime::now()).to_rfc3339());
+    config.last_sync_at = Some(
+        OffsetDateTime::now_utc()
+            .format(&Rfc3339)
+            .unwrap_or_else(|_| "1970-01-01T00:00:00Z".to_owned()),
+    );
     config.last_sync_error = None;
     save_config(pool, &config).await?;
 
@@ -1402,6 +1406,13 @@ mod tests {
     const STARTED_AT: &str = "2026-01-05T20:00:00+09:00";
     const ENDED_AT: &str = "2026-01-05T20:12:00+09:00";
 
+    fn timestamp_millis(value: &str) -> i64 {
+        OffsetDateTime::parse(value, &Rfc3339)
+            .unwrap()
+            .unix_timestamp_nanos()
+            .div_euclid(1_000_000) as i64
+    }
+
     fn history_totals(data: &AppData, task_ids: &[&str]) -> Value {
         let mut entries = serde_json::to_value(&data.time_entries).unwrap();
         for (input, record) in entries
@@ -1410,18 +1421,10 @@ mod tests {
             .iter_mut()
             .zip(&data.time_entries)
         {
-            input["startedAtMillis"] = json!(DateTime::parse_from_rfc3339(&record.started_at)
-                .unwrap()
-                .timestamp_millis());
-            input["endedAtMillis"] = json!(record.ended_at.as_deref().map(|ended_at| {
-                DateTime::parse_from_rfc3339(ended_at)
-                    .unwrap()
-                    .timestamp_millis()
-            }));
+            input["startedAtMillis"] = json!(timestamp_millis(&record.started_at));
+            input["endedAtMillis"] = json!(record.ended_at.as_deref().map(timestamp_millis));
         }
-        let now = DateTime::parse_from_rfc3339(ENDED_AT)
-            .unwrap()
-            .timestamp_millis();
+        let now = timestamp_millis(ENDED_AT);
         let review = core_review(serde_json::from_value(json!({
             "tasks": [], "plans": data.plans, "completions": data.completions,
             "timeEntries": entries, "startYmd": HISTORY_DATE, "endYmd": HISTORY_DATE, "nowMillis": now,
@@ -1479,12 +1482,8 @@ mod tests {
             assert_eq!(plans[0].routine_id, None);
             save_plan_records(&pool, &plans).await.unwrap();
 
-            let started_at_millis = DateTime::parse_from_rfc3339(STARTED_AT)
-                .unwrap()
-                .timestamp_millis();
-            let ended_at_millis = DateTime::parse_from_rfc3339(ENDED_AT)
-                .unwrap()
-                .timestamp_millis();
+            let started_at_millis = timestamp_millis(STARTED_AT);
+            let ended_at_millis = timestamp_millis(ENDED_AT);
             let mut started = serde_json::to_value(core_start_timer(serde_json::from_value(json!({
                 "timeEntries": [], "sessionId": "external-session", "taskId": plan_id,
                 "planId": plan_id, "dateYmd": HISTORY_DATE, "startedAt": STARTED_AT, "startedAtMillis": started_at_millis,
@@ -1728,6 +1727,36 @@ mod tests {
         assert_eq!(event.title, "Deep work");
         assert_eq!(event.date_ymd, "2026-01-05");
         assert_eq!(event.planned_duration_minutes, 120);
+    }
+
+    #[test]
+    fn mixed_offsets_preserve_absolute_duration_and_start_local_date() {
+        let event = normalized_upsert(
+            &calendar("Work"),
+            timed_event(
+                "[frilday] Overnight study",
+                "2026-01-05T23:30:00-05:00",
+                "2026-01-06T05:15:00+00:00",
+            ),
+        );
+
+        assert_eq!(event.date_ymd, "2026-01-05");
+        assert_eq!(event.planned_duration_minutes, 45);
+    }
+
+    #[test]
+    fn calendar_duration_keeps_second_precision_before_rounding_to_minutes() {
+        assert!(matches!(
+            normalized_event(
+                &calendar("Work"),
+                timed_event(
+                    "[frilday] Short",
+                    "2026-01-05T20:00:00.999+09:00",
+                    "2026-01-05T20:01:00.000+09:00",
+                ),
+            ),
+            Some(ExternalEventChange::Remove { .. })
+        ));
     }
 
     #[test]

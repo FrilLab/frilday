@@ -1,7 +1,10 @@
 {
   "name": "frilday-desktop",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.1.0",
+  "description": "Timer-first personal day and time planning application for desktop",
+  "license": "Apache-2.0",
+  "repository": "https://github.com/FrilLab/frilday",
   "type": "module",
   "scripts": {
     "dev": "tauri dev",

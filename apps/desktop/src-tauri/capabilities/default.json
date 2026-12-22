@@ -9,7 +9,6 @@
   "permissions": [
     "core:default",
     "store:default",
-    "notification:default",
-    "opener:default"
+    "notification:default"
   ]
 }
