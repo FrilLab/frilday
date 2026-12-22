@@ -730,6 +730,18 @@ fn init_system_tray(
         builder = builder.title(&presentation.menubar_title);
     }
 
+    #[cfg(target_os = "macos")]
+    {
+        // Raw 36x36 RGBA derived from tray-icon.svg; no runtime decoder is needed.
+        let icon = tauri::image::Image::new_owned(
+            include_bytes!("../icons/tray-icon.rgba").to_vec(),
+            36,
+            36,
+        );
+        builder = builder.icon_templated(icon);
+    }
+
+    #[cfg(not(target_os = "macos"))]
     if let Some(icon) = app.default_window_icon() {
         builder = builder.icon(icon.clone());
     }
