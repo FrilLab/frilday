@@ -80,17 +80,27 @@ use the App Store Connect API variables `APPLE_API_KEY`, `APPLE_API_ISSUER`,
 and `APPLE_API_KEY_PATH`. Never commit certificate or API private-key material.
 See the [Tauri macOS signing guide](https://tauri.app/distribute/sign/macos/).
 
-The repository has CI and lockfile audit workflows, but no GitHub Release
-workflow yet. Add release automation only after the signing environment and
-release artifact validation are ready. Keep the first release as a draft until
-the maintainer reviews the signed artifacts, checksums, release notes and
-platform evidence. Do not publish the draft automatically.
+The manual release start is a maintainer-pushed `v*` tag. The
+`.github/workflows/release.yml` workflow checks tag/version alignment, runs
+frontend and Rust release checks including strict RustSec audit, then builds
+macOS arm64 DMG, Windows x64 NSIS, and Linux x64 AppImage/DEB artifacts. It
+generates SHA-256 files and GitHub build provenance. The workflow requires
+`APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`,
+`APPLE_API_KEY`, `APPLE_API_ISSUER`, and `APPLE_API_KEY_P8_BASE64` secrets before
+building. It creates or updates a draft GitHub Release only; there is no
+automatic publish step. The maintainer must review the signed artifacts,
+checksums, release notes and platform evidence, then publish the draft manually.
 
-The current release gate is incomplete: strict Cargo audit, signed/notarized
-macOS installation, Windows/Linux package smoke tests, the remaining local
-daily-life features, backup/restore validation and mobile delivery all remain
-open. See the linked GitHub issues from the release PR before preparing a
-public release.
+This release workflow has not run yet. Local strict Clippy now passes after
+grouping the provider and calendar scope in the reconciliation API. The strict
+Cargo audit remains blocked by issue #124, and Apple signing/notarization
+secrets are not available in this environment.
+
+The current release gate is incomplete: strict Cargo audit, signed and
+notarized macOS installation, Windows/Linux package smoke tests, the
+remaining local daily-life features, backup/restore validation and mobile
+delivery all remain open. See the linked GitHub issues from the release PR
+before preparing a public release.
 
 ## Mobile store readiness (checked 2026-12-22)
 

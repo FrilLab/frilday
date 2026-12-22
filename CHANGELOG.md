@@ -18,3 +18,5 @@ All notable changes to FrilDay are recorded here.
   the native Tauri adapter.
 - Align desktop and Rust package metadata with the FrilDay 0.1.0 version and
   the repository's existing Apache-2.0 license.
+- Add a multi-platform release workflow with strict preflight checks, checksums,
+  macOS signing and notarization, and draft-only GitHub Release creation.

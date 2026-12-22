@@ -22,7 +22,7 @@ use crate::{
     external_calendar::{
         mark_external_plan_records_unavailable_for_selection,
         reconcile_external_plan_records_with_changes, ExternalEventChange, ExternalImportWindow,
-        NormalizedExternalEvent,
+        ExternalReconciliationScope, NormalizedExternalEvent,
     },
     persistence::{load_app_data_from_pool, save_plan_records},
 };
@@ -996,10 +996,12 @@ async fn import_events_with_pool(
         &changes,
         &app_data.completions,
         &app_data.time_entries,
-        GOOGLE_PROVIDER_ID,
-        &selected_calendar_ids,
-        &full_rescan_calendar_ids,
-        window,
+        ExternalReconciliationScope {
+            provider_id: GOOGLE_PROVIDER_ID,
+            selected_calendar_ids: &selected_calendar_ids,
+            full_rescan_calendar_ids: &full_rescan_calendar_ids,
+            window,
+        },
     )
     .map_err(GoogleCalendarError::Database)?;
     save_plan_records(pool, &reconciled)
@@ -1472,10 +1474,12 @@ mod tests {
                 &changes,
                 &[],
                 &[],
-                GOOGLE_PROVIDER_ID,
-                &selected,
-                &no_full_rescans,
-                window,
+                ExternalReconciliationScope {
+                    provider_id: GOOGLE_PROVIDER_ID,
+                    selected_calendar_ids: &selected,
+                    full_rescan_calendar_ids: &no_full_rescans,
+                    window,
+                },
             )
             .unwrap();
             let plan_id = &plans[0].id;
@@ -1570,10 +1574,12 @@ mod tests {
                         &changes,
                         &original.completions,
                         &original.time_entries,
-                        GOOGLE_PROVIDER_ID,
-                        &selected,
-                        full_rescans,
-                        window,
+                        ExternalReconciliationScope {
+                            provider_id: GOOGLE_PROVIDER_ID,
+                            selected_calendar_ids: &selected,
+                            full_rescan_calendar_ids: full_rescans,
+                            window,
+                        },
                     )
                 }
                 .unwrap();
