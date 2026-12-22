@@ -2,6 +2,22 @@ import { isTauri } from '../tauri/runtime';
 
 export type NotifyPermission = 'granted' | 'denied' | 'prompt' | 'unsupported';
 
+export async function getNotifyPermission(): Promise<NotifyPermission> {
+  try {
+    if (isTauri()) {
+      const notification = await import('@tauri-apps/plugin-notification');
+      return (await notification.isPermissionGranted()) ? 'granted' : 'prompt';
+    }
+    if (typeof window === 'undefined' || !('Notification' in window)) return 'unsupported';
+    if (Notification.permission === 'granted' || Notification.permission === 'denied') {
+      return Notification.permission;
+    }
+    return 'prompt';
+  } catch {
+    return 'unsupported';
+  }
+}
+
 export async function requestNotifyPermission(): Promise<NotifyPermission> {
   try {
     if (isTauri()) {

@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useFrilDayStore } from '../../../app/store/useFrilDayStore';
 import { getNotifier } from '../../../app/di/notifierDI';
 import { useLocale } from '../../../i18n/useLocale';
+import { claimTimerTargetNotification } from '../../../infrastructure/storage';
 import {
   platformNotifications,
   platformSettings,
@@ -44,6 +45,12 @@ export function useTargetReachedTick() {
           // Mark before sending so a slow/failing platform notification cannot
           // cause the same session to fire repeatedly on the next tick.
           notifiedSessionIds.current.add(reachedTask.sessionId);
+          const firstNotification = await claimTimerTargetNotification(
+            reachedTask.sessionId,
+            Date.now(),
+          );
+          if (!firstNotification) continue;
+
           getNotifier().notify({
             level: 'warning',
             message: t('notify.targetReached.body', {
@@ -59,10 +66,8 @@ export function useTargetReachedTick() {
             if (!notifyEnabled || !active) continue;
 
             await platformNotifications.sendTimerDone({
-              title: t('notify.targetReached.title'),
-              body: t('notify.targetReached.body', {
-                task: reachedTask.title,
-              }),
+              title: t('reminder.notificationTitle'),
+              body: t('reminder.timerTargetReached'),
             });
           } catch {
             // Native permission and delivery failures must not affect tracking.

@@ -23,6 +23,7 @@ import {
   getBuiltInShortcuts,
 } from '../../features/quickActions/shortcuts';
 import { Button, Dialog } from '../../shared/ui';
+import { ReadingSection } from '../../features/reading/components/ReadingSection';
 
 function clamp(v: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, v));
@@ -338,6 +339,7 @@ export function TodayPage(props: {
               isExecutionFocused={Boolean(effectiveTimerTask)}
               emptyMessage={t('task.noTasksScheduledToday')}
             />
+            <ReadingSection date={todayYmd} onError={onError} />
           </div>
         </section>
       </div>

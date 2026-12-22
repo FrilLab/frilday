@@ -6,6 +6,13 @@ import type {
   Task,
   TaskDailyMemo,
   TimeEntry,
+  ReadingAcknowledgement,
+  ReadingDue,
+  ReadingItem,
+  JournalEntry,
+  ReminderSchedule,
+  ReminderOccurrence,
+  ReminderView,
 } from '../../shared/types';
 
 export type PersistedAppData = {
@@ -14,6 +21,11 @@ export type PersistedAppData = {
   plans: Plan[];
   timeEntries: TimeEntry[];
   taskDailyMemos: TaskDailyMemo[];
+  readingItems: ReadingItem[];
+  readingAcknowledgements: ReadingAcknowledgement[];
+  journalEntries: JournalEntry[];
+  reminderSchedules: ReminderSchedule[];
+  reminderOccurrences: ReminderOccurrence[];
 };
 
 type LegacyMigrationOutput = {
@@ -88,6 +100,114 @@ async function saveTaskDailyMemo(memo: TaskDailyMemo): Promise<void> {
   return invokePersistence<void>('save_task_daily_memo', { memo });
 }
 
+async function getReadingDue(date: string): Promise<ReadingDue[]> {
+  return invokePersistence<ReadingDue[]>('get_reading_due', { date });
+}
+
+async function saveReadingItem(item: ReadingItem): Promise<void> {
+  return invokePersistence<void>('save_reading_item', { item });
+}
+
+async function archiveReadingItem(
+  itemId: string,
+  isArchived: boolean,
+  updatedAtMillis: number,
+): Promise<void> {
+  return invokePersistence<void>('archive_reading_item', {
+    request: { itemId, isArchived, updatedAtMillis },
+  });
+}
+
+async function reorderReadingItems(itemIds: string[]): Promise<void> {
+  return invokePersistence<void>('reorder_reading_items', {
+    request: { itemIds },
+  });
+}
+
+async function setReadingAcknowledgement(
+  itemId: string,
+  date: string,
+  isRead: boolean,
+  readAtMillis: number,
+): Promise<void> {
+  return invokePersistence<void>('set_reading_acknowledgement', {
+    request: { itemId, date, isRead, readAtMillis },
+  });
+}
+
+async function saveJournalEntry(entry: JournalEntry): Promise<void> {
+  return invokePersistence<void>('save_journal_entry', { entry });
+}
+
+async function deleteJournalEntry(entryId: string): Promise<void> {
+  return invokePersistence<void>('delete_journal_entry', {
+    request: { entryId },
+  });
+}
+
+async function saveReminderSchedule(schedule: ReminderSchedule): Promise<void> {
+  return invokePersistence<void>('save_reminder_schedule', { schedule });
+}
+
+async function cancelReminderSchedule(scheduleId: string, date: string): Promise<void> {
+  return invokePersistence<void>('cancel_reminder_schedule', {
+    request: { scheduleId, date },
+  });
+}
+
+async function snoozeReminderOccurrence(
+  scheduleId: string,
+  date: string,
+  snoozedUntilMillis: number,
+): Promise<void> {
+  return invokePersistence<void>('snooze_reminder_occurrence', {
+    request: { scheduleId, date, snoozedUntilMillis },
+  });
+}
+
+async function completeReminderNotification(
+  scheduleId: string,
+  date: string,
+  permissionGranted: boolean,
+  delayed: boolean,
+  nowMillis: number,
+): Promise<void> {
+  return invokePersistence<void>('complete_reminder_notification', {
+    request: { scheduleId, date },
+    permissionGranted,
+    delayed,
+    nowMillis,
+  });
+}
+
+async function claimTimerTargetNotification(sessionId: string, nowMillis: number): Promise<boolean> {
+  return invokePersistence<boolean>('claim_timer_target_notification', { sessionId, nowMillis });
+}
+
+async function reconcileTodayReminders(
+  date: string,
+  nowMillis: number,
+  currentMinuteOfDay: number,
+): Promise<ReminderView[]> {
+  return invokePersistence<ReminderView[]>('reconcile_today_reminders', {
+    date,
+    nowMillis,
+    currentMinuteOfDay,
+  });
+}
+
+async function listRemindersForDate(
+  date: string,
+  nowMillis: number,
+  currentMinuteOfDay: number,
+): Promise<ReminderView[]> {
+  return invokePersistence<ReminderView[]>('list_reminders_for_date', {
+    date,
+    nowMillis,
+    currentMinuteOfDay,
+  });
+}
+
 async function getSetting<T>(key: string): Promise<T | null> {
   return invokePersistence<T | null>('get_setting', { key });
 }
@@ -120,6 +240,20 @@ export const appDb = {
   setCompletion,
   saveTimeEntries,
   saveTaskDailyMemo,
+  getReadingDue,
+  saveReadingItem,
+  archiveReadingItem,
+  reorderReadingItems,
+  setReadingAcknowledgement,
+  saveJournalEntry,
+  deleteJournalEntry,
+  saveReminderSchedule,
+  cancelReminderSchedule,
+  snoozeReminderOccurrence,
+  completeReminderNotification,
+  claimTimerTargetNotification,
+  reconcileTodayReminders,
+  listRemindersForDate,
   getSetting,
   setSetting,
   getMigrationMarker,

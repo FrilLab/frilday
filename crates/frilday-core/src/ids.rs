@@ -61,3 +61,6 @@ macro_rules! entity_id {
 entity_id!(RoutineId);
 entity_id!(PlanId);
 entity_id!(SessionId);
+entity_id!(ReadingItemId);
+entity_id!(JournalEntryId);
+entity_id!(ReminderId);
