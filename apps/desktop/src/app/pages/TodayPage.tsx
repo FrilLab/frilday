@@ -24,6 +24,7 @@ import {
 } from '../../features/quickActions/shortcuts';
 import { Button, Dialog } from '../../shared/ui';
 import { ReadingSection } from '../../features/reading/components/ReadingSection';
+import { JournalSection } from '../../features/journal/components/JournalSection';
 
 function clamp(v: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, v));
@@ -340,6 +341,7 @@ export function TodayPage(props: {
               emptyMessage={t('task.noTasksScheduledToday')}
             />
             <ReadingSection date={todayYmd} onError={onError} />
+            <JournalSection key={todayYmd} date={todayYmd} onError={onError} />
           </div>
         </section>
       </div>

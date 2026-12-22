@@ -1,0 +1,225 @@
+import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { ChevronLeft, ChevronRight, Download, NotebookPen, Plus, Search, Trash2 } from 'lucide-react';
+import { LocaleContext } from '../../../i18n/context';
+import { deleteJournalEntry, loadAppData, saveJournalEntry } from '../../../infrastructure/storage';
+import type { JournalEntry, Plan, Task, TaskDailyMemo, TimeEntry } from '../../../shared/types';
+import { Button, Dialog } from '../../../shared/ui';
+
+function makeId(): string {
+  return crypto.randomUUID();
+}
+
+function shiftDate(date: string, days: number): string {
+  const [year, month, day] = date.split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
+}
+
+function exportMarkdown(entries: JournalEntry[], memos: TaskDailyMemo[], tasks: Task[]): string {
+  const taskTitles = new Map(tasks.map((task) => [task.id, task.title]));
+  const dates = new Set([...entries.map((entry) => entry.date), ...memos.map((memo) => memo.date)]);
+  const orderedDates = [...dates].sort((left, right) => right.localeCompare(left));
+  return [
+    '# FrilDay Journal',
+    '',
+    ...orderedDates.flatMap((date) => [
+      `## ${date}`,
+      '',
+      ...entries.filter((entry) => entry.date === date).flatMap((entry) => [entry.text, '', '---', '']),
+      ...memos.filter((memo) => memo.date === date).flatMap((memo) => [
+        `### ${taskTitles.get(memo.taskId) ?? memo.taskId}`,
+        '',
+        memo.text,
+        '',
+        '---',
+        '',
+      ]),
+    ]),
+  ].join('\n');
+}
+
+export function JournalSection({ date, onError }: { date: string; onError: (message: string) => void }) {
+  const { t } = useContext(LocaleContext);
+  const [open, setOpen] = useState(false);
+  const [selectedDate, setSelectedDate] = useState(date);
+  const [entries, setEntries] = useState<JournalEntry[]>([]);
+  const [memos, setMemos] = useState<TaskDailyMemo[]>([]);
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [plans, setPlans] = useState<Plan[]>([]);
+  const [sessions, setSessions] = useState<TimeEntry[]>([]);
+  const [search, setSearch] = useState('');
+  const [draft, setDraft] = useState('');
+  const [formOpen, setFormOpen] = useState(false);
+  const [editing, setEditing] = useState<JournalEntry | null>(null);
+  const [entryDate, setEntryDate] = useState(date);
+  const [entryText, setEntryText] = useState('');
+  const [routineId, setRoutineId] = useState('');
+  const [planId, setPlanId] = useState('');
+  const [sessionId, setSessionId] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const refresh = useCallback(async () => {
+    try {
+      const data = await loadAppData();
+      setEntries(data.journalEntries);
+      setMemos(data.taskDailyMemos);
+      setTasks(data.tasks);
+      setPlans(data.plans);
+      setSessions(data.timeEntries);
+    } catch (error) {
+      onError(error instanceof Error ? error.message : String(error));
+    }
+  }, [onError]);
+
+  useEffect(() => {
+    let active = true;
+    void loadAppData().then((data) => {
+      if (!active) return;
+      setEntries(data.journalEntries);
+      setMemos(data.taskDailyMemos);
+      setTasks(data.tasks);
+      setPlans(data.plans);
+      setSessions(data.timeEntries);
+    }).catch((error: unknown) => {
+      if (active) onError(error instanceof Error ? error.message : String(error));
+    });
+    return () => { active = false; };
+  }, [onError]);
+
+  const entriesForView = useMemo(() => {
+    const query = search.trim().toLocaleLowerCase();
+    return entries
+      .filter((entry) => query ? entry.text.toLocaleLowerCase().includes(query) : entry.date === selectedDate)
+      .sort((left, right) => right.createdAtMillis - left.createdAtMillis);
+  }, [entries, search, selectedDate]);
+
+  const memosForView = useMemo(() => {
+    const query = search.trim().toLocaleLowerCase();
+    return memos.filter((memo) => query
+      ? memo.text.toLocaleLowerCase().includes(query) || (tasks.find((task) => task.id === memo.taskId)?.title ?? '').toLocaleLowerCase().includes(query)
+      : memo.date === selectedDate);
+  }, [memos, search, selectedDate, tasks]);
+
+  const resetForm = (defaultDate = selectedDate) => {
+    setEditing(null);
+    setFormOpen(false);
+    setEntryDate(defaultDate);
+    setEntryText('');
+    setRoutineId('');
+    setPlanId('');
+    setSessionId('');
+  };
+
+  const edit = (entry: JournalEntry) => {
+    setEditing(entry);
+    setFormOpen(true);
+    setEntryDate(entry.date);
+    setEntryText(entry.text);
+    setRoutineId(entry.routineId ?? '');
+    setPlanId(entry.planId ?? '');
+    setSessionId(entry.sessionId ?? '');
+  };
+
+  const save = async () => {
+    setBusy(true);
+    const now = Date.now();
+    const entry: JournalEntry = {
+      id: editing?.id ?? makeId(),
+      date: entryDate,
+      text: entryText,
+      routineId: routineId || null,
+      planId: planId || null,
+      sessionId: sessionId || null,
+      createdAtMillis: editing?.createdAtMillis ?? now,
+      updatedAtMillis: now,
+    };
+    try {
+      await saveJournalEntry(entry);
+      setSelectedDate(entryDate);
+      resetForm(entryDate);
+      await refresh();
+    } catch (error) {
+      onError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveQuickMemo = async () => {
+    if (!draft.trim()) return;
+    const now = Date.now();
+    try {
+      await saveJournalEntry({
+        id: makeId(), date, text: draft, routineId: null, planId: null,
+        sessionId: null, createdAtMillis: now, updatedAtMillis: now,
+      });
+      setDraft('');
+      setSelectedDate(date);
+      await refresh();
+    } catch (error) {
+      onError(error instanceof Error ? error.message : String(error));
+    }
+  };
+
+  const remove = async (entry: JournalEntry) => {
+    if (!window.confirm(t('journal.confirmDelete'))) return;
+    try {
+      await deleteJournalEntry(entry.id);
+      await refresh();
+    } catch (error) {
+      onError(error instanceof Error ? error.message : String(error));
+    }
+  };
+
+  const exportEntries = () => {
+    const markdown = exportMarkdown(entries, memos, tasks);
+    const url = URL.createObjectURL(new Blob([markdown], { type: 'text/markdown;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `FrilDay-Journal-${new Date().toISOString().slice(0, 10)}.md`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const routineName = (id: string | null) => tasks.find((task) => task.id === id)?.title ?? id;
+
+  return (
+    <section aria-labelledby="journal-today-title" className="border-t border-[var(--border-subtle)] px-4 py-3">
+      <div className="flex items-center justify-between gap-2">
+        <h2 id="journal-today-title" className="flex items-center gap-2 text-xs font-semibold text-[var(--text-secondary)]"><NotebookPen size={14} aria-hidden="true" />{t('journal.title')}</h2>
+        <Button size="xs" variant="ghost" onClick={() => setOpen(true)}>{t('journal.open')}</Button>
+      </div>
+      <div className="mt-2 flex items-center gap-2">
+        <textarea aria-label={t('journal.quickMemo')} value={draft} onChange={(event) => setDraft(event.target.value)} maxLength={20000} rows={2} placeholder={t('journal.quickMemoPlaceholder')} className="min-h-9 min-w-0 flex-1 resize-y rounded-md border border-[var(--border-default)] bg-[var(--surface-base)] px-2 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]" />
+        <Button size="sm" variant="secondary" aria-label={t('journal.saveMemo')} disabled={!draft.trim()} onClick={() => void saveQuickMemo()}><Plus size={13} aria-hidden="true" />{t('common.save')}</Button>
+      </div>
+      {entries.filter((entry) => entry.date === date).length > 0 && <ul className="mt-2 space-y-1">{entries.filter((entry) => entry.date === date).slice(0, 3).map((entry) => <li key={entry.id} className="truncate text-xs text-[var(--text-secondary)]">{entry.text}</li>)}</ul>}
+
+      <Dialog open={open} onClose={() => { setOpen(false); resetForm(); }} title={t('journal.title')} closeLabel={t('common.close')} maxWidthClassName="max-w-3xl">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          {!search && <div className="flex items-center gap-1"><Button size="icon" variant="ghost" aria-label={t('journal.previousDate')} onClick={() => setSelectedDate((value) => shiftDate(value, -1))}><ChevronLeft size={15} aria-hidden="true" /></Button><input type="date" aria-label={t('journal.date')} value={selectedDate} onChange={(event) => setSelectedDate(event.target.value)} className="h-8 rounded-md border border-[var(--border-default)] bg-[var(--surface-base)] px-2 text-xs text-[var(--text-primary)]" /><Button size="icon" variant="ghost" aria-label={t('journal.nextDate')} onClick={() => setSelectedDate((value) => shiftDate(value, 1))}><ChevronRight size={15} aria-hidden="true" /></Button></div>}
+          <label className="flex h-8 min-w-40 flex-1 items-center gap-2 rounded-md border border-[var(--border-default)] bg-[var(--surface-base)] px-2 sm:max-w-xs"><Search size={13} className="text-[var(--text-muted)]" aria-hidden="true" /><input type="search" aria-label={t('journal.search')} placeholder={t('journal.searchPlaceholder')} value={search} onChange={(event) => setSearch(event.target.value)} className="min-w-0 flex-1 bg-transparent text-xs text-[var(--text-primary)] outline-none" /></label>
+          <div className="flex gap-1"><Button size="xs" variant="ghost" onClick={exportEntries}><Download size={13} aria-hidden="true" />{t('journal.export')}</Button><Button size="xs" onClick={() => { resetForm(); setFormOpen(true); }}><Plus size={13} aria-hidden="true" />{t('journal.addEntry')}</Button></div>
+        </div>
+
+        {formOpen ? (
+          <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+            <label className="block text-xs text-[var(--text-secondary)]">{t('journal.date')}<input type="date" required value={entryDate} onChange={(event) => setEntryDate(event.target.value)} className="mt-1 h-8 rounded-md border border-[var(--border-default)] bg-[var(--surface-base)] px-2 text-xs text-[var(--text-primary)]" /></label>
+            <label className="block text-xs text-[var(--text-secondary)]">{t('journal.entry')}<textarea autoFocus required maxLength={20000} rows={6} value={entryText} onChange={(event) => setEntryText(event.target.value)} className="mt-1 w-full resize-y rounded-md border border-[var(--border-default)] bg-[var(--surface-base)] p-2 text-sm text-[var(--text-primary)]" /></label>
+            <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
+              <label className="text-xs text-[var(--text-secondary)]">{t('journal.routineLink')}<select value={routineId} onChange={(event) => setRoutineId(event.target.value)} className="mt-1 h-8 w-full rounded-md border border-[var(--border-default)] bg-[var(--surface-base)] px-2 text-xs text-[var(--text-primary)]"><option value="">{t('journal.noAssociation')}</option>{tasks.map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}</select></label>
+              <label className="text-xs text-[var(--text-secondary)]">{t('journal.planLink')}<select value={planId} onChange={(event) => setPlanId(event.target.value)} className="mt-1 h-8 w-full rounded-md border border-[var(--border-default)] bg-[var(--surface-base)] px-2 text-xs text-[var(--text-primary)]"><option value="">{t('journal.noAssociation')}</option>{plans.map((plan) => <option key={plan.id} value={plan.id}>{plan.title || routineName(plan.routineId) || plan.id} · {plan.date}</option>)}</select></label>
+              <label className="text-xs text-[var(--text-secondary)]">{t('journal.sessionLink')}<select value={sessionId} onChange={(event) => setSessionId(event.target.value)} className="mt-1 h-8 w-full rounded-md border border-[var(--border-default)] bg-[var(--surface-base)] px-2 text-xs text-[var(--text-primary)]"><option value="">{t('journal.noAssociation')}</option>{sessions.map((session) => <option key={session.id} value={session.id}>{routineName(session.taskId) ?? session.taskId} · {session.date}</option>)}</select></label>
+            </div>
+            <div className="flex justify-end gap-2 border-t border-[var(--border-subtle)] pt-3"><Button size="sm" onClick={() => resetForm()}>{t('common.cancel')}</Button><Button size="sm" variant="primary" type="submit" disabled={busy || !entryText.trim()}>{t('common.save')}</Button></div>
+          </form>
+        ) : (
+          <div className="space-y-3">
+            {entriesForView.map((entry) => <article key={entry.id} className="border-b border-[var(--border-subtle)] pb-3"><div className="flex items-start justify-between gap-3"><div className="min-w-0 flex-1"><p className="mb-1 text-[11px] tabular-nums text-[var(--text-muted)]">{entry.date}</p><p className="whitespace-pre-wrap text-sm leading-relaxed text-[var(--text-primary)]">{entry.text}</p><div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-[var(--text-muted)]">{entry.routineId && <span>{t('journal.routineLink')}: {routineName(entry.routineId)}</span>}{entry.planId && <span>{t('journal.planLink')}: {plans.find((plan) => plan.id === entry.planId)?.title || entry.planId}</span>}{entry.sessionId && <span>{t('journal.sessionLink')}: {sessions.find((session) => session.id === entry.sessionId)?.startedAt || entry.sessionId}</span>}</div></div><div className="flex shrink-0 gap-1"><Button size="xs" variant="ghost" onClick={() => edit(entry)}>{t('common.edit')}</Button><Button size="icon" variant="ghost" aria-label={t('journal.delete')} onClick={() => void remove(entry)}><Trash2 size={13} aria-hidden="true" /></Button></div></div></article>)}
+            {memosForView.map((memo) => <article key={`memo-${memo.id}`} className="border-b border-[var(--border-subtle)] pb-3"><p className="mb-1 text-[11px] tabular-nums text-[var(--text-muted)]">{memo.date} · {t('journal.legacyMemo')} · {routineName(memo.taskId)}</p><p className="whitespace-pre-wrap text-sm leading-relaxed text-[var(--text-secondary)]">{memo.text}</p></article>)}
+            {entriesForView.length === 0 && memosForView.length === 0 && <p className="py-6 text-center text-xs text-[var(--text-muted)]">{search ? t('journal.noSearchResults') : t('journal.noEntries')}</p>}
+          </div>
+        )}
+      </Dialog>
+    </section>
+  );
+}
