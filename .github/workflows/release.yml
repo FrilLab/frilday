@@ -1,0 +1,363 @@
+name: Desktop release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: Check release tag
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+
+      - name: Check tag and package versions
+        id: version
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          version="${RELEASE_TAG#v}"
+          tauri_version="$(jq -r '.version' apps/desktop/src-tauri/tauri.conf.json)"
+          bun_version="$(jq -r '.version' apps/desktop/package.json)"
+          cargo_version="$(cargo metadata --locked --no-deps --format-version 1 |
+            jq -r '.packages[] | select(.name == "frilday-desktop") | .version')"
+          test "$version" = "$tauri_version"
+          test "$version" = "$bun_version"
+          test "$version" = "$cargo_version"
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+
+      - name: Require Apple signing and notarization secrets
+        shell: bash
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_P8_BASE64: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
+        run: |
+          set -euo pipefail
+          for secret_name in \
+            APPLE_CERTIFICATE \
+            APPLE_CERTIFICATE_PASSWORD \
+            APPLE_SIGNING_IDENTITY \
+            APPLE_API_KEY \
+            APPLE_API_ISSUER \
+            APPLE_API_KEY_P8_BASE64; do
+            if [[ -z "${!secret_name}" ]]; then
+              echo "Missing required release secret: $secret_name" >&2
+              exit 1
+            fi
+          done
+
+  frontend:
+    name: Frontend release checks
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.5"
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Audit frontend dependencies
+        run: bun audit --audit-level=low
+
+      - name: Lint
+        run: bun run lint
+
+      - name: Test
+        run: bun run test
+
+      - name: Build
+        run: bun run build
+
+  rust:
+    name: Rust release checks
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          components: rustfmt
+
+      - name: Install Tauri Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libxdo-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            xdg-utils
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Check workspace
+        run: cargo check --workspace --locked
+
+      - name: Test workspace
+        run: cargo test --workspace --locked
+
+      - name: Lint workspace
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Audit Cargo.lock against RustSec
+        shell: bash
+        run: |
+          set -euo pipefail
+          tool_dir="$(mktemp -d)"
+          curl --fail --location --silent --show-error --output "$tool_dir/cargo-audit.tgz" \
+            https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.23.0/cargo-audit-x86_64-unknown-linux-gnu-v0.23.0.tgz
+          printf '%s  %s\n' b77993532b253fcbf550996d7716465ec3d734d4e74e7f87bfb65a19add0fb59 "$tool_dir/cargo-audit.tgz" | sha256sum --check
+          tar -xzf "$tool_dir/cargo-audit.tgz" -C "$tool_dir" --strip-components=1
+          "$tool_dir/cargo-audit" audit --file Cargo.lock --deny warnings
+
+  build:
+    name: Build ${{ matrix.platform }}
+    needs: [version, frontend, rust]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-arm64
+            runner: macos-15
+          - platform: windows-x64
+            runner: windows-2025
+          - platform: linux-x64
+            runner: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.5"
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+
+      - name: Install Tauri Linux dependencies
+        if: matrix.platform == 'linux-x64'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libxdo-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            xdg-utils
+
+      - name: Install frontend dependencies
+        run: bun install --frozen-lockfile
+        working-directory: apps/desktop
+
+      - name: Prepare Apple notarization key
+        if: matrix.platform == 'macos-arm64'
+        shell: bash
+        env:
+          APPLE_API_KEY_P8_BASE64: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
+          APPLE_API_KEY_PATH: ${{ runner.temp }}/AuthKey.p8
+        run: |
+          set -euo pipefail
+          if [[ -n "$APPLE_API_KEY_P8_BASE64" ]]; then
+            printf '%s' "$APPLE_API_KEY_P8_BASE64" | base64 --decode > "$APPLE_API_KEY_PATH"
+            chmod 600 "$APPLE_API_KEY_PATH"
+          fi
+
+      - name: Build macOS app
+        if: matrix.platform == 'macos-arm64'
+        run: bunx tauri build --bundles app
+        working-directory: apps/desktop
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_PATH: ${{ runner.temp }}/AuthKey.p8
+
+      - name: Package macOS DMG and checksums
+        if: matrix.platform == 'macos-arm64'
+        shell: bash
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_PATH: ${{ runner.temp }}/AuthKey.p8
+        run: |
+          set -euo pipefail
+          stage_dir="$(mktemp -d)"
+          asset_dir="$GITHUB_WORKSPACE/release-assets"
+          mkdir -p "$asset_dir"
+          cp -R "$GITHUB_WORKSPACE/target/release/bundle/macos/FrilDay.app" "$stage_dir/FrilDay.app"
+          ln -s /Applications "$stage_dir/Applications"
+          asset="$asset_dir/FrilDay_${VERSION}_aarch64.dmg"
+          hdiutil create -volname FrilDay -srcfolder "$stage_dir" -ov -format UDZO "$asset"
+          xcrun notarytool submit "$asset" \
+            --key "$APPLE_API_KEY_PATH" \
+            --key-id "$APPLE_API_KEY" \
+            --issuer "$APPLE_API_ISSUER" \
+            --wait
+          xcrun stapler staple "$asset"
+          xcrun stapler validate "$asset"
+          hdiutil verify "$asset"
+          (cd "$asset_dir" && shasum -a 256 "$(basename "$asset")" > SHA256SUMS-macos-arm64.txt)
+
+      - name: Build Windows installer
+        if: matrix.platform == 'windows-x64'
+        run: bunx tauri build --bundles nsis
+        working-directory: apps/desktop
+
+      - name: Package Windows installer and checksums
+        if: matrix.platform == 'windows-x64'
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $assetDir = Join-Path $env:GITHUB_WORKSPACE 'release-assets'
+          New-Item -ItemType Directory -Force -Path $assetDir | Out-Null
+          $bundleDir = Join-Path $env:GITHUB_WORKSPACE 'target/release/bundle/nsis'
+          $installers = Get-ChildItem $bundleDir -Filter '*.exe'
+          if ($installers.Count -eq 0) { throw 'No NSIS installer was produced.' }
+          foreach ($installer in $installers) {
+            Copy-Item $installer.FullName $assetDir
+          }
+          $lines = Get-ChildItem $assetDir -File | ForEach-Object {
+            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($_.Name)"
+          }
+          $lines | Set-Content -Encoding ascii (Join-Path $assetDir 'SHA256SUMS-windows-x64.txt')
+
+      - name: Build Linux installers
+        if: matrix.platform == 'linux-x64'
+        run: bunx tauri build --bundles appimage,deb
+        working-directory: apps/desktop
+
+      - name: Package Linux installers and checksums
+        if: matrix.platform == 'linux-x64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          asset_dir="$GITHUB_WORKSPACE/release-assets"
+          mkdir -p "$asset_dir"
+          find "$GITHUB_WORKSPACE/target/release/bundle/appimage" "$GITHUB_WORKSPACE/target/release/bundle/deb" \
+            -maxdepth 1 -type f \( -name '*.AppImage' -o -name '*.deb' \) -exec cp {} "$asset_dir/" \;
+          test -n "$(find "$asset_dir" -maxdepth 1 -type f -print -quit)"
+          (cd "$asset_dir" && sha256sum ./* > SHA256SUMS-linux-x64.txt)
+
+      - name: Attest release assets
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: release-assets/*
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: frilday-release-${{ matrix.platform }}
+          path: release-assets/*
+          if-no-files-found: error
+          retention-days: 14
+
+  draft-release:
+    name: Create draft GitHub release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [version, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download all release artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: frilday-release-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Create or update draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          test -n "$(find release-assets -type f -print -quit)"
+          notes_file="$(mktemp)"
+          awk 'BEGIN { found = 0 } /^## Unreleased/ { found = 1; next } /^## / && found { exit } found { print }' CHANGELOG.md > "$notes_file"
+          mapfile -t assets < <(find release-assets -type f -print | sort)
+          test "${#assets[@]}" -gt 0
+          if draft_state="$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft 2>/dev/null)"; then
+            if [[ "$draft_state" != "true" ]]; then
+              echo "Refusing to update a non-draft release." >&2
+              exit 1
+            fi
+            gh release upload "$RELEASE_TAG" "${assets[@]}" --clobber
+          else
+            gh release create "$RELEASE_TAG" "${assets[@]}" \
+              --verify-tag \
+              --draft \
+              --title "FrilDay $VERSION" \
+              --notes-file "$notes_file"
+          fi

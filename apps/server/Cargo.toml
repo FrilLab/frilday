@@ -3,6 +3,6 @@ name = "server"
 version = "0.1.0"
 edition = "2024"
 rust-version.workspace = true
-
-[dependencies]
-frilday-core = { path = "../../crates/frilday-core" }
+license.workspace = true
+repository.workspace = true
+description = "Optional FrilDay server delivery adapter"

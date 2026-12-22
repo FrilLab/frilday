@@ -66,6 +66,15 @@ impl ExternalImportWindow {
     }
 }
 
+/// Provider and calendar scope applied to a changed-event reconciliation.
+#[derive(Debug, Clone, Copy)]
+pub struct ExternalReconciliationScope<'a> {
+    pub provider_id: &'a str,
+    pub selected_calendar_ids: &'a HashSet<String>,
+    pub full_rescan_calendar_ids: &'a HashSet<String>,
+    pub window: ExternalImportWindow,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExternalReconciliationError {
     InvalidIdentity(PlanSourceError),
@@ -192,11 +201,14 @@ pub fn reconcile_external_plans_with_changes(
     changes: &[ExternalEventChange],
     completions: &[Completion],
     sessions: &[Session],
-    provider_id: &str,
-    selected_calendar_ids: &HashSet<String>,
-    full_rescan_calendar_ids: &HashSet<String>,
-    window: ExternalImportWindow,
+    scope: ExternalReconciliationScope<'_>,
 ) -> Result<Vec<Plan>, ExternalReconciliationError> {
+    let ExternalReconciliationScope {
+        provider_id,
+        selected_calendar_ids,
+        full_rescan_calendar_ids,
+        window,
+    } = scope;
     let mut seen_ids = HashSet::<PlanId>::new();
     let mut next = existing.to_vec();
 
@@ -345,10 +357,12 @@ pub fn reconcile_external_plan_records(
         &changes,
         completions,
         time_entries,
-        provider_id,
-        &selected_calendar_ids,
-        &full_rescan_calendar_ids,
-        window,
+        ExternalReconciliationScope {
+            provider_id,
+            selected_calendar_ids: &selected_calendar_ids,
+            full_rescan_calendar_ids: &full_rescan_calendar_ids,
+            window,
+        },
     )
 }
 
@@ -358,10 +372,7 @@ pub fn reconcile_external_plan_records_with_changes(
     changes: &[ExternalEventChange],
     completions: &[CompletionRecord],
     time_entries: &[TimeEntryRecord],
-    provider_id: &str,
-    selected_calendar_ids: &HashSet<String>,
-    full_rescan_calendar_ids: &HashSet<String>,
-    window: ExternalImportWindow,
+    scope: ExternalReconciliationScope<'_>,
 ) -> Result<Vec<PlanRecord>, String> {
     let existing_plans = existing
         .iter()
@@ -402,10 +413,7 @@ pub fn reconcile_external_plan_records_with_changes(
         changes,
         &history_completions,
         &history_sessions,
-        provider_id,
-        selected_calendar_ids,
-        full_rescan_calendar_ids,
-        window,
+        scope,
     )
     .map_err(|error| error.to_string())?;
     reconciled.iter().map(plan_to_record).collect()
@@ -682,14 +690,16 @@ mod tests {
             &changes,
             &[],
             &[],
-            "calendar-provider",
-            &selected,
-            &HashSet::new(),
-            ExternalImportWindow::new(
-                LocalDate::parse("2026-01-01").unwrap(),
-                LocalDate::parse("2026-01-31").unwrap(),
-            )
-            .unwrap(),
+            ExternalReconciliationScope {
+                provider_id: "calendar-provider",
+                selected_calendar_ids: &selected,
+                full_rescan_calendar_ids: &HashSet::new(),
+                window: ExternalImportWindow::new(
+                    LocalDate::parse("2026-01-01").unwrap(),
+                    LocalDate::parse("2026-01-31").unwrap(),
+                )
+                .unwrap(),
+            },
         )
         .unwrap();
 
@@ -707,14 +717,16 @@ mod tests {
             &[],
             &[],
             &[],
-            "calendar-provider",
-            &HashSet::new(),
-            &HashSet::new(),
-            ExternalImportWindow::new(
-                LocalDate::parse("2026-01-01").unwrap(),
-                LocalDate::parse("2026-01-31").unwrap(),
-            )
-            .unwrap(),
+            ExternalReconciliationScope {
+                provider_id: "calendar-provider",
+                selected_calendar_ids: &HashSet::new(),
+                full_rescan_calendar_ids: &HashSet::new(),
+                window: ExternalImportWindow::new(
+                    LocalDate::parse("2026-01-01").unwrap(),
+                    LocalDate::parse("2026-01-31").unwrap(),
+                )
+                .unwrap(),
+            },
         )
         .unwrap();
 
