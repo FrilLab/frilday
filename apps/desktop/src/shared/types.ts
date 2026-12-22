@@ -29,6 +29,86 @@ export type Task = TaskBase;
 // until date-specific Plan records replace the legacy desktop shape.
 export type Routine = TaskBase;
 
+export type ReadingScheduleKind = 'daily' | 'weekdays';
+
+export interface ReadingItem {
+  id: string;
+  title: string | null;
+  source: string | null;
+  originalText: string;
+  translation: string | null;
+  scheduleKind: ReadingScheduleKind;
+  daysOfWeek: DayOfWeek[];
+  scheduledMinutesAfterMidnight: number | null;
+  position: number;
+  isArchived: boolean;
+  createdAtMillis: number;
+  updatedAtMillis: number;
+}
+
+export interface ReadingAcknowledgement {
+  itemId: string;
+  date: string;
+  readAtMillis: number | null;
+}
+
+export interface ReadingDue {
+  item: ReadingItem;
+  isRead: boolean;
+}
+
+export interface JournalEntry {
+  id: string;
+  date: string;
+  text: string;
+  routineId: string | null;
+  planId: string | null;
+  sessionId: string | null;
+  createdAtMillis: number;
+  updatedAtMillis: number;
+}
+
+export type ReminderTargetKind = 'routine' | 'plan' | 'reading' | 'review' | 'custom';
+export type ReminderRuleKind = 'once' | 'daily' | 'weekdays';
+export type ReminderOccurrenceStatus =
+  | 'scheduled'
+  | 'claimed'
+  | 'delivered'
+  | 'delayed'
+  | 'missed'
+  | 'permissionDenied'
+  | 'cancelled';
+
+export interface ReminderSchedule {
+  id: string;
+  targetKind: ReminderTargetKind;
+  targetId: string | null;
+  label: string | null;
+  startDate: string;
+  minuteOfDay: number;
+  ruleKind: ReminderRuleKind;
+  daysOfWeek: DayOfWeek[];
+  isEnabled: boolean;
+  createdAtMillis: number;
+  updatedAtMillis: number;
+}
+
+export interface ReminderOccurrence {
+  scheduleId: string;
+  date: string;
+  status: ReminderOccurrenceStatus;
+  snoozedUntilMillis: number | null;
+  deliveredAtMillis: number | null;
+  updatedAtMillis: number;
+}
+
+export interface ReminderView {
+  schedule: ReminderSchedule;
+  occurrence: ReminderOccurrence;
+  delayed: boolean;
+  shouldNotify: boolean;
+}
+
 export type PlanStatus = 'planned' | 'skipped' | 'moved';
 
 export interface PlanSource {

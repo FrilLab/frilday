@@ -7,8 +7,11 @@
 pub mod completion;
 pub mod date;
 pub mod ids;
+pub mod journal;
 pub mod plan;
 pub mod planning;
+pub mod reading;
+pub mod reminder;
 pub mod review;
 pub mod routine;
 pub mod schedule;
@@ -23,11 +26,20 @@ pub use completion::{
     toggle_plan_completion, toggle_routine_completion, toggle_routine_completion_for_plan,
 };
 pub use date::{DateError, LocalDate, Weekday};
-pub use ids::{IdError, PlanId, RoutineId, SessionId};
+pub use ids::{IdError, JournalEntryId, PlanId, ReadingItemId, ReminderId, RoutineId, SessionId};
+pub use journal::{JournalEntry, JournalEntryInput, JournalError};
 pub use plan::{Plan, PlanError, PlanStatus};
 pub use planning::{
     RoutinePlanTarget, has_virtual_plan_on_date, resolve_external_plans, resolve_plan,
     resolve_plans,
+};
+pub use reading::{
+    ReadingAcknowledgement, ReadingDue, ReadingError, ReadingItem, ReadingItemInput,
+    ReadingSchedule, reading_due_on_date, reindex_reading_items, set_reading_status,
+};
+pub use reminder::{
+    ReminderDueState, ReminderError, ReminderOccurrenceState, ReminderRule, ReminderSchedule,
+    ReminderScheduleInput, ReminderTargetKind, reminder_due_state,
 };
 pub use review::{
     ReviewDay, ReviewPeriod, ReviewTotals, RoutineReview, review_for_date, review_for_range,

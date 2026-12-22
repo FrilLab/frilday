@@ -4,6 +4,12 @@ use sqlx::{FromRow, Sqlite, SqlitePool, Transaction};
 use tauri::{AppHandle, State};
 
 use crate::{desktop_shell, session_authority::SessionAuthorityState};
+use frilday_core::{
+    JournalEntry, JournalEntryId, JournalEntryInput, LocalDate, ReadingAcknowledgement,
+    ReadingItem, ReadingItemId, ReadingItemInput, ReadingSchedule, ReminderDueState, ReminderId,
+    ReminderOccurrenceState, ReminderRule, ReminderSchedule, ReminderScheduleInput,
+    ReminderTargetKind, Timestamp, Weekday,
+};
 
 const LEGACY_STORAGE_MIGRATION_KEY: &str = "legacy_storage_migrated_v1";
 
@@ -105,6 +111,102 @@ pub struct TaskDailyMemoRecord {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
+pub struct ReadingItemRecord {
+    pub id: String,
+    pub title: Option<String>,
+    pub source: Option<String>,
+    pub original_text: String,
+    pub translation: Option<String>,
+    pub schedule_kind: String,
+    pub days_of_week: Vec<String>,
+    pub scheduled_minutes_after_midnight: Option<u16>,
+    pub position: u32,
+    pub is_archived: bool,
+    pub created_at_millis: i64,
+    pub updated_at_millis: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ReadingAcknowledgementRecord {
+    pub item_id: String,
+    pub date: String,
+    pub read_at_millis: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct JournalEntryRecord {
+    pub id: String,
+    pub date: String,
+    pub text: String,
+    pub routine_id: Option<String>,
+    pub plan_id: Option<String>,
+    pub session_id: Option<String>,
+    pub created_at_millis: i64,
+    pub updated_at_millis: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ReminderScheduleRecord {
+    pub id: String,
+    pub target_kind: String,
+    pub target_id: Option<String>,
+    pub label: Option<String>,
+    pub start_date: String,
+    pub minute_of_day: u16,
+    pub rule_kind: String,
+    pub days_of_week: Vec<String>,
+    pub is_enabled: bool,
+    pub created_at_millis: i64,
+    pub updated_at_millis: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ReminderOccurrenceRecord {
+    pub schedule_id: String,
+    pub date: String,
+    pub status: String,
+    pub snoozed_until_millis: Option<i64>,
+    pub delivered_at_millis: Option<i64>,
+    pub updated_at_millis: i64,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ReminderViewRecord {
+    pub schedule: ReminderScheduleRecord,
+    pub occurrence: ReminderOccurrenceRecord,
+    pub delayed: bool,
+    pub should_notify: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReminderOccurrenceRequest {
+    pub schedule_id: String,
+    pub date: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReminderSnoozeRequest {
+    pub schedule_id: String,
+    pub date: String,
+    pub snoozed_until_millis: i64,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ReadingDueRecord {
+    pub item: ReadingItemRecord,
+    pub is_read: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct AppData {
     pub tasks: Vec<TaskRecord>,
     pub completions: Vec<CompletionRecord>,
@@ -112,6 +214,16 @@ pub struct AppData {
     pub plans: Vec<PlanRecord>,
     pub time_entries: Vec<TimeEntryRecord>,
     pub task_daily_memos: Vec<TaskDailyMemoRecord>,
+    #[serde(default)]
+    pub reading_items: Vec<ReadingItemRecord>,
+    #[serde(default)]
+    pub reading_acknowledgements: Vec<ReadingAcknowledgementRecord>,
+    #[serde(default)]
+    pub journal_entries: Vec<JournalEntryRecord>,
+    #[serde(default)]
+    pub reminder_schedules: Vec<ReminderScheduleRecord>,
+    #[serde(default)]
+    pub reminder_occurrences: Vec<ReminderOccurrenceRecord>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -150,6 +262,35 @@ pub struct SettingRequest {
 pub struct MetadataRequest {
     pub key: String,
     pub value: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReadingArchiveRequest {
+    pub item_id: String,
+    pub is_archived: bool,
+    pub updated_at_millis: i64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReadingOrderRequest {
+    pub item_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReadingAcknowledgementRequest {
+    pub item_id: String,
+    pub date: String,
+    pub is_read: bool,
+    pub read_at_millis: i64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JournalEntryDeleteRequest {
+    pub entry_id: String,
 }
 
 #[derive(Debug, FromRow)]
@@ -213,6 +354,66 @@ struct TaskDailyMemoRow {
     date: String,
     text: String,
     updated_at: String,
+}
+
+#[derive(Debug, FromRow)]
+struct ReadingItemRow {
+    id: String,
+    title: Option<String>,
+    source: Option<String>,
+    original_text: String,
+    translation: Option<String>,
+    schedule_kind: String,
+    days_of_week: String,
+    scheduled_minutes_after_midnight: Option<i64>,
+    position: i64,
+    is_archived: i64,
+    created_at_millis: i64,
+    updated_at_millis: i64,
+}
+
+#[derive(Debug, FromRow)]
+struct ReadingAcknowledgementRow {
+    item_id: String,
+    occurrence_date: String,
+    read_at_millis: Option<i64>,
+}
+
+#[derive(Debug, FromRow)]
+struct JournalEntryRow {
+    id: String,
+    date: String,
+    text: String,
+    routine_id: Option<String>,
+    plan_id: Option<String>,
+    session_id: Option<String>,
+    created_at_millis: i64,
+    updated_at_millis: i64,
+}
+
+#[derive(Debug, FromRow)]
+struct ReminderScheduleRow {
+    id: String,
+    target_kind: String,
+    target_id: Option<String>,
+    label: Option<String>,
+    start_date: String,
+    minute_of_day: i64,
+    rule_kind: String,
+    days_of_week: String,
+    is_enabled: i64,
+    created_at_millis: i64,
+    updated_at_millis: i64,
+}
+
+#[derive(Debug, FromRow)]
+struct ReminderOccurrenceRow {
+    schedule_id: String,
+    occurrence_date: String,
+    status: String,
+    snoozed_until_millis: Option<i64>,
+    delivered_at_millis: Option<i64>,
+    updated_at_millis: i64,
 }
 
 #[derive(Debug, FromRow)]
@@ -284,6 +485,68 @@ pub async fn initialize_schema(pool: &SqlitePool) -> Result<(), String> {
             text TEXT NOT NULL,
             updated_at TEXT NOT NULL,
             UNIQUE (task_id, date)
+        )",
+        "CREATE TABLE IF NOT EXISTS reading_items (
+            id TEXT PRIMARY KEY,
+            title TEXT,
+            source TEXT,
+            original_text TEXT NOT NULL,
+            translation TEXT,
+            schedule_kind TEXT NOT NULL,
+            days_of_week TEXT NOT NULL,
+            scheduled_minutes_after_midnight INTEGER,
+            position INTEGER NOT NULL,
+            is_archived INTEGER NOT NULL DEFAULT 0,
+            created_at_millis INTEGER NOT NULL,
+            updated_at_millis INTEGER NOT NULL
+        )",
+        "CREATE INDEX IF NOT EXISTS idx_reading_items_active_position
+            ON reading_items (is_archived, position, id)",
+        "CREATE TABLE IF NOT EXISTS reading_acknowledgements (
+            item_id TEXT NOT NULL,
+            occurrence_date TEXT NOT NULL,
+            read_at_millis INTEGER,
+            PRIMARY KEY (item_id, occurrence_date)
+        )",
+        "CREATE TABLE IF NOT EXISTS journal_entries (
+            id TEXT PRIMARY KEY,
+            date TEXT NOT NULL,
+            text TEXT NOT NULL,
+            routine_id TEXT,
+            plan_id TEXT,
+            session_id TEXT,
+            created_at_millis INTEGER NOT NULL,
+            updated_at_millis INTEGER NOT NULL
+        )",
+        "CREATE INDEX IF NOT EXISTS idx_journal_entries_date
+            ON journal_entries (date DESC, created_at_millis DESC, id ASC)",
+        "CREATE TABLE IF NOT EXISTS reminder_schedules (
+            id TEXT PRIMARY KEY,
+            target_kind TEXT NOT NULL,
+            target_id TEXT,
+            label TEXT,
+            start_date TEXT NOT NULL,
+            minute_of_day INTEGER NOT NULL,
+            rule_kind TEXT NOT NULL,
+            days_of_week TEXT NOT NULL,
+            is_enabled INTEGER NOT NULL DEFAULT 1,
+            created_at_millis INTEGER NOT NULL,
+            updated_at_millis INTEGER NOT NULL
+        )",
+        "CREATE TABLE IF NOT EXISTS reminder_occurrences (
+            schedule_id TEXT NOT NULL,
+            occurrence_date TEXT NOT NULL,
+            status TEXT NOT NULL,
+            snoozed_until_millis INTEGER,
+            delivered_at_millis INTEGER,
+            updated_at_millis INTEGER NOT NULL,
+            PRIMARY KEY (schedule_id, occurrence_date)
+        )",
+        "CREATE INDEX IF NOT EXISTS idx_reminder_occurrences_date
+            ON reminder_occurrences (occurrence_date DESC, status)",
+        "CREATE TABLE IF NOT EXISTS timer_target_notifications (
+            session_id TEXT PRIMARY KEY,
+            notified_at_millis INTEGER NOT NULL
         )",
     ];
 
@@ -499,6 +762,51 @@ pub async fn load_app_data_from_pool(pool: &SqlitePool) -> Result<AppData, Strin
     .await
     .map_err(|error| format!("Failed to load daily memos: {error}"))?;
 
+    let reading_rows = sqlx::query_as::<_, ReadingItemRow>(
+        "SELECT id, title, source, original_text, translation, schedule_kind,
+                days_of_week, scheduled_minutes_after_midnight, position,
+                is_archived, created_at_millis, updated_at_millis
+         FROM reading_items ORDER BY is_archived ASC, position ASC, id ASC",
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(|error| format!("Failed to load reading items: {error}"))?;
+
+    let reading_acknowledgement_rows = sqlx::query_as::<_, ReadingAcknowledgementRow>(
+        "SELECT item_id, occurrence_date, read_at_millis
+         FROM reading_acknowledgements ORDER BY occurrence_date DESC, item_id ASC",
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(|error| format!("Failed to load reading history: {error}"))?;
+
+    let journal_rows = sqlx::query_as::<_, JournalEntryRow>(
+        "SELECT id, date, text, routine_id, plan_id, session_id,
+                created_at_millis, updated_at_millis
+         FROM journal_entries ORDER BY date DESC, created_at_millis DESC, id ASC",
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(|error| format!("Failed to load journal entries: {error}"))?;
+
+    let reminder_schedule_rows = sqlx::query_as::<_, ReminderScheduleRow>(
+        "SELECT id, target_kind, target_id, label, start_date, minute_of_day,
+                rule_kind, days_of_week, is_enabled, created_at_millis, updated_at_millis
+         FROM reminder_schedules ORDER BY start_date ASC, minute_of_day ASC, id ASC",
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(|error| format!("Failed to load reminder schedules: {error}"))?;
+
+    let reminder_occurrence_rows = sqlx::query_as::<_, ReminderOccurrenceRow>(
+        "SELECT schedule_id, occurrence_date, status, snoozed_until_millis,
+                delivered_at_millis, updated_at_millis
+         FROM reminder_occurrences ORDER BY occurrence_date DESC, schedule_id ASC",
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(|error| format!("Failed to load reminder states: {error}"))?;
+
     let tasks = task_rows
         .into_iter()
         .map(task_from_row)
@@ -542,6 +850,26 @@ pub async fn load_app_data_from_pool(pool: &SqlitePool) -> Result<AppData, Strin
                 updated_at: row.updated_at,
             })
             .collect(),
+        reading_items: reading_rows
+            .into_iter()
+            .map(reading_item_from_row)
+            .collect::<Result<Vec<_>, _>>()?,
+        reading_acknowledgements: reading_acknowledgement_rows
+            .into_iter()
+            .map(reading_acknowledgement_from_row)
+            .collect::<Result<Vec<_>, _>>()?,
+        journal_entries: journal_rows
+            .into_iter()
+            .map(journal_entry_from_row)
+            .collect::<Result<Vec<_>, _>>()?,
+        reminder_schedules: reminder_schedule_rows
+            .into_iter()
+            .map(reminder_schedule_from_row)
+            .collect::<Result<Vec<_>, _>>()?,
+        reminder_occurrences: reminder_occurrence_rows
+            .into_iter()
+            .map(reminder_occurrence_from_row)
+            .collect::<Result<Vec<_>, _>>()?,
     })
 }
 
@@ -570,6 +898,293 @@ fn task_from_row(row: TaskRow) -> Result<TaskRecord, String> {
         is_active: row.is_active != 0,
         created_at: row.created_at,
     })
+}
+
+fn reading_item_from_row(row: ReadingItemRow) -> Result<ReadingItemRecord, String> {
+    let days_of_week = serde_json::from_str::<Vec<String>>(&row.days_of_week)
+        .map_err(|error| format!("Failed to decode reading recurrence: {error}"))?;
+    Ok(ReadingItemRecord {
+        id: row.id,
+        title: row.title,
+        source: row.source,
+        original_text: row.original_text,
+        translation: row.translation,
+        schedule_kind: row.schedule_kind,
+        days_of_week,
+        scheduled_minutes_after_midnight: row
+            .scheduled_minutes_after_midnight
+            .map(u16::try_from)
+            .transpose()
+            .map_err(|_| "Reading time is outside the supported range".to_owned())?,
+        position: u32::try_from(row.position)
+            .map_err(|_| "Reading item position is invalid".to_owned())?,
+        is_archived: row.is_archived != 0,
+        created_at_millis: row.created_at_millis,
+        updated_at_millis: row.updated_at_millis,
+    })
+}
+
+fn reading_acknowledgement_from_row(
+    row: ReadingAcknowledgementRow,
+) -> Result<ReadingAcknowledgementRecord, String> {
+    LocalDate::parse(&row.occurrence_date).map_err(|error| error.to_string())?;
+    Ok(ReadingAcknowledgementRecord {
+        item_id: row.item_id,
+        date: row.occurrence_date,
+        read_at_millis: row.read_at_millis,
+    })
+}
+
+fn journal_entry_from_row(row: JournalEntryRow) -> Result<JournalEntryRecord, String> {
+    let record = JournalEntryRecord {
+        id: row.id,
+        date: row.date,
+        text: row.text,
+        routine_id: row.routine_id,
+        plan_id: row.plan_id,
+        session_id: row.session_id,
+        created_at_millis: row.created_at_millis,
+        updated_at_millis: row.updated_at_millis,
+    };
+    journal_entry_from_record(&record)?;
+    Ok(record)
+}
+
+fn journal_entry_from_record(record: &JournalEntryRecord) -> Result<JournalEntry, String> {
+    let id = JournalEntryId::new(record.id.clone()).map_err(|error| error.to_string())?;
+    let date = LocalDate::parse(&record.date).map_err(|error| error.to_string())?;
+    JournalEntry::new(JournalEntryInput {
+        id,
+        date,
+        text: record.text.clone(),
+        routine_id: record.routine_id.clone(),
+        plan_id: record.plan_id.clone(),
+        session_id: record.session_id.clone(),
+        created_at: Timestamp::from_unix_millis(record.created_at_millis),
+        updated_at: Timestamp::from_unix_millis(record.updated_at_millis),
+    })
+    .map_err(|error| error.to_string())
+}
+
+fn journal_entry_to_record(entry: &JournalEntry) -> JournalEntryRecord {
+    JournalEntryRecord {
+        id: entry.id().to_string(),
+        date: entry.date().to_string(),
+        text: entry.text().to_owned(),
+        routine_id: entry.routine_id().map(str::to_owned),
+        plan_id: entry.plan_id().map(str::to_owned),
+        session_id: entry.session_id().map(str::to_owned),
+        created_at_millis: entry.created_at().unix_millis(),
+        updated_at_millis: entry.updated_at().unix_millis(),
+    }
+}
+
+fn reminder_schedule_from_row(row: ReminderScheduleRow) -> Result<ReminderScheduleRecord, String> {
+    let days_of_week = serde_json::from_str::<Vec<String>>(&row.days_of_week)
+        .map_err(|error| format!("Failed to decode reminder recurrence: {error}"))?;
+    let record = ReminderScheduleRecord {
+        id: row.id,
+        target_kind: row.target_kind,
+        target_id: row.target_id,
+        label: row.label,
+        start_date: row.start_date,
+        minute_of_day: u16::try_from(row.minute_of_day)
+            .map_err(|_| "Reminder time is outside the supported range".to_owned())?,
+        rule_kind: row.rule_kind,
+        days_of_week,
+        is_enabled: row.is_enabled != 0,
+        created_at_millis: row.created_at_millis,
+        updated_at_millis: row.updated_at_millis,
+    };
+    reminder_schedule_from_record(&record)?;
+    Ok(record)
+}
+
+fn reminder_schedule_from_record(
+    record: &ReminderScheduleRecord,
+) -> Result<ReminderSchedule, String> {
+    let id = ReminderId::new(record.id.clone()).map_err(|error| error.to_string())?;
+    let target_kind = match record.target_kind.as_str() {
+        "routine" => ReminderTargetKind::Routine,
+        "plan" => ReminderTargetKind::Plan,
+        "reading" => ReminderTargetKind::Reading,
+        "review" => ReminderTargetKind::Review,
+        "custom" => ReminderTargetKind::Custom,
+        _ => return Err("Reminder target type is invalid".to_owned()),
+    };
+    let start_date = LocalDate::parse(&record.start_date).map_err(|error| error.to_string())?;
+    let rule = match record.rule_kind.as_str() {
+        "once" => ReminderRule::Once,
+        "daily" => ReminderRule::Daily,
+        "weekdays" => ReminderRule::Weekdays(
+            record
+                .days_of_week
+                .iter()
+                .map(|day| weekday_from_record(day))
+                .collect::<Result<Vec<_>, _>>()?,
+        ),
+        _ => return Err("Reminder recurrence type is invalid".to_owned()),
+    };
+    ReminderSchedule::new(ReminderScheduleInput {
+        id,
+        target_kind,
+        target_id: record.target_id.clone(),
+        label: record.label.clone(),
+        start_date,
+        minute_of_day: record.minute_of_day,
+        rule,
+        enabled: record.is_enabled,
+        created_at: Timestamp::from_unix_millis(record.created_at_millis),
+        updated_at: Timestamp::from_unix_millis(record.updated_at_millis),
+    })
+    .map_err(|error| error.to_string())
+}
+
+fn reminder_schedule_to_record(schedule: &ReminderSchedule) -> ReminderScheduleRecord {
+    ReminderScheduleRecord {
+        id: schedule.id().to_string(),
+        target_kind: match schedule.target_kind() {
+            ReminderTargetKind::Routine => "routine",
+            ReminderTargetKind::Plan => "plan",
+            ReminderTargetKind::Reading => "reading",
+            ReminderTargetKind::Review => "review",
+            ReminderTargetKind::Custom => "custom",
+        }
+        .to_owned(),
+        target_id: schedule.target_id().map(str::to_owned),
+        label: schedule.label().map(str::to_owned),
+        start_date: schedule.start_date().to_string(),
+        minute_of_day: schedule.minute_of_day(),
+        rule_kind: match schedule.rule() {
+            ReminderRule::Once => "once",
+            ReminderRule::Daily => "daily",
+            ReminderRule::Weekdays(_) => "weekdays",
+        }
+        .to_owned(),
+        days_of_week: match schedule.rule() {
+            ReminderRule::Weekdays(days) => days
+                .iter()
+                .copied()
+                .map(weekday_to_record)
+                .map(str::to_owned)
+                .collect(),
+            _ => Vec::new(),
+        },
+        is_enabled: schedule.is_enabled(),
+        created_at_millis: schedule.created_at().unix_millis(),
+        updated_at_millis: schedule.updated_at().unix_millis(),
+    }
+}
+
+fn reminder_occurrence_from_row(
+    row: ReminderOccurrenceRow,
+) -> Result<ReminderOccurrenceRecord, String> {
+    ReminderId::new(row.schedule_id.clone()).map_err(|error| error.to_string())?;
+    LocalDate::parse(&row.occurrence_date).map_err(|error| error.to_string())?;
+    reminder_occurrence_state(&row.status)?;
+    Ok(ReminderOccurrenceRecord {
+        schedule_id: row.schedule_id,
+        date: row.occurrence_date,
+        status: row.status,
+        snoozed_until_millis: row.snoozed_until_millis,
+        delivered_at_millis: row.delivered_at_millis,
+        updated_at_millis: row.updated_at_millis,
+    })
+}
+
+fn reminder_occurrence_state(value: &str) -> Result<ReminderOccurrenceState, String> {
+    match value {
+        "scheduled" => Ok(ReminderOccurrenceState::Scheduled),
+        "claimed" => Ok(ReminderOccurrenceState::Claimed),
+        "delivered" => Ok(ReminderOccurrenceState::Delivered),
+        "delayed" => Ok(ReminderOccurrenceState::DeliveredDelayed),
+        "missed" => Ok(ReminderOccurrenceState::Missed),
+        "permissionDenied" => Ok(ReminderOccurrenceState::PermissionDenied),
+        "cancelled" => Ok(ReminderOccurrenceState::Cancelled),
+        _ => Err("Reminder occurrence state is invalid".to_owned()),
+    }
+}
+
+fn reading_item_from_record(record: &ReadingItemRecord) -> Result<ReadingItem, String> {
+    let id = ReadingItemId::new(record.id.clone()).map_err(|error| error.to_string())?;
+    let schedule = match record.schedule_kind.as_str() {
+        "daily" => ReadingSchedule::Daily,
+        "weekdays" => ReadingSchedule::weekdays(
+            record
+                .days_of_week
+                .iter()
+                .map(|day| weekday_from_record(day))
+                .collect::<Result<Vec<_>, _>>()?,
+        )
+        .map_err(|error| error.to_string())?,
+        _ => return Err("Reading recurrence type is invalid".to_owned()),
+    };
+    ReadingItem::new(ReadingItemInput {
+        id,
+        title: record.title.clone(),
+        source: record.source.clone(),
+        original_text: record.original_text.clone(),
+        translation: record.translation.clone(),
+        schedule,
+        scheduled_minutes_after_midnight: record.scheduled_minutes_after_midnight,
+        position: record.position,
+        archived: record.is_archived,
+        created_at: Timestamp::from_unix_millis(record.created_at_millis),
+        updated_at: Timestamp::from_unix_millis(record.updated_at_millis),
+    })
+    .map_err(|error| error.to_string())
+}
+
+fn weekday_from_record(value: &str) -> Result<Weekday, String> {
+    match value {
+        "Mon" => Ok(Weekday::Mon),
+        "Tue" => Ok(Weekday::Tue),
+        "Wed" => Ok(Weekday::Wed),
+        "Thu" => Ok(Weekday::Thu),
+        "Fri" => Ok(Weekday::Fri),
+        "Sat" => Ok(Weekday::Sat),
+        "Sun" => Ok(Weekday::Sun),
+        _ => Err("Reading weekday is invalid".to_owned()),
+    }
+}
+
+fn weekday_to_record(value: Weekday) -> &'static str {
+    match value {
+        Weekday::Mon => "Mon",
+        Weekday::Tue => "Tue",
+        Weekday::Wed => "Wed",
+        Weekday::Thu => "Thu",
+        Weekday::Fri => "Fri",
+        Weekday::Sat => "Sat",
+        Weekday::Sun => "Sun",
+    }
+}
+
+fn reading_item_to_record(item: &ReadingItem) -> ReadingItemRecord {
+    ReadingItemRecord {
+        id: item.id().to_string(),
+        title: item.title().map(str::to_owned),
+        source: item.source().map(str::to_owned),
+        original_text: item.original_text().to_owned(),
+        translation: item.translation().map(str::to_owned),
+        schedule_kind: match item.schedule() {
+            ReadingSchedule::Daily => "daily".to_owned(),
+            ReadingSchedule::Weekdays(_) => "weekdays".to_owned(),
+        },
+        days_of_week: item
+            .schedule()
+            .weekdays_list()
+            .iter()
+            .copied()
+            .map(weekday_to_record)
+            .map(str::to_owned)
+            .collect(),
+        scheduled_minutes_after_midnight: item.scheduled_minutes_after_midnight(),
+        position: item.position(),
+        is_archived: item.is_archived(),
+        created_at_millis: item.created_at().unix_millis(),
+        updated_at_millis: item.updated_at().unix_millis(),
+    }
 }
 
 fn time_entry_from_row(row: TimeEntryRow) -> Result<TimeEntryRecord, String> {
@@ -620,6 +1235,44 @@ pub async fn load_app_data(database: State<'_, SqlitePool>) -> Result<AppData, S
     let pool = database.inner().clone();
     initialize_schema(&pool).await?;
     load_app_data_from_pool(&pool).await
+}
+
+#[tauri::command]
+pub async fn get_reading_due(
+    database: State<'_, SqlitePool>,
+    date: String,
+) -> Result<Vec<ReadingDueRecord>, String> {
+    let pool = database.inner().clone();
+    let date = LocalDate::parse(&date).map_err(|error| error.to_string())?;
+    let data = load_app_data_from_pool(&pool).await?;
+    let items = data
+        .reading_items
+        .iter()
+        .map(reading_item_from_record)
+        .collect::<Result<Vec<_>, _>>()?;
+    let acknowledgements = data
+        .reading_acknowledgements
+        .iter()
+        .map(|record| {
+            let item_id =
+                ReadingItemId::new(record.item_id.clone()).map_err(|error| error.to_string())?;
+            let date = LocalDate::parse(&record.date).map_err(|error| error.to_string())?;
+            Ok(ReadingAcknowledgement::new(
+                item_id,
+                date,
+                record.read_at_millis.map(Timestamp::from_unix_millis),
+            ))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    Ok(
+        frilday_core::reading_due_on_date(&items, &acknowledgements, date)
+            .into_iter()
+            .map(|due| ReadingDueRecord {
+                item: reading_item_to_record(due.item),
+                is_read: due.is_read,
+            })
+            .collect(),
+    )
 }
 
 async fn set_meta(
@@ -686,6 +1339,11 @@ async fn has_existing_data(pool: &SqlitePool) -> Result<bool, String> {
         "SELECT EXISTS(SELECT 1 FROM plans LIMIT 1)",
         "SELECT EXISTS(SELECT 1 FROM time_entries LIMIT 1)",
         "SELECT EXISTS(SELECT 1 FROM task_daily_memos LIMIT 1)",
+        "SELECT EXISTS(SELECT 1 FROM reading_items LIMIT 1)",
+        "SELECT EXISTS(SELECT 1 FROM reading_acknowledgements LIMIT 1)",
+        "SELECT EXISTS(SELECT 1 FROM journal_entries LIMIT 1)",
+        "SELECT EXISTS(SELECT 1 FROM reminder_schedules LIMIT 1)",
+        "SELECT EXISTS(SELECT 1 FROM reminder_occurrences LIMIT 1)",
     ] {
         let has_rows: i64 = sqlx::query_scalar(statement)
             .fetch_one(pool)
@@ -995,6 +1653,256 @@ async fn insert_memo_if_absent(
     .map_err(|error| format!("Failed to import daily memo: {error}"))
 }
 
+async fn insert_reading_item(
+    executor: &mut Transaction<'_, Sqlite>,
+    item: &ReadingItemRecord,
+) -> Result<(), String> {
+    let normalized = reading_item_to_record(&reading_item_from_record(item)?);
+    let days_of_week = serde_json::to_string(&normalized.days_of_week)
+        .map_err(|error| format!("Failed to encode reading recurrence: {error}"))?;
+    sqlx::query(
+        "INSERT INTO reading_items (
+            id, title, source, original_text, translation, schedule_kind, days_of_week,
+            scheduled_minutes_after_midnight, position, is_archived,
+            created_at_millis, updated_at_millis
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+            title = excluded.title,
+            source = excluded.source,
+            original_text = excluded.original_text,
+            translation = excluded.translation,
+            schedule_kind = excluded.schedule_kind,
+            days_of_week = excluded.days_of_week,
+            scheduled_minutes_after_midnight = excluded.scheduled_minutes_after_midnight,
+            position = excluded.position,
+            is_archived = excluded.is_archived,
+            updated_at_millis = excluded.updated_at_millis",
+    )
+    .bind(&normalized.id)
+    .bind(&normalized.title)
+    .bind(&normalized.source)
+    .bind(&normalized.original_text)
+    .bind(&normalized.translation)
+    .bind(&normalized.schedule_kind)
+    .bind(days_of_week)
+    .bind(normalized.scheduled_minutes_after_midnight.map(i64::from))
+    .bind(i64::from(normalized.position))
+    .bind(if normalized.is_archived { 1_i64 } else { 0_i64 })
+    .bind(normalized.created_at_millis)
+    .bind(normalized.updated_at_millis)
+    .execute(&mut **executor)
+    .await
+    .map(|_| ())
+    .map_err(|error| format!("Failed to save reading item: {error}"))
+}
+
+async fn insert_reading_item_if_absent(
+    executor: &mut Transaction<'_, Sqlite>,
+    item: &ReadingItemRecord,
+) -> Result<(), String> {
+    let normalized = reading_item_to_record(&reading_item_from_record(item)?);
+    let days_of_week = serde_json::to_string(&normalized.days_of_week)
+        .map_err(|error| format!("Failed to encode reading recurrence: {error}"))?;
+    sqlx::query(
+        "INSERT INTO reading_items (
+            id, title, source, original_text, translation, schedule_kind, days_of_week,
+            scheduled_minutes_after_midnight, position, is_archived,
+            created_at_millis, updated_at_millis
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO NOTHING",
+    )
+    .bind(&normalized.id)
+    .bind(&normalized.title)
+    .bind(&normalized.source)
+    .bind(&normalized.original_text)
+    .bind(&normalized.translation)
+    .bind(&normalized.schedule_kind)
+    .bind(days_of_week)
+    .bind(normalized.scheduled_minutes_after_midnight.map(i64::from))
+    .bind(i64::from(normalized.position))
+    .bind(if normalized.is_archived { 1_i64 } else { 0_i64 })
+    .bind(normalized.created_at_millis)
+    .bind(normalized.updated_at_millis)
+    .execute(&mut **executor)
+    .await
+    .map(|_| ())
+    .map_err(|error| format!("Failed to import reading item: {error}"))
+}
+
+async fn insert_reading_acknowledgement_if_absent(
+    executor: &mut Transaction<'_, Sqlite>,
+    acknowledgement: &ReadingAcknowledgementRecord,
+) -> Result<(), String> {
+    ReadingItemId::new(acknowledgement.item_id.clone()).map_err(|error| error.to_string())?;
+    LocalDate::parse(&acknowledgement.date).map_err(|error| error.to_string())?;
+    sqlx::query(
+        "INSERT INTO reading_acknowledgements (item_id, occurrence_date, read_at_millis)
+         VALUES (?, ?, ?) ON CONFLICT(item_id, occurrence_date) DO NOTHING",
+    )
+    .bind(&acknowledgement.item_id)
+    .bind(&acknowledgement.date)
+    .bind(acknowledgement.read_at_millis)
+    .execute(&mut **executor)
+    .await
+    .map(|_| ())
+    .map_err(|error| format!("Failed to import reading history: {error}"))
+}
+
+async fn insert_journal_entry(
+    executor: &mut Transaction<'_, Sqlite>,
+    entry: &JournalEntryRecord,
+) -> Result<(), String> {
+    let normalized = journal_entry_to_record(&journal_entry_from_record(entry)?);
+    sqlx::query(
+        "INSERT INTO journal_entries (
+            id, date, text, routine_id, plan_id, session_id,
+            created_at_millis, updated_at_millis
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+            date = excluded.date,
+            text = excluded.text,
+            routine_id = excluded.routine_id,
+            plan_id = excluded.plan_id,
+            session_id = excluded.session_id,
+            updated_at_millis = excluded.updated_at_millis",
+    )
+    .bind(&normalized.id)
+    .bind(&normalized.date)
+    .bind(&normalized.text)
+    .bind(&normalized.routine_id)
+    .bind(&normalized.plan_id)
+    .bind(&normalized.session_id)
+    .bind(normalized.created_at_millis)
+    .bind(normalized.updated_at_millis)
+    .execute(&mut **executor)
+    .await
+    .map(|_| ())
+    .map_err(|error| format!("Failed to save journal entry: {error}"))
+}
+
+async fn insert_journal_entry_if_absent(
+    executor: &mut Transaction<'_, Sqlite>,
+    entry: &JournalEntryRecord,
+) -> Result<(), String> {
+    let normalized = journal_entry_to_record(&journal_entry_from_record(entry)?);
+    sqlx::query(
+        "INSERT INTO journal_entries (
+            id, date, text, routine_id, plan_id, session_id,
+            created_at_millis, updated_at_millis
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING",
+    )
+    .bind(&normalized.id)
+    .bind(&normalized.date)
+    .bind(&normalized.text)
+    .bind(&normalized.routine_id)
+    .bind(&normalized.plan_id)
+    .bind(&normalized.session_id)
+    .bind(normalized.created_at_millis)
+    .bind(normalized.updated_at_millis)
+    .execute(&mut **executor)
+    .await
+    .map(|_| ())
+    .map_err(|error| format!("Failed to import journal entry: {error}"))
+}
+
+async fn insert_reminder_schedule(
+    executor: &mut Transaction<'_, Sqlite>,
+    schedule: &ReminderScheduleRecord,
+    import_only: bool,
+) -> Result<(), String> {
+    let normalized = reminder_schedule_to_record(&reminder_schedule_from_record(schedule)?);
+    let days_of_week = serde_json::to_string(&normalized.days_of_week)
+        .map_err(|error| format!("Failed to encode reminder recurrence: {error}"))?;
+    let query = if import_only {
+        "INSERT INTO reminder_schedules (
+            id, target_kind, target_id, label, start_date, minute_of_day,
+            rule_kind, days_of_week, is_enabled, created_at_millis, updated_at_millis
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING"
+    } else {
+        "INSERT INTO reminder_schedules (
+            id, target_kind, target_id, label, start_date, minute_of_day,
+            rule_kind, days_of_week, is_enabled, created_at_millis, updated_at_millis
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+            target_kind = excluded.target_kind,
+            target_id = excluded.target_id,
+            label = excluded.label,
+            start_date = excluded.start_date,
+            minute_of_day = excluded.minute_of_day,
+            rule_kind = excluded.rule_kind,
+            days_of_week = excluded.days_of_week,
+            is_enabled = excluded.is_enabled,
+            updated_at_millis = excluded.updated_at_millis"
+    };
+    sqlx::query(query)
+        .bind(&normalized.id)
+        .bind(&normalized.target_kind)
+        .bind(&normalized.target_id)
+        .bind(&normalized.label)
+        .bind(&normalized.start_date)
+        .bind(i64::from(normalized.minute_of_day))
+        .bind(&normalized.rule_kind)
+        .bind(days_of_week)
+        .bind(if normalized.is_enabled { 1_i64 } else { 0_i64 })
+        .bind(normalized.created_at_millis)
+        .bind(normalized.updated_at_millis)
+        .execute(&mut **executor)
+        .await
+        .map(|_| ())
+        .map_err(|error| format!("Failed to save reminder schedule: {error}"))
+}
+
+async fn insert_reminder_schedule_if_absent(
+    executor: &mut Transaction<'_, Sqlite>,
+    schedule: &ReminderScheduleRecord,
+) -> Result<(), String> {
+    insert_reminder_schedule(executor, schedule, true).await
+}
+
+async fn insert_reminder_occurrence(
+    executor: &mut Transaction<'_, Sqlite>,
+    occurrence: &ReminderOccurrenceRecord,
+    import_only: bool,
+) -> Result<(), String> {
+    ReminderId::new(occurrence.schedule_id.clone()).map_err(|error| error.to_string())?;
+    LocalDate::parse(&occurrence.date).map_err(|error| error.to_string())?;
+    reminder_occurrence_state(&occurrence.status)?;
+    let query = if import_only {
+        "INSERT INTO reminder_occurrences (
+            schedule_id, occurrence_date, status, snoozed_until_millis,
+            delivered_at_millis, updated_at_millis
+         ) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(schedule_id, occurrence_date) DO NOTHING"
+    } else {
+        "INSERT INTO reminder_occurrences (
+            schedule_id, occurrence_date, status, snoozed_until_millis,
+            delivered_at_millis, updated_at_millis
+         ) VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(schedule_id, occurrence_date) DO UPDATE SET
+            status = excluded.status,
+            snoozed_until_millis = excluded.snoozed_until_millis,
+            delivered_at_millis = excluded.delivered_at_millis,
+            updated_at_millis = excluded.updated_at_millis"
+    };
+    sqlx::query(query)
+        .bind(&occurrence.schedule_id)
+        .bind(&occurrence.date)
+        .bind(&occurrence.status)
+        .bind(occurrence.snoozed_until_millis)
+        .bind(occurrence.delivered_at_millis)
+        .bind(occurrence.updated_at_millis)
+        .execute(&mut **executor)
+        .await
+        .map(|_| ())
+        .map_err(|error| format!("Failed to save reminder state: {error}"))
+}
+
+async fn insert_reminder_occurrence_if_absent(
+    executor: &mut Transaction<'_, Sqlite>,
+    occurrence: &ReminderOccurrenceRecord,
+) -> Result<(), String> {
+    insert_reminder_occurrence(executor, occurrence, true).await
+}
+
 async fn import_app_data(
     pool: &SqlitePool,
     data: &AppData,
@@ -1028,6 +1936,21 @@ async fn import_app_data(
     for memo in &data.task_daily_memos {
         insert_memo_if_absent(&mut transaction, memo).await?;
     }
+    for item in &data.reading_items {
+        insert_reading_item_if_absent(&mut transaction, item).await?;
+    }
+    for acknowledgement in &data.reading_acknowledgements {
+        insert_reading_acknowledgement_if_absent(&mut transaction, acknowledgement).await?;
+    }
+    for entry in &data.journal_entries {
+        insert_journal_entry_if_absent(&mut transaction, entry).await?;
+    }
+    for schedule in &data.reminder_schedules {
+        insert_reminder_schedule_if_absent(&mut transaction, schedule).await?;
+    }
+    for occurrence in &data.reminder_occurrences {
+        insert_reminder_occurrence_if_absent(&mut transaction, occurrence).await?;
+    }
     set_meta(&mut transaction, LEGACY_STORAGE_MIGRATION_KEY, "1").await?;
     transaction
         .commit()
@@ -1040,7 +1963,12 @@ async fn import_app_data(
         imported: !data.tasks.is_empty()
             || !data.completions.is_empty()
             || !data.time_entries.is_empty()
-            || !data.task_daily_memos.is_empty(),
+            || !data.task_daily_memos.is_empty()
+            || !data.reading_items.is_empty()
+            || !data.reading_acknowledgements.is_empty()
+            || !data.journal_entries.is_empty()
+            || !data.reminder_schedules.is_empty()
+            || !data.reminder_occurrences.is_empty(),
         skipped_existing_data,
     })
 }
@@ -1184,7 +2112,6 @@ pub async fn delete_task(database: State<'_, SqlitePool>, task_id: String) -> Re
     for statement in [
         "DELETE FROM completions WHERE task_id = ?",
         "DELETE FROM time_entries WHERE task_id = ?",
-        "DELETE FROM task_daily_memos WHERE task_id = ?",
     ] {
         sqlx::query(statement)
             .bind(&task_id)
@@ -1281,6 +2208,690 @@ pub async fn save_task_daily_memo(
 }
 
 #[tauri::command]
+pub async fn save_journal_entry(
+    database: State<'_, SqlitePool>,
+    entry: JournalEntryRecord,
+) -> Result<(), String> {
+    let pool = database.inner().clone();
+    let mut transaction = pool
+        .begin()
+        .await
+        .map_err(|error| format!("Failed to begin journal transaction: {error}"))?;
+    insert_journal_entry(&mut transaction, &entry).await?;
+    transaction
+        .commit()
+        .await
+        .map_err(|error| format!("Failed to save journal transaction: {error}"))
+}
+
+#[tauri::command]
+pub async fn delete_journal_entry(
+    database: State<'_, SqlitePool>,
+    request: JournalEntryDeleteRequest,
+) -> Result<(), String> {
+    let pool = database.inner().clone();
+    let entry_id = JournalEntryId::new(request.entry_id).map_err(|error| error.to_string())?;
+    sqlx::query("DELETE FROM journal_entries WHERE id = ?")
+        .bind(entry_id.as_str())
+        .execute(&pool)
+        .await
+        .map(|_| ())
+        .map_err(|error| format!("Failed to delete journal entry: {error}"))
+}
+
+#[tauri::command]
+pub async fn save_reminder_schedule(
+    database: State<'_, SqlitePool>,
+    schedule: ReminderScheduleRecord,
+) -> Result<(), String> {
+    let pool = database.inner().clone();
+    let mut transaction = pool
+        .begin()
+        .await
+        .map_err(|error| format!("Failed to begin reminder transaction: {error}"))?;
+    insert_reminder_schedule(&mut transaction, &schedule, false).await?;
+    sqlx::query(
+        "DELETE FROM reminder_occurrences
+         WHERE schedule_id = ? AND status IN ('scheduled', 'claimed')",
+    )
+    .bind(&schedule.id)
+    .execute(&mut *transaction)
+    .await
+    .map_err(|error| format!("Failed to reschedule reminder occurrences: {error}"))?;
+    transaction
+        .commit()
+        .await
+        .map_err(|error| format!("Failed to save reminder schedule: {error}"))
+}
+
+#[tauri::command]
+pub async fn cancel_reminder_schedule(
+    database: State<'_, SqlitePool>,
+    request: ReminderOccurrenceRequest,
+) -> Result<(), String> {
+    let pool = database.inner().clone();
+    let schedule_id =
+        ReminderId::new(request.schedule_id.clone()).map_err(|error| error.to_string())?;
+    LocalDate::parse(&request.date).map_err(|error| error.to_string())?;
+    let mut transaction = pool
+        .begin()
+        .await
+        .map_err(|error| format!("Failed to begin reminder cancellation: {error}"))?;
+    sqlx::query("UPDATE reminder_schedules SET is_enabled = 0 WHERE id = ?")
+        .bind(schedule_id.as_str())
+        .execute(&mut *transaction)
+        .await
+        .map_err(|error| format!("Failed to cancel reminder schedule: {error}"))?;
+    sqlx::query(
+        "UPDATE reminder_occurrences SET status = 'cancelled'
+         WHERE schedule_id = ? AND occurrence_date = ? AND status IN ('scheduled', 'claimed')",
+    )
+    .bind(schedule_id.as_str())
+    .bind(&request.date)
+    .execute(&mut *transaction)
+    .await
+    .map_err(|error| format!("Failed to cancel reminder occurrence: {error}"))?;
+    transaction
+        .commit()
+        .await
+        .map_err(|error| format!("Failed to commit reminder cancellation: {error}"))
+}
+
+#[tauri::command]
+pub async fn snooze_reminder_occurrence(
+    database: State<'_, SqlitePool>,
+    request: ReminderSnoozeRequest,
+) -> Result<(), String> {
+    let pool = database.inner().clone();
+    let schedule_id = ReminderId::new(request.schedule_id).map_err(|error| error.to_string())?;
+    LocalDate::parse(&request.date).map_err(|error| error.to_string())?;
+    let result = sqlx::query(
+        "UPDATE reminder_occurrences
+         SET status = 'scheduled', snoozed_until_millis = ?, delivered_at_millis = NULL,
+             updated_at_millis = ?
+         WHERE schedule_id = ? AND occurrence_date = ? AND status != 'cancelled'",
+    )
+    .bind(request.snoozed_until_millis)
+    .bind(request.snoozed_until_millis)
+    .bind(schedule_id.as_str())
+    .bind(&request.date)
+    .execute(&pool)
+    .await
+    .map_err(|error| format!("Failed to snooze reminder: {error}"))?;
+    if result.rows_affected() == 0 {
+        return Err("Reminder occurrence was not found or was cancelled".to_owned());
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn complete_reminder_notification(
+    database: State<'_, SqlitePool>,
+    request: ReminderOccurrenceRequest,
+    permission_granted: bool,
+    delayed: bool,
+    now_millis: i64,
+) -> Result<(), String> {
+    let pool = database.inner().clone();
+    complete_reminder_notification_in_pool(&pool, &request, permission_granted, delayed, now_millis)
+        .await
+}
+
+#[tauri::command]
+pub async fn claim_timer_target_notification(
+    database: State<'_, SqlitePool>,
+    session_id: String,
+    now_millis: i64,
+) -> Result<bool, String> {
+    let pool = database.inner().clone();
+    claim_timer_target_notification_in_pool(&pool, &session_id, now_millis).await
+}
+
+async fn claim_timer_target_notification_in_pool(
+    pool: &SqlitePool,
+    session_id: &str,
+    now_millis: i64,
+) -> Result<bool, String> {
+    let session_id = session_id.trim();
+    if session_id.is_empty() || session_id.chars().count() > 160 {
+        return Err("Timer session identity is invalid".to_owned());
+    }
+    let result = sqlx::query(
+        "INSERT OR IGNORE INTO timer_target_notifications (session_id, notified_at_millis)
+         VALUES (?, ?)",
+    )
+    .bind(session_id)
+    .bind(now_millis)
+    .execute(pool)
+    .await
+    .map_err(|error| format!("Failed to record timer target notification: {error}"))?;
+    Ok(result.rows_affected() == 1)
+}
+
+async fn complete_reminder_notification_in_pool(
+    pool: &SqlitePool,
+    request: &ReminderOccurrenceRequest,
+    permission_granted: bool,
+    delayed: bool,
+    now_millis: i64,
+) -> Result<(), String> {
+    let schedule_id =
+        ReminderId::new(request.schedule_id.clone()).map_err(|error| error.to_string())?;
+    LocalDate::parse(&request.date).map_err(|error| error.to_string())?;
+    let status = if permission_granted {
+        if delayed {
+            "delayed"
+        } else {
+            "delivered"
+        }
+    } else {
+        "permissionDenied"
+    };
+    let result = sqlx::query(
+        "UPDATE reminder_occurrences
+         SET status = ?, delivered_at_millis = ?, updated_at_millis = ?
+         WHERE schedule_id = ? AND occurrence_date = ? AND status = 'claimed'",
+    )
+    .bind(status)
+    .bind(if permission_granted {
+        Some(now_millis)
+    } else {
+        None
+    })
+    .bind(now_millis)
+    .bind(schedule_id.as_str())
+    .bind(&request.date)
+    .execute(pool)
+    .await
+    .map_err(|error| format!("Failed to record reminder delivery: {error}"))?;
+    if result.rows_affected() == 0 {
+        return Err("Reminder was no longer awaiting notification".to_owned());
+    }
+    Ok(())
+}
+
+async fn reminder_schedules_for_date(
+    pool: &SqlitePool,
+    date: &str,
+) -> Result<Vec<ReminderScheduleRecord>, String> {
+    let rows = sqlx::query_as::<_, ReminderScheduleRow>(
+        "SELECT id, target_kind, target_id, label, start_date, minute_of_day,
+                rule_kind, days_of_week, is_enabled, created_at_millis, updated_at_millis
+         FROM reminder_schedules ORDER BY start_date ASC, minute_of_day ASC, id ASC",
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(|error| format!("Failed to load reminder schedules: {error}"))?;
+    let mut schedules = rows
+        .into_iter()
+        .map(reminder_schedule_from_row)
+        .collect::<Result<Vec<_>, _>>()?;
+    let date = LocalDate::parse(date).map_err(|error| error.to_string())?;
+    let data = load_app_data_from_pool(pool).await?;
+    let items = data
+        .reading_items
+        .iter()
+        .map(reading_item_from_record)
+        .collect::<Result<Vec<_>, _>>()?;
+    let acknowledgements = data
+        .reading_acknowledgements
+        .iter()
+        .map(|record| {
+            Ok(ReadingAcknowledgement::new(
+                ReadingItemId::new(record.item_id.clone()).map_err(|error| error.to_string())?,
+                LocalDate::parse(&record.date).map_err(|error| error.to_string())?,
+                record.read_at_millis.map(Timestamp::from_unix_millis),
+            ))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    for due in frilday_core::reading_due_on_date(&items, &acknowledgements, date) {
+        if due.is_read {
+            continue;
+        }
+        let Some(minute_of_day) = due.item.scheduled_minutes_after_midnight() else {
+            continue;
+        };
+        let target_id = due.item.id().to_string();
+        if schedules.iter().any(|schedule| {
+            schedule.target_kind == "reading" && schedule.target_id.as_deref() == Some(&target_id)
+        }) {
+            continue;
+        }
+        let id = format!("reading:{}:{target_id}", target_id.len());
+        let rule = match due.item.schedule() {
+            ReadingSchedule::Daily => ReminderRule::Daily,
+            ReadingSchedule::Weekdays(days) => ReminderRule::Weekdays(days.clone()),
+        };
+        let schedule = ReminderSchedule::new(ReminderScheduleInput {
+            id: ReminderId::new(id).map_err(|error| error.to_string())?,
+            target_kind: ReminderTargetKind::Reading,
+            target_id: Some(target_id),
+            label: None,
+            start_date: date,
+            minute_of_day,
+            rule,
+            enabled: true,
+            created_at: due.item.created_at(),
+            updated_at: due.item.updated_at(),
+        })
+        .map_err(|error| error.to_string())?;
+        schedules.push(reminder_schedule_to_record(&schedule));
+    }
+    Ok(schedules)
+}
+
+#[tauri::command]
+pub async fn reconcile_today_reminders(
+    database: State<'_, SqlitePool>,
+    date: String,
+    now_millis: i64,
+    current_minute_of_day: u16,
+) -> Result<Vec<ReminderViewRecord>, String> {
+    let pool = database.inner().clone();
+    reconcile_today_reminders_in_pool(&pool, &date, now_millis, current_minute_of_day).await
+}
+
+async fn reconcile_today_reminders_in_pool(
+    pool: &SqlitePool,
+    date: &str,
+    now_millis: i64,
+    current_minute_of_day: u16,
+) -> Result<Vec<ReminderViewRecord>, String> {
+    let current_date = LocalDate::parse(date).map_err(|error| error.to_string())?;
+    if current_minute_of_day >= 24 * 60 {
+        return Err("Current local time is outside the supported day".to_owned());
+    }
+    let now = Timestamp::from_unix_millis(now_millis);
+    let schedule_records = reminder_schedules_for_date(pool, date).await?;
+    let mut transaction = pool
+        .begin()
+        .await
+        .map_err(|error| format!("Failed to begin reminder reconciliation: {error}"))?;
+    let mut views = Vec::new();
+    for schedule_record in schedule_records {
+        let schedule = reminder_schedule_from_record(&schedule_record)?;
+        let occurrence_row = sqlx::query_as::<_, ReminderOccurrenceRow>(
+            "SELECT schedule_id, occurrence_date, status, snoozed_until_millis,
+                    delivered_at_millis, updated_at_millis
+             FROM reminder_occurrences WHERE schedule_id = ? AND occurrence_date = ?",
+        )
+        .bind(&schedule_record.id)
+        .bind(date)
+        .fetch_optional(&mut *transaction)
+        .await
+        .map_err(|error| format!("Failed to load reminder occurrence: {error}"))?;
+        let existing = occurrence_row
+            .map(reminder_occurrence_from_row)
+            .transpose()?;
+        if !schedule.is_scheduled_on(current_date) {
+            if !schedule.is_enabled() {
+                if let Some(occurrence) = existing {
+                    views.push(ReminderViewRecord {
+                        schedule: schedule_record,
+                        occurrence,
+                        delayed: false,
+                        should_notify: false,
+                    });
+                }
+            }
+            continue;
+        }
+        let is_new = existing.is_none();
+        let occurrence = existing.unwrap_or(ReminderOccurrenceRecord {
+            schedule_id: schedule_record.id.clone(),
+            date: date.to_owned(),
+            status: "scheduled".to_owned(),
+            snoozed_until_millis: None,
+            delivered_at_millis: None,
+            updated_at_millis: now_millis,
+        });
+        if is_new {
+            insert_reminder_occurrence(&mut transaction, &occurrence, false).await?;
+        }
+        let state = reminder_occurrence_state(&occurrence.status)?;
+        let due_state = frilday_core::reminder_due_state(
+            &schedule,
+            current_date,
+            state,
+            occurrence
+                .snoozed_until_millis
+                .map(Timestamp::from_unix_millis),
+            current_date,
+            current_minute_of_day,
+            now,
+            5,
+        );
+        let mut next = occurrence.clone();
+        let mut delayed = false;
+        let mut should_notify = false;
+        match due_state {
+            ReminderDueState::Due {
+                delayed: is_delayed,
+            } if state == ReminderOccurrenceState::Scheduled => {
+                let result = sqlx::query(
+                    "UPDATE reminder_occurrences SET status = 'claimed', updated_at_millis = ?
+                     WHERE schedule_id = ? AND occurrence_date = ? AND status = 'scheduled'",
+                )
+                .bind(now_millis)
+                .bind(&schedule_record.id)
+                .bind(date)
+                .execute(&mut *transaction)
+                .await
+                .map_err(|error| format!("Failed to claim due reminder: {error}"))?;
+                if result.rows_affected() == 1 {
+                    next.status = "claimed".to_owned();
+                    next.updated_at_millis = now_millis;
+                    delayed = is_delayed;
+                    should_notify = true;
+                }
+            }
+            ReminderDueState::Missed if state == ReminderOccurrenceState::Scheduled => {
+                sqlx::query(
+                    "UPDATE reminder_occurrences SET status = 'missed', updated_at_millis = ?
+                     WHERE schedule_id = ? AND occurrence_date = ? AND status = 'scheduled'",
+                )
+                .bind(now_millis)
+                .bind(&schedule_record.id)
+                .bind(date)
+                .execute(&mut *transaction)
+                .await
+                .map_err(|error| format!("Failed to mark reminder missed: {error}"))?;
+                next.status = "missed".to_owned();
+                next.updated_at_millis = now_millis;
+            }
+            ReminderDueState::Resolved
+                if state == ReminderOccurrenceState::Claimed
+                    && now_millis.saturating_sub(occurrence.updated_at_millis) > 60_000 =>
+            {
+                sqlx::query(
+                    "UPDATE reminder_occurrences SET status = 'missed', updated_at_millis = ?
+                     WHERE schedule_id = ? AND occurrence_date = ? AND status = 'claimed'",
+                )
+                .bind(now_millis)
+                .bind(&schedule_record.id)
+                .bind(date)
+                .execute(&mut *transaction)
+                .await
+                .map_err(|error| format!("Failed to recover interrupted reminder: {error}"))?;
+                next.status = "missed".to_owned();
+                next.updated_at_millis = now_millis;
+            }
+            _ => {}
+        }
+        views.push(ReminderViewRecord {
+            schedule: reminder_schedule_to_record(&schedule),
+            occurrence: next,
+            delayed,
+            should_notify,
+        });
+    }
+    transaction
+        .commit()
+        .await
+        .map_err(|error| format!("Failed to commit reminder reconciliation: {error}"))?;
+    Ok(views)
+}
+
+#[tauri::command]
+pub async fn list_reminders_for_date(
+    database: State<'_, SqlitePool>,
+    date: String,
+    now_millis: i64,
+    current_minute_of_day: u16,
+) -> Result<Vec<ReminderViewRecord>, String> {
+    let pool = database.inner().clone();
+    list_reminders_for_date_in_pool(&pool, &date, now_millis, current_minute_of_day).await
+}
+
+async fn list_reminders_for_date_in_pool(
+    pool: &SqlitePool,
+    date: &str,
+    now_millis: i64,
+    current_minute_of_day: u16,
+) -> Result<Vec<ReminderViewRecord>, String> {
+    let current_date = LocalDate::parse(date).map_err(|error| error.to_string())?;
+    if current_minute_of_day >= 24 * 60 {
+        return Err("Current local time is outside the supported day".to_owned());
+    }
+    let now = Timestamp::from_unix_millis(now_millis);
+    let schedule_records = reminder_schedules_for_date(pool, date).await?;
+    let mut views = Vec::new();
+    for schedule_record in schedule_records {
+        let schedule = reminder_schedule_from_record(&schedule_record)?;
+        let row = sqlx::query_as::<_, ReminderOccurrenceRow>(
+            "SELECT schedule_id, occurrence_date, status, snoozed_until_millis,
+                    delivered_at_millis, updated_at_millis
+             FROM reminder_occurrences WHERE schedule_id = ? AND occurrence_date = ?",
+        )
+        .bind(&schedule_record.id)
+        .bind(&date)
+        .fetch_optional(pool)
+        .await
+        .map_err(|error| format!("Failed to load reminder occurrence: {error}"))?;
+        let existing = row.map(reminder_occurrence_from_row).transpose()?;
+        if !schedule.is_scheduled_on(current_date) && existing.is_none() {
+            continue;
+        }
+        let occurrence = existing.unwrap_or(ReminderOccurrenceRecord {
+            schedule_id: schedule_record.id.clone(),
+            date: date.to_owned(),
+            status: "scheduled".to_owned(),
+            snoozed_until_millis: None,
+            delivered_at_millis: None,
+            updated_at_millis: now_millis,
+        });
+        let state = reminder_occurrence_state(&occurrence.status)?;
+        let due_state = frilday_core::reminder_due_state(
+            &schedule,
+            current_date,
+            state,
+            occurrence
+                .snoozed_until_millis
+                .map(Timestamp::from_unix_millis),
+            current_date,
+            current_minute_of_day,
+            now,
+            5,
+        );
+        let mut display_occurrence = occurrence;
+        if due_state == ReminderDueState::Missed && state == ReminderOccurrenceState::Scheduled {
+            display_occurrence.status = "missed".to_owned();
+        }
+        views.push(ReminderViewRecord {
+            schedule: schedule_record,
+            occurrence: display_occurrence,
+            delayed: matches!(due_state, ReminderDueState::Due { delayed: true }),
+            should_notify: false,
+        });
+    }
+    Ok(views)
+}
+
+#[tauri::command]
+pub async fn save_reading_item(
+    database: State<'_, SqlitePool>,
+    item: ReadingItemRecord,
+) -> Result<(), String> {
+    let pool = database.inner().clone();
+    save_reading_item_record(&pool, &item).await
+}
+
+async fn save_reading_item_record(
+    pool: &SqlitePool,
+    item: &ReadingItemRecord,
+) -> Result<(), String> {
+    let mut transaction = pool
+        .begin()
+        .await
+        .map_err(|error| format!("Failed to begin reading item transaction: {error}"))?;
+    insert_reading_item(&mut transaction, item).await?;
+    transaction
+        .commit()
+        .await
+        .map_err(|error| format!("Failed to save reading item transaction: {error}"))
+}
+
+#[tauri::command]
+pub async fn archive_reading_item(
+    database: State<'_, SqlitePool>,
+    request: ReadingArchiveRequest,
+) -> Result<(), String> {
+    let pool = database.inner().clone();
+    let item_id = ReadingItemId::new(request.item_id).map_err(|error| error.to_string())?;
+    let row = sqlx::query_as::<_, ReadingItemRow>(
+        "SELECT id, title, source, original_text, translation, schedule_kind,
+                days_of_week, scheduled_minutes_after_midnight, position,
+                is_archived, created_at_millis, updated_at_millis
+         FROM reading_items WHERE id = ?",
+    )
+    .bind(item_id.as_str())
+    .fetch_optional(&pool)
+    .await
+    .map_err(|error| format!("Failed to find reading item: {error}"))?
+    .ok_or_else(|| "Reading item was not found".to_owned())?;
+    let existing = reading_item_from_row(row)?;
+    let item = reading_item_from_record(&existing)?;
+    let updated = item.with_archive_state(
+        request.is_archived,
+        Timestamp::from_unix_millis(request.updated_at_millis),
+    );
+    let mut record = reading_item_to_record(&updated);
+    record.id = item_id.into_inner();
+    save_reading_item_record(&pool, &record).await
+}
+
+#[tauri::command]
+pub async fn reorder_reading_items(
+    database: State<'_, SqlitePool>,
+    request: ReadingOrderRequest,
+) -> Result<(), String> {
+    let pool = database.inner().clone();
+    let item_ids = request
+        .item_ids
+        .iter()
+        .map(|item_id| ReadingItemId::new(item_id.clone()).map_err(|error| error.to_string()))
+        .collect::<Result<Vec<_>, _>>()?;
+    let positions =
+        frilday_core::reindex_reading_items(&item_ids).map_err(|error| error.to_string())?;
+    let mut existing_ids = sqlx::query_scalar::<_, String>(
+        "SELECT id FROM reading_items WHERE is_archived = 0 ORDER BY position ASC, id ASC",
+    )
+    .fetch_all(&pool)
+    .await
+    .map_err(|error| format!("Failed to load reading order: {error}"))?;
+    let mut requested_ids = request.item_ids;
+    existing_ids.sort();
+    requested_ids.sort();
+    if existing_ids != requested_ids {
+        return Err("Reading order must contain each active item exactly once".to_owned());
+    }
+
+    let mut transaction = pool
+        .begin()
+        .await
+        .map_err(|error| format!("Failed to begin reading order transaction: {error}"))?;
+    for (item_id, position) in positions {
+        sqlx::query("UPDATE reading_items SET position = ? WHERE id = ? AND is_archived = 0")
+            .bind(i64::from(position))
+            .bind(item_id.as_str())
+            .execute(&mut *transaction)
+            .await
+            .map_err(|error| format!("Failed to update reading order: {error}"))?;
+    }
+    transaction
+        .commit()
+        .await
+        .map_err(|error| format!("Failed to save reading order: {error}"))
+}
+
+#[tauri::command]
+pub async fn set_reading_acknowledgement(
+    database: State<'_, SqlitePool>,
+    request: ReadingAcknowledgementRequest,
+) -> Result<(), String> {
+    set_reading_acknowledgement_in_pool(&database, &request).await
+}
+
+async fn set_reading_acknowledgement_in_pool(
+    pool: &SqlitePool,
+    request: &ReadingAcknowledgementRequest,
+) -> Result<(), String> {
+    let item_id = ReadingItemId::new(request.item_id.clone()).map_err(|error| error.to_string())?;
+    let date = LocalDate::parse(&request.date).map_err(|error| error.to_string())?;
+    let mut transaction = pool
+        .begin()
+        .await
+        .map_err(|error| format!("Failed to begin reading acknowledgement transaction: {error}"))?;
+    let row = sqlx::query_as::<_, ReadingItemRow>(
+        "SELECT id, title, source, original_text, translation, schedule_kind,
+                days_of_week, scheduled_minutes_after_midnight, position,
+                is_archived, created_at_millis, updated_at_millis
+         FROM reading_items WHERE id = ?",
+    )
+    .bind(item_id.as_str())
+    .fetch_optional(&mut *transaction)
+    .await
+    .map_err(|error| format!("Failed to find reading item: {error}"))?
+    .ok_or_else(|| "Reading item was not found".to_owned())?;
+    let item_record = reading_item_from_row(row)?;
+    let item = reading_item_from_record(&item_record)?;
+    let existing_row = sqlx::query_as::<_, ReadingAcknowledgementRow>(
+        "SELECT item_id, occurrence_date, read_at_millis
+         FROM reading_acknowledgements WHERE item_id = ? AND occurrence_date = ?",
+    )
+    .bind(item_id.as_str())
+    .bind(&request.date)
+    .fetch_optional(&mut *transaction)
+    .await
+    .map_err(|error| format!("Failed to load reading history: {error}"))?;
+    let existing = existing_row
+        .map(reading_acknowledgement_from_row)
+        .transpose()?
+        .map(|record| {
+            ReadingAcknowledgement::new(
+                item_id.clone(),
+                date,
+                record.read_at_millis.map(Timestamp::from_unix_millis),
+            )
+        });
+    let next = frilday_core::set_reading_status(
+        &item,
+        existing.as_ref(),
+        date,
+        request.is_read,
+        Timestamp::from_unix_millis(request.read_at_millis),
+    )
+    .map_err(|error| error.to_string())?;
+    if let Some(acknowledgement) = next {
+        sqlx::query(
+            "INSERT INTO reading_acknowledgements (item_id, occurrence_date, read_at_millis)
+             VALUES (?, ?, ?)
+             ON CONFLICT(item_id, occurrence_date) DO UPDATE SET
+                read_at_millis = excluded.read_at_millis",
+        )
+        .bind(acknowledgement.item_id().as_str())
+        .bind(acknowledgement.date().to_string())
+        .bind(acknowledgement.read_at().map(Timestamp::unix_millis))
+        .execute(&mut *transaction)
+        .await
+        .map_err(|error| format!("Failed to save reading history: {error}"))?;
+    } else if !request.is_read {
+        sqlx::query(
+            "DELETE FROM reading_acknowledgements WHERE item_id = ? AND occurrence_date = ?",
+        )
+        .bind(item_id.as_str())
+        .bind(&request.date)
+        .execute(&mut *transaction)
+        .await
+        .map_err(|error| format!("Failed to clear reading history: {error}"))?;
+    }
+    transaction
+        .commit()
+        .await
+        .map_err(|error| format!("Failed to commit reading history: {error}"))
+}
+
+#[tauri::command]
 pub async fn get_setting(
     database: State<'_, SqlitePool>,
     key: String,
@@ -1355,6 +2966,39 @@ mod tests {
                 date: "2026-01-05".to_owned(),
                 text: "Good focus".to_owned(),
                 updated_at: "2026-01-05T09:30:00.000Z".to_owned(),
+            }],
+            reading_items: vec![],
+            reading_acknowledgements: vec![],
+            journal_entries: vec![JournalEntryRecord {
+                id: "journal-1".to_owned(),
+                date: "2026-01-05".to_owned(),
+                text: "A useful focus note".to_owned(),
+                routine_id: Some("task-1".to_owned()),
+                plan_id: Some("routine-plan:6:task-1:2026-01-05".to_owned()),
+                session_id: Some("entry-1".to_owned()),
+                created_at_millis: 1_000,
+                updated_at_millis: 1_500,
+            }],
+            reminder_schedules: vec![ReminderScheduleRecord {
+                id: "reminder-sample".to_owned(),
+                target_kind: "custom".to_owned(),
+                target_id: None,
+                label: Some("Review notes".to_owned()),
+                start_date: "2026-01-05".to_owned(),
+                minute_of_day: 600,
+                rule_kind: "once".to_owned(),
+                days_of_week: vec![],
+                is_enabled: true,
+                created_at_millis: 1_000,
+                updated_at_millis: 1_500,
+            }],
+            reminder_occurrences: vec![ReminderOccurrenceRecord {
+                schedule_id: "reminder-sample".to_owned(),
+                date: "2026-01-05".to_owned(),
+                status: "delivered".to_owned(),
+                snoozed_until_millis: None,
+                delivered_at_millis: Some(2_000),
+                updated_at_millis: 2_000,
             }],
         }
     }
@@ -1497,6 +3141,11 @@ mod tests {
                     updated_at: "2026-01-06T15:15:00.000Z".to_owned(),
                 },
             ],
+            reading_items: vec![],
+            reading_acknowledgements: vec![],
+            journal_entries: vec![],
+            reminder_schedules: vec![],
+            reminder_occurrences: vec![],
         }
     }
 
@@ -1516,6 +3165,13 @@ mod tests {
         data.plans.sort_by(|left, right| {
             left.date
                 .cmp(&right.date)
+                .then_with(|| left.id.cmp(&right.id))
+        });
+        data.journal_entries.sort_by(|left, right| {
+            right
+                .date
+                .cmp(&left.date)
+                .then_with(|| right.created_at_millis.cmp(&left.created_at_millis))
                 .then_with(|| left.id.cmp(&right.id))
         });
     }
@@ -1706,6 +3362,343 @@ mod tests {
             let result = import_app_data(&pool, &data).await.unwrap();
             assert!(result.imported);
             assert_eq!(load_app_data_from_pool(&pool).await.unwrap(), data);
+        });
+    }
+
+    #[test]
+    fn app_data_reads_pre_reading_snapshots_with_empty_reading_collections() {
+        let legacy = serde_json::json!({
+            "tasks": [],
+            "completions": [],
+            "timeEntries": [],
+            "taskDailyMemos": [],
+        });
+        let decoded: AppData = serde_json::from_value(legacy).unwrap();
+        assert!(decoded.reading_items.is_empty());
+        assert!(decoded.reading_acknowledgements.is_empty());
+        assert!(decoded.journal_entries.is_empty());
+    }
+
+    #[test]
+    fn reading_acknowledgements_persist_idempotently_without_creating_sessions() {
+        tauri::async_runtime::block_on(async {
+            let pool = test_pool().await;
+            let item = ReadingItemRecord {
+                id: "reading-one".to_owned(),
+                title: Some("A steady breath".to_owned()),
+                source: None,
+                original_text: "Pause and take one steady breath.".to_owned(),
+                translation: None,
+                schedule_kind: "weekdays".to_owned(),
+                days_of_week: vec!["Mon".to_owned()],
+                scheduled_minutes_after_midnight: Some(540),
+                position: 0,
+                is_archived: false,
+                created_at_millis: 100,
+                updated_at_millis: 100,
+            };
+            save_reading_item_record(&pool, &item).await.unwrap();
+
+            let request = |is_read, read_at_millis| ReadingAcknowledgementRequest {
+                item_id: item.id.clone(),
+                date: "2026-01-05".to_owned(),
+                is_read,
+                read_at_millis,
+            };
+            set_reading_acknowledgement_in_pool(&pool, &request(true, 1_000))
+                .await
+                .unwrap();
+            set_reading_acknowledgement_in_pool(&pool, &request(true, 2_000))
+                .await
+                .unwrap();
+
+            let after_repeat = load_app_data_from_pool(&pool).await.unwrap();
+            assert_eq!(after_repeat.reading_acknowledgements.len(), 1);
+            assert_eq!(
+                after_repeat.reading_acknowledgements[0].read_at_millis,
+                Some(1_000)
+            );
+            assert!(after_repeat.time_entries.is_empty());
+
+            set_reading_acknowledgement_in_pool(&pool, &request(false, 3_000))
+                .await
+                .unwrap();
+            let after_unread = load_app_data_from_pool(&pool).await.unwrap();
+            assert_eq!(after_unread.reading_acknowledgements.len(), 1);
+            assert_eq!(
+                after_unread.reading_acknowledgements[0].read_at_millis,
+                None
+            );
+            assert!(
+                !frilday_core::reading_due_on_date(
+                    &[reading_item_from_record(&item).unwrap()],
+                    &[ReadingAcknowledgement::new(
+                        ReadingItemId::new(item.id.clone()).unwrap(),
+                        LocalDate::parse("2026-01-05").unwrap(),
+                        None,
+                    )],
+                    LocalDate::parse("2026-01-05").unwrap(),
+                )[0]
+                .is_read
+            );
+            assert!(after_unread.time_entries.is_empty());
+
+            set_reading_acknowledgement_in_pool(&pool, &request(true, 4_000))
+                .await
+                .unwrap();
+            let after_reread = load_app_data_from_pool(&pool).await.unwrap();
+            assert_eq!(
+                after_reread.reading_acknowledgements[0].read_at_millis,
+                Some(4_000)
+            );
+            assert!(after_reread.time_entries.is_empty());
+        });
+    }
+
+    #[test]
+    fn journal_entries_allow_multiple_dates_and_edits_without_changing_legacy_memos() {
+        tauri::async_runtime::block_on(async {
+            let pool = test_pool().await;
+            let legacy = representative_legacy_data();
+            import_app_data(&pool, &legacy).await.unwrap();
+            let legacy_memos = load_app_data_from_pool(&pool)
+                .await
+                .unwrap()
+                .task_daily_memos;
+            let first = JournalEntryRecord {
+                id: "journal-first".to_owned(),
+                date: "2026-01-05".to_owned(),
+                text: "First note".to_owned(),
+                routine_id: Some("active-weekday".to_owned()),
+                plan_id: Some("routine-plan:14:active-weekday:2026-01-05".to_owned()),
+                session_id: Some("entry-active-running".to_owned()),
+                created_at_millis: 1_000,
+                updated_at_millis: 1_000,
+            };
+            let second = JournalEntryRecord {
+                id: "journal-second".to_owned(),
+                date: first.date.clone(),
+                text: "A separate quick memo".to_owned(),
+                routine_id: None,
+                plan_id: None,
+                session_id: None,
+                created_at_millis: 2_000,
+                updated_at_millis: 2_000,
+            };
+            {
+                let mut transaction = pool.begin().await.unwrap();
+                insert_journal_entry(&mut transaction, &first)
+                    .await
+                    .unwrap();
+                insert_journal_entry(&mut transaction, &second)
+                    .await
+                    .unwrap();
+                transaction.commit().await.unwrap();
+            }
+            let loaded = load_app_data_from_pool(&pool).await.unwrap();
+            assert_eq!(loaded.journal_entries.len(), 2);
+            assert_eq!(loaded.task_daily_memos, legacy_memos);
+            assert!(loaded.time_entries.len() >= 1);
+
+            let mut edited = first.clone();
+            edited.text = "Edited reflection".to_owned();
+            edited.updated_at_millis = 3_000;
+            {
+                let mut transaction = pool.begin().await.unwrap();
+                insert_journal_entry(&mut transaction, &edited)
+                    .await
+                    .unwrap();
+                transaction.commit().await.unwrap();
+            }
+            let loaded_after_edit = load_app_data_from_pool(&pool).await.unwrap();
+            let edited_entry = loaded_after_edit
+                .journal_entries
+                .iter()
+                .find(|entry| entry.id == first.id)
+                .unwrap();
+            assert_eq!(edited_entry.text, "Edited reflection");
+            assert_eq!(edited_entry.created_at_millis, first.created_at_millis);
+            assert_eq!(loaded_after_edit.task_daily_memos, legacy_memos);
+            assert_eq!(loaded_after_edit.time_entries, loaded.time_entries);
+        });
+    }
+
+    #[test]
+    fn reminder_reconciliation_claims_once_and_recovers_an_interrupted_claim_as_missed() {
+        tauri::async_runtime::block_on(async {
+            let pool = test_pool().await;
+            let schedule = ReminderScheduleRecord {
+                id: "reminder-daily-review".to_owned(),
+                target_kind: "review".to_owned(),
+                target_id: None,
+                label: Some("Private review label".to_owned()),
+                start_date: "2026-01-05".to_owned(),
+                minute_of_day: 18 * 60,
+                rule_kind: "daily".to_owned(),
+                days_of_week: vec![],
+                is_enabled: true,
+                created_at_millis: 1_000,
+                updated_at_millis: 1_000,
+            };
+            {
+                let mut transaction = pool.begin().await.unwrap();
+                insert_reminder_schedule(&mut transaction, &schedule, false)
+                    .await
+                    .unwrap();
+                transaction.commit().await.unwrap();
+            }
+            let first =
+                reconcile_today_reminders_in_pool(&pool, "2026-01-05", 1_767_622_000_000, 18 * 60)
+                    .await
+                    .unwrap();
+            assert_eq!(first.len(), 1);
+            assert!(first[0].should_notify);
+            assert_eq!(first[0].occurrence.status, "claimed");
+
+            let duplicate_check =
+                reconcile_today_reminders_in_pool(&pool, "2026-01-05", 1_767_622_010_000, 18 * 60)
+                    .await
+                    .unwrap();
+            assert!(!duplicate_check[0].should_notify);
+            assert_eq!(duplicate_check[0].occurrence.status, "claimed");
+
+            let recovered =
+                reconcile_today_reminders_in_pool(&pool, "2026-01-05", 1_767_622_071_000, 18 * 60)
+                    .await
+                    .unwrap();
+            assert_eq!(recovered[0].occurrence.status, "missed");
+            assert!(!recovered[0].should_notify);
+        });
+    }
+
+    #[test]
+    fn scheduled_reading_creates_a_private_local_reminder_and_persists_late_delivery() {
+        tauri::async_runtime::block_on(async {
+            let pool = test_pool().await;
+            let item = ReadingItemRecord {
+                id: "reading-daily".to_owned(),
+                title: Some("Morning passage".to_owned()),
+                source: None,
+                original_text: "Private reading text".to_owned(),
+                translation: None,
+                schedule_kind: "daily".to_owned(),
+                days_of_week: vec![],
+                scheduled_minutes_after_midnight: Some(9 * 60),
+                position: 0,
+                is_archived: false,
+                created_at_millis: 1_000,
+                updated_at_millis: 1_000,
+            };
+            save_reading_item_record(&pool, &item).await.unwrap();
+
+            let due = reconcile_today_reminders_in_pool(
+                &pool,
+                "2026-01-05",
+                1_767_589_440_000,
+                9 * 60 + 4,
+            )
+            .await
+            .unwrap();
+            assert_eq!(due.len(), 1);
+            assert!(due[0].should_notify);
+            assert!(due[0].delayed);
+            assert_eq!(due[0].schedule.target_kind, "reading");
+            assert!(due[0].schedule.label.is_none());
+
+            complete_reminder_notification_in_pool(
+                &pool,
+                &ReminderOccurrenceRequest {
+                    schedule_id: due[0].schedule.id.clone(),
+                    date: "2026-01-05".to_owned(),
+                },
+                true,
+                true,
+                1_767_589_441_000,
+            )
+            .await
+            .unwrap();
+            let listed =
+                list_reminders_for_date_in_pool(&pool, "2026-01-05", 1_767_589_442_000, 9 * 60 + 4)
+                    .await
+                    .unwrap();
+            assert_eq!(listed[0].occurrence.status, "delayed");
+        });
+    }
+
+    #[test]
+    fn timer_target_notification_is_claimed_once_across_restart_checks() {
+        tauri::async_runtime::block_on(async {
+            let pool = test_pool().await;
+            assert!(
+                claim_timer_target_notification_in_pool(&pool, "session-1", 1_000)
+                    .await
+                    .unwrap()
+            );
+            assert!(
+                !claim_timer_target_notification_in_pool(&pool, "session-1", 2_000)
+                    .await
+                    .unwrap()
+            );
+            assert!(
+                claim_timer_target_notification_in_pool(&pool, "session-2", 2_000)
+                    .await
+                    .unwrap()
+            );
+            let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM timer_target_notifications")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+            assert_eq!(count, 2);
+        });
+    }
+
+    #[test]
+    fn denied_notification_permission_is_recorded_without_repeated_alert_attempts() {
+        tauri::async_runtime::block_on(async {
+            let pool = test_pool().await;
+            let schedule = ReminderScheduleRecord {
+                id: "reminder-permission".to_owned(),
+                target_kind: "custom".to_owned(),
+                target_id: None,
+                label: Some("Private obligation".to_owned()),
+                start_date: "2026-01-05".to_owned(),
+                minute_of_day: 12 * 60,
+                rule_kind: "once".to_owned(),
+                days_of_week: vec![],
+                is_enabled: true,
+                created_at_millis: 1_000,
+                updated_at_millis: 1_000,
+            };
+            {
+                let mut transaction = pool.begin().await.unwrap();
+                insert_reminder_schedule(&mut transaction, &schedule, false)
+                    .await
+                    .unwrap();
+                transaction.commit().await.unwrap();
+            }
+            let claimed =
+                reconcile_today_reminders_in_pool(&pool, "2026-01-05", 1_767_600_000_000, 12 * 60)
+                    .await
+                    .unwrap();
+            assert!(claimed[0].should_notify);
+            complete_reminder_notification_in_pool(
+                &pool,
+                &ReminderOccurrenceRequest {
+                    schedule_id: schedule.id.clone(),
+                    date: "2026-01-05".to_owned(),
+                },
+                false,
+                false,
+                1_767_600_001_000,
+            )
+            .await
+            .unwrap();
+            let reloaded =
+                reconcile_today_reminders_in_pool(&pool, "2026-01-05", 1_767_600_005_000, 12 * 60)
+                    .await
+                    .unwrap();
+            assert_eq!(reloaded[0].occurrence.status, "permissionDenied");
+            assert!(!reloaded[0].should_notify);
         });
     }
 

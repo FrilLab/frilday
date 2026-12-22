@@ -3,6 +3,7 @@ import { isTauri } from '../tauri/runtime';
 import { getSetting, setSetting } from '../tauri/store';
 import {
   requestNotifyPermission,
+  getNotifyPermission,
   sendTimerDoneNotification,
   type NotifyPermission,
 } from '../notification';
@@ -35,6 +36,7 @@ export const platformSettings = {
 };
 
 export const platformNotifications = {
+  getPermission: getNotifyPermission,
   requestPermission: requestNotifyPermission,
   sendTimerDone: sendTimerDoneNotification,
 };
