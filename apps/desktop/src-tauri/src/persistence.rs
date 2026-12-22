@@ -2270,6 +2270,13 @@ pub async fn cancel_reminder_schedule(
     request: ReminderOccurrenceRequest,
 ) -> Result<(), String> {
     let pool = database.inner().clone();
+    cancel_reminder_schedule_in_pool(&pool, &request).await
+}
+
+async fn cancel_reminder_schedule_in_pool(
+    pool: &SqlitePool,
+    request: &ReminderOccurrenceRequest,
+) -> Result<(), String> {
     let schedule_id =
         ReminderId::new(request.schedule_id.clone()).map_err(|error| error.to_string())?;
     LocalDate::parse(&request.date).map_err(|error| error.to_string())?;
@@ -2303,6 +2310,13 @@ pub async fn snooze_reminder_occurrence(
     request: ReminderSnoozeRequest,
 ) -> Result<(), String> {
     let pool = database.inner().clone();
+    snooze_reminder_occurrence_in_pool(&pool, request).await
+}
+
+async fn snooze_reminder_occurrence_in_pool(
+    pool: &SqlitePool,
+    request: ReminderSnoozeRequest,
+) -> Result<(), String> {
     let schedule_id = ReminderId::new(request.schedule_id).map_err(|error| error.to_string())?;
     LocalDate::parse(&request.date).map_err(|error| error.to_string())?;
     let result = sqlx::query(
@@ -2315,7 +2329,7 @@ pub async fn snooze_reminder_occurrence(
     .bind(request.snoozed_until_millis)
     .bind(schedule_id.as_str())
     .bind(&request.date)
-    .execute(&pool)
+    .execute(pool)
     .await
     .map_err(|error| format!("Failed to snooze reminder: {error}"))?;
     if result.rows_affected() == 0 {
@@ -3639,6 +3653,126 @@ mod tests {
                     .unwrap();
             assert_eq!(recovered[0].occurrence.status, "missed");
             assert!(!recovered[0].should_notify);
+        });
+    }
+
+    #[test]
+    fn reminder_snooze_and_cancellation_survive_reconciliation() {
+        tauri::async_runtime::block_on(async {
+            let pool = test_pool().await;
+            let snoozed_schedule = ReminderScheduleRecord {
+                id: "reminder-snoozed".to_owned(),
+                target_kind: "custom".to_owned(),
+                target_id: None,
+                label: Some("Private obligation".to_owned()),
+                start_date: "2026-01-05".to_owned(),
+                minute_of_day: 12 * 60,
+                rule_kind: "daily".to_owned(),
+                days_of_week: vec![],
+                is_enabled: true,
+                created_at_millis: 1_000,
+                updated_at_millis: 1_000,
+            };
+            let cancelled_schedule = ReminderScheduleRecord {
+                id: "reminder-cancelled".to_owned(),
+                target_kind: "custom".to_owned(),
+                target_id: None,
+                label: Some("Another obligation".to_owned()),
+                start_date: "2026-01-05".to_owned(),
+                minute_of_day: 13 * 60,
+                rule_kind: "once".to_owned(),
+                days_of_week: vec![],
+                is_enabled: true,
+                created_at_millis: 1_000,
+                updated_at_millis: 1_000,
+            };
+            {
+                let mut transaction = pool.begin().await.unwrap();
+                insert_reminder_schedule(&mut transaction, &snoozed_schedule, false)
+                    .await
+                    .unwrap();
+                insert_reminder_schedule(&mut transaction, &cancelled_schedule, false)
+                    .await
+                    .unwrap();
+                transaction.commit().await.unwrap();
+            }
+
+            let now = 1_767_600_000_000;
+            let initial = reconcile_today_reminders_in_pool(&pool, "2026-01-05", now, 12 * 60)
+                .await
+                .unwrap();
+            assert!(
+                initial
+                    .iter()
+                    .find(|view| view.schedule.id == snoozed_schedule.id)
+                    .unwrap()
+                    .should_notify
+            );
+
+            complete_reminder_notification_in_pool(
+                &pool,
+                &ReminderOccurrenceRequest {
+                    schedule_id: snoozed_schedule.id.clone(),
+                    date: "2026-01-05".to_owned(),
+                },
+                true,
+                false,
+                now + 1_000,
+            )
+            .await
+            .unwrap();
+            snooze_reminder_occurrence_in_pool(
+                &pool,
+                ReminderSnoozeRequest {
+                    schedule_id: snoozed_schedule.id.clone(),
+                    date: "2026-01-05".to_owned(),
+                    snoozed_until_millis: now + 300_000,
+                },
+            )
+            .await
+            .unwrap();
+            let before_snooze =
+                reconcile_today_reminders_in_pool(&pool, "2026-01-05", now + 240_000, 12 * 60 + 4)
+                    .await
+                    .unwrap();
+            assert!(
+                !before_snooze
+                    .iter()
+                    .find(|view| view.schedule.id == snoozed_schedule.id)
+                    .unwrap()
+                    .should_notify
+            );
+            let after_snooze =
+                reconcile_today_reminders_in_pool(&pool, "2026-01-05", now + 300_000, 12 * 60 + 5)
+                    .await
+                    .unwrap();
+            assert!(
+                after_snooze
+                    .iter()
+                    .find(|view| view.schedule.id == snoozed_schedule.id)
+                    .unwrap()
+                    .should_notify
+            );
+
+            cancel_reminder_schedule_in_pool(
+                &pool,
+                &ReminderOccurrenceRequest {
+                    schedule_id: cancelled_schedule.id.clone(),
+                    date: "2026-01-05".to_owned(),
+                },
+            )
+            .await
+            .unwrap();
+            let after_cancel =
+                reconcile_today_reminders_in_pool(&pool, "2026-01-05", now + 60 * 60_000, 13 * 60)
+                    .await
+                    .unwrap();
+            let cancelled = after_cancel
+                .iter()
+                .find(|view| view.schedule.id == cancelled_schedule.id)
+                .unwrap();
+            assert_eq!(cancelled.occurrence.status, "cancelled");
+            assert!(!cancelled.should_notify);
         });
     }
 
