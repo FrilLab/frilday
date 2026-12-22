@@ -2,6 +2,7 @@ import { useContext, useEffect, useState } from 'react';
 import { BookOpen, NotebookPen } from 'lucide-react';
 import { LocaleContext } from '../../../i18n/context';
 import { getReadingDue, loadAppData } from '../../../infrastructure/storage';
+import { getReadingReviewContext } from '../dailyLifeReviewModel';
 import type { JournalEntry, ReadingDue, Task, TaskDailyMemo } from '../../../shared/types';
 
 export function DailyLifeReviewContext({ date }: { date: string }) {
@@ -15,7 +16,12 @@ export function DailyLifeReviewContext({ date }: { date: string }) {
     let active = true;
     void Promise.all([getReadingDue(date), loadAppData()]).then(([due, data]) => {
       if (!active) return;
-      setReadings(due);
+      setReadings(getReadingReviewContext(
+        due,
+        data.readingItems,
+        data.readingAcknowledgements,
+        date,
+      ));
       setEntries(data.journalEntries.filter((entry) => entry.date === date));
       setMemos(data.taskDailyMemos.filter((memo) => memo.date === date));
       setTasks(data.tasks);
