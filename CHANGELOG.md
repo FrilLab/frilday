@@ -9,6 +9,7 @@ All notable changes to FrilDay are recorded here.
 - Keyboard-first Quick Actions access from the system tray and an optional,
   configurable global shortcut that restores the main window and opens the
   Command Palette.
+
 ### Changed
 
 - Replace the unmaintained Chrono crate with `time` for RFC3339 session and
@@ -20,3 +21,8 @@ All notable changes to FrilDay are recorded here.
   the repository's existing Apache-2.0 license.
 - Add a multi-platform release workflow with strict preflight checks, checksums,
   macOS signing and notarization, and draft-only GitHub Release creation.
+
+### Security
+
+- Update the locked frontend dependency resolutions so `bun audit
+  --audit-level=low` reports no known vulnerabilities.
