@@ -25,6 +25,7 @@ import {
 import { Button, Dialog } from '../../shared/ui';
 import { ReadingSection } from '../../features/reading/components/ReadingSection';
 import { JournalSection } from '../../features/journal/components/JournalSection';
+import { ReminderSection } from '../../features/reminder/components/ReminderSection';
 
 function clamp(v: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, v));
@@ -342,6 +343,7 @@ export function TodayPage(props: {
             />
             <ReadingSection date={todayYmd} onError={onError} />
             <JournalSection key={todayYmd} date={todayYmd} onError={onError} />
+            <ReminderSection date={todayYmd} onError={onError} />
           </div>
         </section>
       </div>

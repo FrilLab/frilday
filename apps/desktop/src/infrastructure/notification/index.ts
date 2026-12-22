@@ -45,22 +45,19 @@ export async function requestNotifyPermission(): Promise<NotifyPermission> {
 export async function sendTimerDoneNotification(payload: {
   title: string;
   body: string;
-}): Promise<void> {
-  try {
-    if (isTauri()) {
-      const notification = await import('@tauri-apps/plugin-notification');
-      await notification.sendNotification({
-        title: payload.title,
-        body: payload.body,
-      });
-      return;
-    }
-
-    if (typeof window === 'undefined' || !('Notification' in window)) return;
-    if (Notification.permission !== 'granted') return;
-
-    new Notification(payload.title, { body: payload.body });
-  } catch {
-    // ignore notification failures
+}): Promise<boolean> {
+  if (isTauri()) {
+    const notification = await import('@tauri-apps/plugin-notification');
+    await notification.sendNotification({
+      title: payload.title,
+      body: payload.body,
+    });
+    return true;
   }
+
+  if (typeof window === 'undefined' || !('Notification' in window)) return false;
+  if (Notification.permission !== 'granted') return false;
+
+  new Notification(payload.title, { body: payload.body });
+  return true;
 }

@@ -1076,6 +1076,41 @@ fn reminder_schedule_to_record(schedule: &ReminderSchedule) -> ReminderScheduleR
     }
 }
 
+fn reading_reminder_schedule_record(
+    item: &ReadingItem,
+    start_date: LocalDate,
+    enabled: bool,
+) -> Result<ReminderScheduleRecord, String> {
+    let target_id = item.id().to_string();
+    let rule = match item.schedule() {
+        ReadingSchedule::Daily => ReminderRule::Daily,
+        ReadingSchedule::Weekdays(days) => ReminderRule::Weekdays(days.clone()),
+    };
+    let schedule = ReminderSchedule::new(ReminderScheduleInput {
+        id: ReminderId::new(format!("reading:{}:{target_id}", target_id.len()))
+            .map_err(|error| error.to_string())?,
+        target_kind: ReminderTargetKind::Reading,
+        target_id: Some(target_id),
+        label: None,
+        start_date,
+        minute_of_day: item
+            .scheduled_minutes_after_midnight()
+            .ok_or_else(|| "Reading reminder has no scheduled time".to_owned())?,
+        rule,
+        enabled,
+        created_at: item.created_at(),
+        updated_at: item.updated_at(),
+    })
+    .map_err(|error| error.to_string())?;
+    Ok(reminder_schedule_to_record(&schedule))
+}
+
+fn reading_target_id_from_reminder_id(schedule_id: &str) -> Option<&str> {
+    let remainder = schedule_id.strip_prefix("reading:")?;
+    let (length, target_id) = remainder.split_once(':')?;
+    (length.parse::<usize>().ok()? == target_id.len()).then_some(target_id)
+}
+
 fn reminder_occurrence_from_row(
     row: ReminderOccurrenceRow,
 ) -> Result<ReminderOccurrenceRecord, String> {
@@ -2270,6 +2305,13 @@ pub async fn cancel_reminder_schedule(
     request: ReminderOccurrenceRequest,
 ) -> Result<(), String> {
     let pool = database.inner().clone();
+    cancel_reminder_schedule_in_pool(&pool, &request).await
+}
+
+async fn cancel_reminder_schedule_in_pool(
+    pool: &SqlitePool,
+    request: &ReminderOccurrenceRequest,
+) -> Result<(), String> {
     let schedule_id =
         ReminderId::new(request.schedule_id.clone()).map_err(|error| error.to_string())?;
     LocalDate::parse(&request.date).map_err(|error| error.to_string())?;
@@ -2277,6 +2319,38 @@ pub async fn cancel_reminder_schedule(
         .begin()
         .await
         .map_err(|error| format!("Failed to begin reminder cancellation: {error}"))?;
+    let stored_schedule =
+        sqlx::query_scalar::<_, i64>("SELECT 1 FROM reminder_schedules WHERE id = ?")
+            .bind(schedule_id.as_str())
+            .fetch_optional(&mut *transaction)
+            .await
+            .map_err(|error| format!("Failed to inspect reminder schedule: {error}"))?;
+    if stored_schedule.is_none() {
+        if let Some(target_id) = reading_target_id_from_reminder_id(schedule_id.as_str()) {
+            if let Some(row) = sqlx::query_as::<_, ReadingItemRow>(
+                "SELECT id, title, source, original_text, translation, schedule_kind,
+                        days_of_week, scheduled_minutes_after_midnight, position,
+                        is_archived, created_at_millis, updated_at_millis
+                 FROM reading_items WHERE id = ?",
+            )
+            .bind(target_id)
+            .fetch_optional(&mut *transaction)
+            .await
+            .map_err(|error| format!("Failed to load reading reminder source: {error}"))?
+            {
+                let item = reading_item_from_record(&reading_item_from_row(row)?)?;
+                let mut disabled = reading_reminder_schedule_record(
+                    &item,
+                    LocalDate::parse(&request.date).map_err(|error| error.to_string())?,
+                    false,
+                )?;
+                if disabled.id == request.schedule_id {
+                    disabled.updated_at_millis = item.updated_at().unix_millis();
+                    insert_reminder_schedule(&mut transaction, &disabled, false).await?;
+                }
+            }
+        }
+    }
     sqlx::query("UPDATE reminder_schedules SET is_enabled = 0 WHERE id = ?")
         .bind(schedule_id.as_str())
         .execute(&mut *transaction)
@@ -2303,6 +2377,13 @@ pub async fn snooze_reminder_occurrence(
     request: ReminderSnoozeRequest,
 ) -> Result<(), String> {
     let pool = database.inner().clone();
+    snooze_reminder_occurrence_in_pool(&pool, request).await
+}
+
+async fn snooze_reminder_occurrence_in_pool(
+    pool: &SqlitePool,
+    request: ReminderSnoozeRequest,
+) -> Result<(), String> {
     let schedule_id = ReminderId::new(request.schedule_id).map_err(|error| error.to_string())?;
     LocalDate::parse(&request.date).map_err(|error| error.to_string())?;
     let result = sqlx::query(
@@ -2315,7 +2396,7 @@ pub async fn snooze_reminder_occurrence(
     .bind(request.snoozed_until_millis)
     .bind(schedule_id.as_str())
     .bind(&request.date)
-    .execute(&pool)
+    .execute(pool)
     .await
     .map_err(|error| format!("Failed to snooze reminder: {error}"))?;
     if result.rows_affected() == 0 {
@@ -2448,34 +2529,16 @@ async fn reminder_schedules_for_date(
         if due.is_read {
             continue;
         }
-        let Some(minute_of_day) = due.item.scheduled_minutes_after_midnight() else {
+        if due.item.scheduled_minutes_after_midnight().is_none() {
             continue;
-        };
+        }
         let target_id = due.item.id().to_string();
         if schedules.iter().any(|schedule| {
             schedule.target_kind == "reading" && schedule.target_id.as_deref() == Some(&target_id)
         }) {
             continue;
         }
-        let id = format!("reading:{}:{target_id}", target_id.len());
-        let rule = match due.item.schedule() {
-            ReadingSchedule::Daily => ReminderRule::Daily,
-            ReadingSchedule::Weekdays(days) => ReminderRule::Weekdays(days.clone()),
-        };
-        let schedule = ReminderSchedule::new(ReminderScheduleInput {
-            id: ReminderId::new(id).map_err(|error| error.to_string())?,
-            target_kind: ReminderTargetKind::Reading,
-            target_id: Some(target_id),
-            label: None,
-            start_date: date,
-            minute_of_day,
-            rule,
-            enabled: true,
-            created_at: due.item.created_at(),
-            updated_at: due.item.updated_at(),
-        })
-        .map_err(|error| error.to_string())?;
-        schedules.push(reminder_schedule_to_record(&schedule));
+        schedules.push(reading_reminder_schedule_record(due.item, date, true)?);
     }
     Ok(schedules)
 }
@@ -3643,6 +3706,126 @@ mod tests {
     }
 
     #[test]
+    fn reminder_snooze_and_cancellation_survive_reconciliation() {
+        tauri::async_runtime::block_on(async {
+            let pool = test_pool().await;
+            let snoozed_schedule = ReminderScheduleRecord {
+                id: "reminder-snoozed".to_owned(),
+                target_kind: "custom".to_owned(),
+                target_id: None,
+                label: Some("Private obligation".to_owned()),
+                start_date: "2026-01-05".to_owned(),
+                minute_of_day: 12 * 60,
+                rule_kind: "daily".to_owned(),
+                days_of_week: vec![],
+                is_enabled: true,
+                created_at_millis: 1_000,
+                updated_at_millis: 1_000,
+            };
+            let cancelled_schedule = ReminderScheduleRecord {
+                id: "reminder-cancelled".to_owned(),
+                target_kind: "custom".to_owned(),
+                target_id: None,
+                label: Some("Another obligation".to_owned()),
+                start_date: "2026-01-05".to_owned(),
+                minute_of_day: 13 * 60,
+                rule_kind: "once".to_owned(),
+                days_of_week: vec![],
+                is_enabled: true,
+                created_at_millis: 1_000,
+                updated_at_millis: 1_000,
+            };
+            {
+                let mut transaction = pool.begin().await.unwrap();
+                insert_reminder_schedule(&mut transaction, &snoozed_schedule, false)
+                    .await
+                    .unwrap();
+                insert_reminder_schedule(&mut transaction, &cancelled_schedule, false)
+                    .await
+                    .unwrap();
+                transaction.commit().await.unwrap();
+            }
+
+            let now = 1_767_600_000_000;
+            let initial = reconcile_today_reminders_in_pool(&pool, "2026-01-05", now, 12 * 60)
+                .await
+                .unwrap();
+            assert!(
+                initial
+                    .iter()
+                    .find(|view| view.schedule.id == snoozed_schedule.id)
+                    .unwrap()
+                    .should_notify
+            );
+
+            complete_reminder_notification_in_pool(
+                &pool,
+                &ReminderOccurrenceRequest {
+                    schedule_id: snoozed_schedule.id.clone(),
+                    date: "2026-01-05".to_owned(),
+                },
+                true,
+                false,
+                now + 1_000,
+            )
+            .await
+            .unwrap();
+            snooze_reminder_occurrence_in_pool(
+                &pool,
+                ReminderSnoozeRequest {
+                    schedule_id: snoozed_schedule.id.clone(),
+                    date: "2026-01-05".to_owned(),
+                    snoozed_until_millis: now + 300_000,
+                },
+            )
+            .await
+            .unwrap();
+            let before_snooze =
+                reconcile_today_reminders_in_pool(&pool, "2026-01-05", now + 240_000, 12 * 60 + 4)
+                    .await
+                    .unwrap();
+            assert!(
+                !before_snooze
+                    .iter()
+                    .find(|view| view.schedule.id == snoozed_schedule.id)
+                    .unwrap()
+                    .should_notify
+            );
+            let after_snooze =
+                reconcile_today_reminders_in_pool(&pool, "2026-01-05", now + 300_000, 12 * 60 + 5)
+                    .await
+                    .unwrap();
+            assert!(
+                after_snooze
+                    .iter()
+                    .find(|view| view.schedule.id == snoozed_schedule.id)
+                    .unwrap()
+                    .should_notify
+            );
+
+            cancel_reminder_schedule_in_pool(
+                &pool,
+                &ReminderOccurrenceRequest {
+                    schedule_id: cancelled_schedule.id.clone(),
+                    date: "2026-01-05".to_owned(),
+                },
+            )
+            .await
+            .unwrap();
+            let after_cancel =
+                reconcile_today_reminders_in_pool(&pool, "2026-01-05", now + 60 * 60_000, 13 * 60)
+                    .await
+                    .unwrap();
+            let cancelled = after_cancel
+                .iter()
+                .find(|view| view.schedule.id == cancelled_schedule.id)
+                .unwrap();
+            assert_eq!(cancelled.occurrence.status, "cancelled");
+            assert!(!cancelled.should_notify);
+        });
+    }
+
+    #[test]
     fn scheduled_reading_creates_a_private_local_reminder_and_persists_late_delivery() {
         tauri::async_runtime::block_on(async {
             let pool = test_pool().await;
@@ -3693,6 +3876,59 @@ mod tests {
                     .await
                     .unwrap();
             assert_eq!(listed[0].occurrence.status, "delayed");
+        });
+    }
+
+    #[test]
+    fn cancelling_a_generated_reading_reminder_persists_an_disabled_override() {
+        tauri::async_runtime::block_on(async {
+            let pool = test_pool().await;
+            let item = ReadingItemRecord {
+                id: "reading-cancelled".to_owned(),
+                title: None,
+                source: None,
+                original_text: "A scheduled passage".to_owned(),
+                translation: None,
+                schedule_kind: "daily".to_owned(),
+                days_of_week: vec![],
+                scheduled_minutes_after_midnight: Some(9 * 60),
+                position: 0,
+                is_archived: false,
+                created_at_millis: 1_000,
+                updated_at_millis: 1_000,
+            };
+            save_reading_item_record(&pool, &item).await.unwrap();
+            let generated = reminder_schedules_for_date(&pool, "2026-01-05")
+                .await
+                .unwrap()
+                .into_iter()
+                .find(|schedule| schedule.target_id.as_deref() == Some(item.id.as_str()))
+                .unwrap();
+
+            cancel_reminder_schedule_in_pool(
+                &pool,
+                &ReminderOccurrenceRequest {
+                    schedule_id: generated.id.clone(),
+                    date: "2026-01-05".to_owned(),
+                },
+            )
+            .await
+            .unwrap();
+
+            let stored_enabled = sqlx::query_scalar::<_, i64>(
+                "SELECT is_enabled FROM reminder_schedules WHERE id = ?",
+            )
+            .bind(&generated.id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            assert_eq!(stored_enabled, 0);
+            let next_day = reminder_schedules_for_date(&pool, "2026-01-06")
+                .await
+                .unwrap();
+            assert!(!next_day
+                .iter()
+                .any(|schedule| { schedule.id == generated.id && schedule.is_enabled }));
         });
     }
 
