@@ -27,25 +27,41 @@ export function useReminderTick(): void {
         const due = await reconcileTodayReminders(date, nowMillis, minuteOfDay);
         for (const reminder of due) {
           if (!active || !reminder.shouldNotify) continue;
-          let permissionGranted = false;
-          try {
-            permissionGranted = (await platformNotifications.getPermission()) === 'granted';
-            if (permissionGranted) {
-              await platformNotifications.sendTimerDone({
-                title: t('reminder.notificationTitle'),
-                body: reminder.delayed
-                  ? t('reminder.delayedNotification')
-                  : t('reminder.genericNotification'),
-              });
+          const permissionGranted = (await platformNotifications.getPermission()) === 'granted';
+          if (!permissionGranted) {
+            try {
+              await completeReminderNotification(
+                reminder.schedule.id,
+                reminder.occurrence.date,
+                false,
+                reminder.delayed,
+                Date.now(),
+              );
+            } catch (error) {
+              console.error('Failed to record denied reminder permission', error);
             }
-          } catch {
-            permissionGranted = false;
+            continue;
           }
+
+          try {
+            const dispatched = await platformNotifications.sendTimerDone({
+              title: t('reminder.notificationTitle'),
+              body: reminder.delayed
+                ? t('reminder.delayedNotification')
+                : t('reminder.genericNotification'),
+            });
+            if (!dispatched) throw new Error('Notification dispatch was not available');
+          } catch (error) {
+            // Leave the claim uncompleted so reconciliation records a missed attempt.
+            console.error('Local reminder notification dispatch failed', error);
+            continue;
+          }
+
           try {
             await completeReminderNotification(
               reminder.schedule.id,
               reminder.occurrence.date,
-              permissionGranted,
+              true,
               reminder.delayed,
               Date.now(),
             );
