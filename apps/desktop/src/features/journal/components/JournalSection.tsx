@@ -2,16 +2,12 @@ import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Download, NotebookPen, Plus, Search, Trash2 } from 'lucide-react';
 import { LocaleContext } from '../../../i18n/context';
 import { deleteJournalEntry, loadAppData, saveJournalEntry } from '../../../infrastructure/storage';
+import { draftAfterQuickMemoSave, shiftJournalDate } from '../journalModel';
 import type { JournalEntry, Plan, Task, TaskDailyMemo, TimeEntry } from '../../../shared/types';
 import { Button, Dialog } from '../../../shared/ui';
 
 function makeId(): string {
   return crypto.randomUUID();
-}
-
-function shiftDate(date: string, days: number): string {
-  const [year, month, day] = date.split('-').map(Number);
-  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
 }
 
 function exportMarkdown(entries: JournalEntry[], memos: TaskDailyMemo[], tasks: Task[]): string {
@@ -146,13 +142,14 @@ export function JournalSection({ date, onError }: { date: string; onError: (mess
 
   const saveQuickMemo = async () => {
     if (!draft.trim()) return;
+    const submittedDraft = draft;
     const now = Date.now();
     try {
       await saveJournalEntry({
-        id: makeId(), date, text: draft, routineId: null, planId: null,
+        id: makeId(), date, text: submittedDraft, routineId: null, planId: null,
         sessionId: null, createdAtMillis: now, updatedAtMillis: now,
       });
-      setDraft('');
+      setDraft((currentDraft) => draftAfterQuickMemoSave(currentDraft, submittedDraft));
       setSelectedDate(date);
       await refresh();
     } catch (error) {
@@ -196,7 +193,7 @@ export function JournalSection({ date, onError }: { date: string; onError: (mess
 
       <Dialog open={open} onClose={() => { setOpen(false); resetForm(); }} title={t('journal.title')} closeLabel={t('common.close')} maxWidthClassName="max-w-3xl">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          {!search && <div className="flex items-center gap-1"><Button size="icon" variant="ghost" aria-label={t('journal.previousDate')} onClick={() => setSelectedDate((value) => shiftDate(value, -1))}><ChevronLeft size={15} aria-hidden="true" /></Button><input type="date" aria-label={t('journal.date')} value={selectedDate} onChange={(event) => setSelectedDate(event.target.value)} className="h-8 rounded-md border border-[var(--border-default)] bg-[var(--surface-base)] px-2 text-xs text-[var(--text-primary)]" /><Button size="icon" variant="ghost" aria-label={t('journal.nextDate')} onClick={() => setSelectedDate((value) => shiftDate(value, 1))}><ChevronRight size={15} aria-hidden="true" /></Button></div>}
+          {!search && <div className="flex items-center gap-1"><Button size="icon" variant="ghost" aria-label={t('journal.previousDate')} onClick={() => setSelectedDate((value) => shiftJournalDate(value, -1))}><ChevronLeft size={15} aria-hidden="true" /></Button><input type="date" aria-label={t('journal.date')} value={selectedDate} onChange={(event) => { if (event.target.value) setSelectedDate(event.target.value); }} className="h-8 rounded-md border border-[var(--border-default)] bg-[var(--surface-base)] px-2 text-xs text-[var(--text-primary)]" /><Button size="icon" variant="ghost" aria-label={t('journal.nextDate')} onClick={() => setSelectedDate((value) => shiftJournalDate(value, 1))}><ChevronRight size={15} aria-hidden="true" /></Button></div>}
           <label className="flex h-8 min-w-40 flex-1 items-center gap-2 rounded-md border border-[var(--border-default)] bg-[var(--surface-base)] px-2 sm:max-w-xs"><Search size={13} className="text-[var(--text-muted)]" aria-hidden="true" /><input type="search" aria-label={t('journal.search')} placeholder={t('journal.searchPlaceholder')} value={search} onChange={(event) => setSearch(event.target.value)} className="min-w-0 flex-1 bg-transparent text-xs text-[var(--text-primary)] outline-none" /></label>
           <div className="flex gap-1"><Button size="xs" variant="ghost" onClick={exportEntries}><Download size={13} aria-hidden="true" />{t('journal.export')}</Button><Button size="xs" onClick={() => { resetForm(); setFormOpen(true); }}><Plus size={13} aria-hidden="true" />{t('journal.addEntry')}</Button></div>
         </div>
