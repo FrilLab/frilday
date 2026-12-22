@@ -15,18 +15,6 @@ function makeId(): string {
   return crypto.randomUUID();
 }
 
-function toMinutes(value: string): number | null {
-  if (!value) return null;
-  const [hours, minutes] = value.split(':').map(Number);
-  if (!Number.isInteger(hours) || !Number.isInteger(minutes)) return null;
-  return hours * 60 + minutes;
-}
-
-function toClock(minutes: number | null): string {
-  if (minutes == null) return '';
-  return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
-}
-
 export function ReadingSection({ date, onError }: { date: string; onError: (message: string) => void }) {
   const { t } = useContext(LocaleContext);
   const [due, setDue] = useState<ReadingDue[]>([]);
@@ -42,7 +30,6 @@ export function ReadingSection({ date, onError }: { date: string; onError: (mess
   const [translation, setTranslation] = useState('');
   const [scheduleKind, setScheduleKind] = useState<ReadingScheduleKind>('daily');
   const [days, setDays] = useState<DayOfWeek[]>(['Mon', 'Tue', 'Wed', 'Thu', 'Fri']);
-  const [scheduledTime, setScheduledTime] = useState('');
   const [busy, setBusy] = useState(false);
   const refreshGeneration = useRef(0);
 
@@ -90,7 +77,6 @@ export function ReadingSection({ date, onError }: { date: string; onError: (mess
     setTranslation('');
     setScheduleKind('daily');
     setDays(['Mon', 'Tue', 'Wed', 'Thu', 'Fri']);
-    setScheduledTime('');
   };
 
   const editItem = (item: ReadingItem) => {
@@ -102,7 +88,6 @@ export function ReadingSection({ date, onError }: { date: string; onError: (mess
     setTranslation(item.translation ?? '');
     setScheduleKind(item.scheduleKind);
     setDays(item.daysOfWeek);
-    setScheduledTime(toClock(item.scheduledMinutesAfterMidnight));
     setShowHistory(false);
   };
 
@@ -118,11 +103,11 @@ export function ReadingSection({ date, onError }: { date: string; onError: (mess
         translation: translation.trim() || null,
         scheduleKind,
         daysOfWeek: scheduleKind === 'weekdays' ? days : [],
-        scheduledMinutesAfterMidnight: toMinutes(scheduledTime),
-        position: editing?.position ?? activeItems.length,
+        position: editing?.position ?? activeItems.reduce((nextPosition, activeItem) => Math.max(nextPosition, activeItem.position + 1), 0),
         isArchived: editing?.isArchived ?? false,
         createdAtMillis: editing?.createdAtMillis ?? now,
         updatedAtMillis: now,
+        scheduledMinutesAfterMidnight: editing?.scheduledMinutesAfterMidnight ?? null,
       };
       await saveReadingItem(item);
       resetForm();
@@ -216,10 +201,7 @@ export function ReadingSection({ date, onError }: { date: string; onError: (mess
               <label className="text-xs text-[var(--text-secondary)]">{t('reading.source')}<input maxLength={500} value={source} onChange={(event) => setSource(event.target.value)} className="mt-1 h-8 w-full rounded-md border border-[var(--border-default)] bg-[var(--surface-base)] px-2 text-sm text-[var(--text-primary)]" /></label>
             </div>
             <label className="block text-xs text-[var(--text-secondary)]">{t('reading.translation')}<textarea maxLength={20000} value={translation} onChange={(event) => setTranslation(event.target.value)} rows={3} className="mt-1 w-full resize-y rounded-md border border-[var(--border-default)] bg-[var(--surface-base)] p-2 text-sm text-[var(--text-primary)]" /></label>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <label className="text-xs text-[var(--text-secondary)]">{t('reading.schedule')}<select value={scheduleKind} onChange={(event) => setScheduleKind(event.target.value as ReadingScheduleKind)} className="mt-1 h-8 w-full rounded-md border border-[var(--border-default)] bg-[var(--surface-base)] px-2 text-xs text-[var(--text-primary)]"><option value="daily">{t('common.daily')}</option><option value="weekdays">{t('reading.selectedDays')}</option></select></label>
-              <label className="text-xs text-[var(--text-secondary)]">{t('reading.timeOptional')}<input type="time" value={scheduledTime} onChange={(event) => setScheduledTime(event.target.value)} className="mt-1 h-8 w-full rounded-md border border-[var(--border-default)] bg-[var(--surface-base)] px-2 text-xs text-[var(--text-primary)]" /></label>
-            </div>
+            <label className="block text-xs text-[var(--text-secondary)]">{t('reading.schedule')}<select value={scheduleKind} onChange={(event) => setScheduleKind(event.target.value as ReadingScheduleKind)} className="mt-1 h-8 w-full rounded-md border border-[var(--border-default)] bg-[var(--surface-base)] px-2 text-xs text-[var(--text-primary)]"><option value="daily">{t('common.daily')}</option><option value="weekdays">{t('reading.selectedDays')}</option></select></label>
             {scheduleKind === 'weekdays' && <fieldset className="flex flex-wrap gap-1.5"><legend className="mb-1 text-xs text-[var(--text-secondary)]">{t('reading.days')}</legend>{WEEKDAYS.map((day) => <Button key={day} size="xs" active={days.includes(day)} aria-pressed={days.includes(day)} onClick={() => setDays((current) => current.includes(day) ? current.filter((entry) => entry !== day) : [...current, day])}>{t(`time.day.${day}`)}</Button>)}</fieldset>}
             <div className="flex justify-end gap-2 border-t border-[var(--border-subtle)] pt-3"><Button size="sm" onClick={resetForm}>{t('common.cancel')}</Button><Button size="sm" variant="primary" type="submit" disabled={busy || !text.trim() || (scheduleKind === 'weekdays' && days.length === 0)}>{t('common.save')}</Button></div>
           </form>
@@ -235,7 +217,7 @@ export function ReadingSection({ date, onError }: { date: string; onError: (mess
           <div>
             <div className="mb-3 flex items-center justify-between"><h3 className="text-xs font-medium text-[var(--text-primary)]">{t('reading.activeItems')}</h3><Button size="xs" variant="ghost" onClick={() => setShowHistory(true)}>{t('reading.history')}</Button></div>
             {activeItems.length === 0 && <p className="py-3 text-xs text-[var(--text-muted)]">{t('reading.emptyLibrary')}</p>}
-            <ul className="divide-y divide-[var(--border-subtle)]">{activeItems.map((item, index) => <li key={item.id} className="flex items-start gap-2 py-2"><div className="flex flex-col"><Button size="icon" variant="ghost" aria-label={t('reading.moveUp')} disabled={index === 0} onClick={() => void moveItem(index, -1)}><ArrowUp size={13} aria-hidden="true" /></Button><Button size="icon" variant="ghost" aria-label={t('reading.moveDown')} disabled={index === activeItems.length - 1} onClick={() => void moveItem(index, 1)}><ArrowDown size={13} aria-hidden="true" /></Button></div><div className="min-w-0 flex-1"><p className="text-xs font-medium text-[var(--text-primary)]">{item.title || item.originalText.slice(0, 80)}</p><p className="mt-0.5 line-clamp-2 text-xs text-[var(--text-secondary)]">{item.originalText}</p><p className="mt-1 text-[11px] text-[var(--text-muted)]">{item.scheduleKind === 'daily' ? t('common.daily') : item.daysOfWeek.map((day) => t(`time.day.${day}`)).join(', ')}{item.scheduledMinutesAfterMidnight != null ? ` · ${toClock(item.scheduledMinutesAfterMidnight)}` : ''}</p></div><Button size="xs" variant="ghost" onClick={() => editItem(item)}>{t('common.edit')}</Button><Button size="xs" variant="ghost" onClick={() => void setArchived(item.id, true)}>{t('task.archive')}</Button></li>)}</ul>
+            <ul className="divide-y divide-[var(--border-subtle)]">{activeItems.map((item, index) => <li key={item.id} className="flex items-start gap-2 py-2"><div className="flex flex-col"><Button size="icon" variant="ghost" aria-label={t('reading.moveUp')} disabled={index === 0} onClick={() => void moveItem(index, -1)}><ArrowUp size={13} aria-hidden="true" /></Button><Button size="icon" variant="ghost" aria-label={t('reading.moveDown')} disabled={index === activeItems.length - 1} onClick={() => void moveItem(index, 1)}><ArrowDown size={13} aria-hidden="true" /></Button></div><div className="min-w-0 flex-1"><p className="text-xs font-medium text-[var(--text-primary)]">{item.title || item.originalText.slice(0, 80)}</p><p className="mt-0.5 line-clamp-2 text-xs text-[var(--text-secondary)]">{item.originalText}</p><p className="mt-1 text-[11px] text-[var(--text-muted)]">{item.scheduleKind === 'daily' ? t('common.daily') : item.daysOfWeek.map((day) => t(`time.day.${day}`)).join(', ')}</p></div><Button size="xs" variant="ghost" onClick={() => editItem(item)}>{t('common.edit')}</Button><Button size="xs" variant="ghost" onClick={() => void setArchived(item.id, true)}>{t('task.archive')}</Button></li>)}</ul>
             {items.filter((item) => item.isArchived).length > 0 && <details className="mt-3"><summary className="cursor-pointer text-xs text-[var(--text-secondary)]">{t('reading.archivedItems')}</summary><ul className="mt-1">{items.filter((item) => item.isArchived).map((item) => <li key={item.id} className="flex items-center justify-between gap-2 py-2 text-xs"><span className="truncate">{item.title || item.originalText.slice(0, 80)}</span><Button size="xs" variant="ghost" onClick={() => void setArchived(item.id, false)}>{t('task.restore')}</Button></li>)}</ul></details>}
           </div>
         )}

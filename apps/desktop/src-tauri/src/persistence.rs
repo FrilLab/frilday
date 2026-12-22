@@ -2724,7 +2724,28 @@ async fn save_reading_item_record(
         .begin()
         .await
         .map_err(|error| format!("Failed to begin reading item transaction: {error}"))?;
-    insert_reading_item(&mut transaction, item).await?;
+    let existing_archived =
+        sqlx::query_scalar::<_, i64>("SELECT is_archived FROM reading_items WHERE id = ?")
+            .bind(&item.id)
+            .fetch_optional(&mut *transaction)
+            .await
+            .map_err(|error| format!("Failed to inspect reading item position: {error}"))?;
+    let mut item = item.clone();
+    if !item.is_archived && existing_archived != Some(0) {
+        let maximum_position = sqlx::query_scalar::<_, Option<i64>>(
+            "SELECT MAX(position) FROM reading_items WHERE is_archived = 0",
+        )
+        .fetch_one(&mut *transaction)
+        .await
+        .map_err(|error| format!("Failed to find reading item position: {error}"))?;
+        let next_position = maximum_position
+            .unwrap_or(-1)
+            .checked_add(1)
+            .and_then(|position| u32::try_from(position).ok())
+            .ok_or_else(|| "Reading order exceeds the supported item count".to_owned())?;
+        item.position = next_position;
+    }
+    insert_reading_item(&mut transaction, &item).await?;
     transaction
         .commit()
         .await
@@ -3452,6 +3473,56 @@ mod tests {
                 Some(4_000)
             );
             assert!(after_reread.time_entries.is_empty());
+        });
+    }
+
+    #[test]
+    fn new_reading_item_appends_after_max_position_when_an_earlier_item_is_archived() {
+        tauri::async_runtime::block_on(async {
+            let pool = test_pool().await;
+            let item = |id: &str, position, is_archived| ReadingItemRecord {
+                id: id.to_owned(),
+                title: None,
+                source: None,
+                original_text: format!("Passage {id}"),
+                translation: None,
+                schedule_kind: "daily".to_owned(),
+                days_of_week: vec![],
+                scheduled_minutes_after_midnight: None,
+                position,
+                is_archived,
+                created_at_millis: 100,
+                updated_at_millis: 100,
+            };
+            save_reading_item_record(&pool, &item("reading-first", 0, false))
+                .await
+                .unwrap();
+            save_reading_item_record(&pool, &item("reading-last", 1, false))
+                .await
+                .unwrap();
+            save_reading_item_record(&pool, &item("reading-first", 0, true))
+                .await
+                .unwrap();
+
+            // The UI's active item count is one, but the remaining item is still at position 1.
+            save_reading_item_record(&pool, &item("reading-new", 1, false))
+                .await
+                .unwrap();
+
+            let active_positions = sqlx::query_as::<_, (String, i64)>(
+                "SELECT id, position FROM reading_items WHERE is_archived = 0
+                 ORDER BY position ASC, id ASC",
+            )
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+            assert_eq!(
+                active_positions,
+                vec![
+                    ("reading-last".to_owned(), 1),
+                    ("reading-new".to_owned(), 2)
+                ]
+            );
         });
     }
 
