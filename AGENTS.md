@@ -27,11 +27,16 @@ changing code.
 - Timer-first: emphasize a 60-minute elapsed dial, readable elapsed/remaining
   time and uncapped overtime. Mini Timer, tray/menu bar and Quick Actions
   control the same durable Session; no independent timer state authority.
-- Cross-platform by design: Desktop and Mobile are the only product clients.
-  React Native is the preferred mobile candidate. Rust remains the single
+- Cross-platform by design: Desktop is the first-class native client and React
+  Native is the preferred native mobile candidate. Rust remains the single
   source of domain rules. Validate native bindings before adopting a library;
   share contracts and design tokens only where a real consumer exists.
-  Browser apps, PWAs and web-specific bindings are out of scope.
+- One installable PWA is permitted as an interim iPhone client until native
+  mobile ships. It reuses the React UI and calls the Rust rules through WASM;
+  never reimplement those rules in TypeScript. It must work offline after
+  installation, need no server or remote push, and state its storage and
+  background-alarm limits. It is not a general browser product, and publishing
+  it needs the maintainer's authorization.
 - Daily Reading, Journal and Reminder reinforce the daily loop. Reading or
   completing an obligation never fabricates elapsed time; protect private
   notes, user-owned text and historical data. Review remains planned vs actual.
@@ -57,9 +62,14 @@ changing code.
   Managed Cloud Sync is a deferred, opt-in paid service (#103), not a release
   prerequisite. No hosting, billing or account infrastructure is approved now.
   Service failure or subscription expiry must not lock local data or export.
-- Follow #105 key design before encrypted backup #26; pairing and LAN sync
-  follow desktop/mobile validation #101, with mandatory trust validation #108
-  before any separately approved cloud implementation.
+- Follow #105 key design, including its independent security review, before
+  encrypted backup #26. A user-selected readable export and restore may ship
+  earlier with a clear disclosure; it is never a fallback for a failed
+  encrypted operation.
+- Pairing #106 and LAN sync #107 may be designed and technically validated
+  before mobile parity #101. They still require a reviewed protocol, a working
+  backup, and per-platform validation #108 before release or any separately
+  approved cloud implementation.
 
 ## Product anti-goals
 
