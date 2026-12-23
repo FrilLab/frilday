@@ -17,6 +17,7 @@ use crate::{
         journal_entry_from_record, reading_item_from_record, reading_target_id_from_reminder_id,
         reminder_occurrence_state, reminder_schedule_from_record, AppData, TimeEntryRecord,
     },
+    sessions::record_to_session,
 };
 use frilday_core::{LocalDate, ReminderId};
 
@@ -101,8 +102,16 @@ pub fn parse(contents: &str) -> Result<Backup, String> {
         }
         _ => return Err("The backup version is not supported".to_owned()),
     }
-    let backup: Backup = serde_json::from_value(value)
+    let backup = Backup::deserialize(&value)
         .map_err(|error| format!("The backup is damaged or incomplete: {error}"))?;
+    // Records have defaults for older stored data. In a backup a missing or
+    // unknown field means damage, and accepting it would erase local records.
+    // Adding a field therefore needs a new version that converts this one.
+    let understood = serde_json::to_value(&backup)
+        .map_err(|error| format!("Failed to check the backup: {error}"))?;
+    if understood != value {
+        return Err("The backup is damaged or incomplete".to_owned());
+    }
     validate(&backup)?;
     Ok(backup)
 }
@@ -247,27 +256,12 @@ fn validate(backup: &Backup) -> Result<(), String> {
 
 fn session(entry: &TimeEntryRecord) -> Result<(), String> {
     identifier(&entry.task_id, "session")?;
-    date(&entry.date, "session")?;
-    let started = timestamp(&entry.started_at, "session")?;
-    let ended = entry
-        .ended_at
-        .as_deref()
-        .map(|value| timestamp(value, "session"))
-        .transpose()?;
-    for value in [&entry.paused_at, &entry.active_started_at]
-        .into_iter()
-        .flatten()
-    {
-        timestamp(value, "session")?;
-    }
-    if ended.is_some_and(|ended| ended < started) {
-        return Err(invalid("session", "it ends before it starts"));
-    }
     if i64::try_from(entry.accumulated_millis).is_err() {
         return Err(invalid("session", "its duration is out of range"));
     }
+    let session = record_to_session(entry).map_err(|error| invalid("session", error))?;
     // Restoring a running clock would count the time the file spent at rest.
-    if ended.is_none() && entry.paused_at.is_none() {
+    if session.is_running() {
         return Err("Pause or finish the running timer before making a backup".to_owned());
     }
     Ok(())
@@ -523,11 +517,57 @@ mod tests {
     }
 
     #[test]
+    fn a_missing_or_unknown_field_is_refused_instead_of_erasing_records() {
+        let contents = export(sample(), BTreeMap::new(), 0).unwrap();
+        let whole: Value = serde_json::from_str(&contents).unwrap();
+        for collection in whole["data"].as_object().unwrap().keys() {
+            let mut value = whole.clone();
+            value["data"].as_object_mut().unwrap().remove(collection);
+            assert!(parse(&value.to_string()).is_err(), "{collection}");
+        }
+        let mut value = whole.clone();
+        let entry = value["data"]["timeEntries"][0].as_object_mut().unwrap();
+        entry.remove("accumulatedMillis");
+        assert!(parse(&value.to_string()).is_err());
+        let mut value = whole;
+        value["data"]["plans"][0]["later"] = json!(1);
+        assert!(parse(&value.to_string()).is_err());
+    }
+
+    #[test]
+    fn sessions_the_timer_could_not_load_are_refused() {
+        let at = |minute: u32| Some(format!("2026-12-24T00:{minute:02}:00.000Z"));
+        let check = |edit: &dyn Fn(&mut TimeEntryRecord)| {
+            let mut data = sample();
+            edit(&mut data.time_entries[0]);
+            export(data, BTreeMap::new(), 0)
+        };
+        assert!(check(&|entry| {
+            entry.ended_at = None;
+            entry.paused_at = at(20);
+        })
+        .is_ok());
+        assert!(check(&|entry| {
+            entry.ended_at = None;
+            entry.paused_at = at(20);
+            entry.active_started_at = at(10);
+        })
+        .is_err());
+        assert!(check(&|entry| entry.paused_at = at(10)).is_err());
+        assert!(check(&|entry| entry.plan_id = Some(String::new())).is_err());
+        assert!(check(&|entry| {
+            entry.started_at = "2026-12-24T00:30:00.000Z".to_owned();
+        })
+        .is_err());
+    }
+
+    #[test]
     fn a_running_timer_is_never_frozen_into_a_backup() {
         let mut data = sample();
         data.time_entries[0].ended_at = None;
         data.time_entries[0].active_started_at = Some("2026-12-24T00:00:00.000Z".to_owned());
         assert!(export(data.clone(), BTreeMap::new(), 0).is_err());
+        data.time_entries[0].active_started_at = None;
         data.time_entries[0].paused_at = Some("2026-12-24T00:20:00.000Z".to_owned());
         assert!(export(data, BTreeMap::new(), 0).is_ok());
     }

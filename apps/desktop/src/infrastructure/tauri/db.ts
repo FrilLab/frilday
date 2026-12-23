@@ -1,3 +1,4 @@
+import { toYmd } from '../../shared/utils/date';
 import { invokeBackend } from '../backend';
 import type {
   Completion,
@@ -151,7 +152,12 @@ async function deleteJournalEntry(entryId: string): Promise<void> {
 }
 
 async function saveReminderSchedule(schedule: ReminderSchedule): Promise<void> {
-  return invokePersistence<void>('save_reminder_schedule', { schedule });
+  const now = new Date();
+  return invokePersistence<void>('save_reminder_schedule', {
+    schedule,
+    date: toYmd(now),
+    currentMinuteOfDay: now.getHours() * 60 + now.getMinutes(),
+  });
 }
 
 async function cancelReminderSchedule(scheduleId: string, date: string): Promise<void> {

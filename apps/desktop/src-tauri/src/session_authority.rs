@@ -3,6 +3,8 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+pub use frilday_contract::sessions::parse_iso_millis;
+use frilday_contract::sessions::record_to_session;
 use frilday_core::{
     open_session, pause_session_for_routine, resume_session_for_routine, start_session,
     stop_session_for_routine, LocalDate, PlanId, RoutineId, Session, SessionId, Timestamp,
@@ -10,7 +12,7 @@ use frilday_core::{
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 use tauri::{AppHandle, State};
-use time::{format_description::well_known::Rfc3339, macros::format_description, OffsetDateTime};
+use time::{macros::format_description, OffsetDateTime};
 
 use crate::{
     desktop_shell,
@@ -143,67 +145,11 @@ pub fn now_utc_millis_and_iso() -> (i64, String) {
     (millis, iso)
 }
 
-pub fn parse_iso_millis(value: &str) -> Result<i64, String> {
-    OffsetDateTime::parse(value, &Rfc3339)
-        .map(|dt| dt.unix_timestamp_nanos().div_euclid(1_000_000) as i64)
-        .map_err(|error| format!("Invalid RFC3339 timestamp '{value}': {error}"))
-}
-
 fn resolve_request_timestamp(timestamp_iso: Option<&str>) -> Result<(i64, String), String> {
     match timestamp_iso {
         Some(iso) if !iso.trim().is_empty() => Ok((parse_iso_millis(iso)?, iso.to_owned())),
         _ => Ok(now_utc_millis_and_iso()),
     }
-}
-
-fn record_to_session(record: &TimeEntryRecord) -> Result<Session, String> {
-    let started_millis = parse_iso_millis(&record.started_at)?;
-    let started_at = Timestamp::from_unix_millis(started_millis);
-    let ended_at = record
-        .ended_at
-        .as_deref()
-        .map(parse_iso_millis)
-        .transpose()?
-        .map(Timestamp::from_unix_millis);
-    let paused_at = record
-        .paused_at
-        .as_deref()
-        .map(parse_iso_millis)
-        .transpose()?
-        .map(Timestamp::from_unix_millis);
-    let active_started_at = record
-        .active_started_at
-        .as_deref()
-        .map(parse_iso_millis)
-        .transpose()?
-        .or_else(|| (ended_at.is_none() && paused_at.is_none()).then_some(started_millis))
-        .map(Timestamp::from_unix_millis);
-    let accumulated_millis = if record.accumulated_millis == 0 {
-        ended_at
-            .filter(|ended| *ended >= started_at)
-            .map(|ended| started_at.elapsed_millis_until(ended))
-            .unwrap_or(0)
-    } else {
-        record.accumulated_millis
-    };
-
-    Session::from_persisted(
-        SessionId::new(record.id.clone()).map_err(|error| error.to_string())?,
-        Some(RoutineId::new(record.task_id.clone()).map_err(|error| error.to_string())?),
-        record
-            .plan_id
-            .clone()
-            .map(PlanId::new)
-            .transpose()
-            .map_err(|error| error.to_string())?,
-        LocalDate::parse(&record.date).map_err(|error| error.to_string())?,
-        started_at,
-        ended_at,
-        accumulated_millis,
-        active_started_at,
-        paused_at,
-    )
-    .map_err(|error| error.to_string())
 }
 
 fn sessions_to_records(

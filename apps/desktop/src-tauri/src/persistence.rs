@@ -1912,18 +1912,37 @@ pub async fn delete_journal_entry(
 pub async fn save_reminder_schedule(
     database: State<'_, SqlitePool>,
     schedule: ReminderScheduleRecord,
+    date: String,
+    current_minute_of_day: u16,
 ) -> Result<(), String> {
     let pool = database.inner().clone();
+    save_reminder_schedule_in_pool(&pool, &schedule, &date, current_minute_of_day).await
+}
+
+/// `date` and `current_minute_of_day` are the local time of the change.
+async fn save_reminder_schedule_in_pool(
+    pool: &SqlitePool,
+    schedule: &ReminderScheduleRecord,
+    date: &str,
+    current_minute_of_day: u16,
+) -> Result<(), String> {
+    LocalDate::parse(date).map_err(|error| error.to_string())?;
     let mut transaction = pool
         .begin()
         .await
         .map_err(|error| format!("Failed to begin reminder transaction: {error}"))?;
-    insert_reminder_schedule(&mut transaction, &schedule, false).await?;
+    insert_reminder_schedule(&mut transaction, schedule, false).await?;
+    // While its time is still ahead today, an occurrence that was cancelled or
+    // already delivered must not silence it. Other days keep their history.
+    let reopened =
+        (schedule.is_enabled && schedule.minute_of_day > current_minute_of_day).then_some(date);
     sqlx::query(
         "DELETE FROM reminder_occurrences
-         WHERE schedule_id = ? AND status IN ('scheduled', 'claimed')",
+         WHERE schedule_id = ?
+           AND (status IN ('scheduled', 'claimed') OR occurrence_date = ?)",
     )
     .bind(&schedule.id)
+    .bind(reopened)
     .execute(&mut *transaction)
     .await
     .map_err(|error| format!("Failed to reschedule reminder occurrences: {error}"))?;
@@ -3515,6 +3534,75 @@ mod tests {
                     .await
                     .unwrap();
             assert_eq!(listed[0].occurrence.status, "delayed");
+        });
+    }
+
+    #[test]
+    fn a_reminder_turned_back_on_before_its_time_fires_again() {
+        tauri::async_runtime::block_on(async {
+            const TODAY: &str = "2026-01-05";
+            let pool = test_pool().await;
+            let mut schedule = ReminderScheduleRecord {
+                id: "plan-reminder:one-off:1".to_owned(),
+                target_kind: "plan".to_owned(),
+                target_id: Some("one-off:1".to_owned()),
+                label: None,
+                start_date: TODAY.to_owned(),
+                minute_of_day: 14 * 60,
+                rule_kind: "once".to_owned(),
+                days_of_week: vec![],
+                is_enabled: true,
+                created_at_millis: 1_000,
+                updated_at_millis: 1_000,
+            };
+            let request = ReminderOccurrenceRequest {
+                schedule_id: schedule.id.clone(),
+                date: TODAY.to_owned(),
+            };
+            let status_at = |minute: u16| {
+                let pool = pool.clone();
+                async move {
+                    let views = reconcile_today_reminders_in_pool(
+                        &pool,
+                        TODAY,
+                        i64::from(minute) * 60_000,
+                        minute,
+                    )
+                    .await
+                    .unwrap();
+                    (views[0].occurrence.status.clone(), views[0].should_notify)
+                }
+            };
+
+            save_reminder_schedule_in_pool(&pool, &schedule, TODAY, 9 * 60)
+                .await
+                .unwrap();
+            assert_eq!(status_at(9 * 60).await, ("scheduled".to_owned(), false));
+            cancel_reminder_schedule_in_pool(&pool, &request)
+                .await
+                .unwrap();
+            save_reminder_schedule_in_pool(&pool, &schedule, TODAY, 10 * 60)
+                .await
+                .unwrap();
+            assert_eq!(status_at(14 * 60).await, ("claimed".to_owned(), true));
+            complete_reminder_notification_in_pool(&pool, &request, true, false, 1)
+                .await
+                .unwrap();
+
+            // Saving again after its time keeps the delivery on record.
+            save_reminder_schedule_in_pool(&pool, &schedule, TODAY, 14 * 60 + 1)
+                .await
+                .unwrap();
+            assert_eq!(
+                status_at(14 * 60 + 1).await,
+                ("delivered".to_owned(), false)
+            );
+            // Moving it to a later time today makes it due again.
+            schedule.minute_of_day = 16 * 60;
+            save_reminder_schedule_in_pool(&pool, &schedule, TODAY, 14 * 60 + 2)
+                .await
+                .unwrap();
+            assert_eq!(status_at(16 * 60).await, ("claimed".to_owned(), true));
         });
     }
 
