@@ -12,6 +12,9 @@ All notable changes to FrilDay are recorded here.
 
 ### Changed
 
+- Refresh the desktop application icon on macOS, Windows and Linux, and load
+  the macOS menu bar icon from a PNG template image that follows light and dark
+  mode.
 - Replace the unmaintained Chrono crate with `time` for RFC3339 session and
   Google Calendar timestamp parsing, preserving offsets and millisecond output.
 - Restrict the desktop WebView Content Security Policy and remove the unused

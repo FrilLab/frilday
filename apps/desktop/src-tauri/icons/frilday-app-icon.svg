@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 512 512" role="img" aria-label="FrilDay macOS app icon">
+  <title>FrilDay</title>
+  <rect x="48" y="48" width="416" height="416" rx="92" fill="#000000"/>
+  <g transform="translate(256 256) scale(.9) translate(-256 -256)">
+    <g stroke="#1186CE" stroke-width="16" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="137" y="153" width="229" height="207" rx="35" fill="none"/>
+      <path d="M172 153h159a35 35 0 0 1 35 35v10H137v-10a35 35 0 0 1 35-35Z" fill="#1186CE" stroke="none"/>
+      <path d="M169 234h77M169 267h43" fill="none"/>
+    </g>
+    <path d="M193 134v34M309 134v34" stroke="#000000" stroke-width="24" stroke-linecap="round"/>
+    <path d="M193 134v34M309 134v34" stroke="#1186CE" stroke-width="18" stroke-linecap="round"/>
+    <circle cx="310" cy="315" r="80" fill="#000000"/>
+    <g fill="none" stroke="#FFCD49" stroke-width="16" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="310" cy="315" r="64"/>
+      <path d="M310 285v30l24 17"/>
+    </g>
+  </g>
+</svg>

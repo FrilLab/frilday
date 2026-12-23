@@ -732,15 +732,12 @@ fn init_system_tray(
 
     #[cfg(target_os = "macos")]
     {
-        // Raw 36x36 RGBA derived from tray-icon.svg; no runtime decoder is needed.
-        let icon = tauri::image::Image::new_owned(
-            include_bytes!("../icons/tray-icon.rgba").to_vec(),
-            36,
-            36,
-        );
-        builder = builder.icon_templated(icon);
+        // Rendered from tray-icon.svg and decoded at compile time.
+        builder = builder.icon_templated(tauri::include_image!("./icons/tray-icon.png"));
     }
 
+    // Only macOS recolours template images. The black glyph would disappear on
+    // dark Windows and Linux panels, so those use the full-colour app icon.
     #[cfg(not(target_os = "macos"))]
     if let Some(icon) = app.default_window_icon() {
         builder = builder.icon(icon.clone());
