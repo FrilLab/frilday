@@ -497,9 +497,32 @@ export const en = {
   },
 
   settings: {
+    backup: {
+      title: 'Backup and restore',
+      desc: 'Save routines, plans, tracked time, reading, journal and reminders to one file.',
+      readableWarning: 'The file is not encrypted. Anyone who opens it can read your journal and notes.',
+      export: 'Export',
+      restore: 'Restore…',
+      exported: 'Saved to {location}',
+      confirmTitle: 'Replace everything with this backup?',
+      confirmBody: 'Backup from {date}. All current FrilDay data on this device will be replaced, not merged. A copy of the current data is kept first.',
+      confirmAction: 'Replace my data',
+      unresolved: '{count} records refer to something already deleted. They are kept as they are.',
+      counts: {
+        routines: 'Routines',
+        plans: 'Plans',
+        sessions: 'Sessions',
+        completions: 'Completions',
+        notes: 'Notes',
+        readingItems: 'Readings',
+        journalEntries: 'Journal entries',
+        reminders: 'Reminders',
+      },
+    },
     sections: {
       appearance: 'Appearance',
       planning: 'Planning',
+      data: 'Data',
       desktop: 'Desktop',
       integrations: 'Integrations',
     },

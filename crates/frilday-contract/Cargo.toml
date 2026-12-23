@@ -1,0 +1,14 @@
+[package]
+name = "frilday-contract"
+version = "0.1.0"
+edition = "2021"
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Record shapes, commands and backup format shared by FrilDay clients"
+
+[dependencies]
+frilday-core = { path = "../frilday-core" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+time = { version = "0.3", default-features = false, features = ["parsing"] }

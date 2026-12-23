@@ -19,6 +19,7 @@ tauri-build = { version = "2.5.4", features = [] }
 
 [dependencies]
 base64 = "0.23"
+frilday-contract = { path = "../../../crates/frilday-contract" }
 frilday-core = { path = "../../../crates/frilday-core" }
 rand = "0.10"
 reqwest = { version = "0.13.2", default-features = false, features = ["form", "json", "query", "rustls"] }

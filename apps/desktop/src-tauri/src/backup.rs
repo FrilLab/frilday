@@ -1,0 +1,412 @@
+//! Desktop adapter for the readable backup format in `frilday-contract`.
+
+use std::{
+    collections::BTreeMap,
+    fs::OpenOptions,
+    io::Write,
+    path::{Path, PathBuf},
+};
+
+use frilday_contract::backup::{self, Backup, BackupSummary, EXPORTED_SETTING_KEYS};
+use serde::Serialize;
+use serde_json::Value;
+use sqlx::{
+    sqlite::{SqliteConnectOptions, SqlitePoolOptions},
+    SqlitePool,
+};
+use tauri::{AppHandle, Manager, State};
+use tauri_plugin_opener::OpenerExt;
+
+use crate::{
+    desktop_shell, google_calendar,
+    persistence::{get_setting_value, load_app_data_from_pool, replace_app_data, AppData},
+    session_authority::SessionAuthorityState,
+};
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupExportOutput {
+    path: String,
+    summary: BackupSummary,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupRestoreOutput {
+    safety_copy_path: String,
+    summary: BackupSummary,
+}
+
+#[tauri::command]
+pub async fn export_readable_backup(
+    app: AppHandle,
+    database: State<'_, SqlitePool>,
+    authority: State<'_, SessionAuthorityState>,
+    file_name: String,
+    now_millis: i64,
+) -> Result<BackupExportOutput, String> {
+    let pool = database.inner().clone();
+    let contents = {
+        let _guard = authority.lock().await;
+        backup_contents(&pool, now_millis).await?
+    };
+    let directory = app
+        .path()
+        .download_dir()
+        .map_err(|error| format!("Failed to find the Downloads folder: {error}"))?;
+    let path = write_new_file(&directory, &file_name, &contents)?;
+    // Showing the file is a convenience; the export already succeeded.
+    let _ = app.opener().reveal_item_in_dir(&path);
+    Ok(BackupExportOutput {
+        path: path.display().to_string(),
+        summary: backup::summarize(&backup::parse(&contents)?),
+    })
+}
+
+#[tauri::command]
+pub fn preview_readable_backup(contents: String) -> Result<BackupSummary, String> {
+    Ok(backup::summarize(&backup::parse(&contents)?))
+}
+
+#[tauri::command]
+pub async fn restore_readable_backup(
+    app: AppHandle,
+    database: State<'_, SqlitePool>,
+    authority: State<'_, SessionAuthorityState>,
+    contents: String,
+    now_millis: i64,
+) -> Result<BackupRestoreOutput, String> {
+    let backup = backup::parse(&contents)?;
+    let pool = database.inner().clone();
+    let directory = app
+        .path()
+        .app_config_dir()
+        .map_err(|error| format!("Failed to find the FrilDay data folder: {error}"))?;
+    let safety_copy = directory.join(format!("daily_check.before-restore-{now_millis}.db"));
+    {
+        // Timer commands share this lock, so none can start mid-restore.
+        let _guard = authority.lock().await;
+        restore(&pool, &backup, &safety_copy).await?;
+    }
+    desktop_shell::sync_session_snapshot_from_db(&app, &pool).await;
+    Ok(BackupRestoreOutput {
+        safety_copy_path: safety_copy.display().to_string(),
+        summary: backup::summarize(&backup),
+    })
+}
+
+async fn backup_contents(pool: &SqlitePool, now_millis: i64) -> Result<String, String> {
+    let mut settings: BTreeMap<String, Value> = BTreeMap::new();
+    for key in EXPORTED_SETTING_KEYS {
+        if let Some(value) = get_setting_value(pool, key).await? {
+            settings.insert(key.to_owned(), value);
+        }
+    }
+    backup::export(load_app_data_from_pool(pool).await?, settings, now_millis)
+}
+
+async fn restore(pool: &SqlitePool, backup: &Backup, safety_copy: &Path) -> Result<(), String> {
+    let current = load_app_data_from_pool(pool).await?;
+    if backup::has_unfinished_session(&current) {
+        return Err("Finish the current timer before restoring a backup".to_owned());
+    }
+    let safety_path = safety_copy
+        .to_str()
+        .ok_or_else(|| "The FrilDay data folder path is not supported".to_owned())?;
+    // Refuses to overwrite an existing file, so an older copy is never lost.
+    sqlx::query("VACUUM INTO ?")
+        .bind(safety_path)
+        .execute(pool)
+        .await
+        .map_err(|error| format!("Failed to make a safety copy; nothing was changed: {error}"))?;
+    // SQLite can report success without writing a file, so read the copy back.
+    if read_copy(safety_copy).await? != current {
+        return Err("The safety copy is incomplete; nothing was changed".to_owned());
+    }
+
+    let mut transaction = pool
+        .begin()
+        .await
+        .map_err(|error| format!("Failed to begin restore: {error}"))?;
+    replace_app_data(&mut transaction, &backup.data).await?;
+    for (key, value) in &backup.settings {
+        sqlx::query(
+            "INSERT INTO settings_kv (key, value) VALUES (?, ?)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        )
+        .bind(key)
+        .bind(value.to_string())
+        .execute(&mut *transaction)
+        .await
+        .map_err(|error| format!("Failed to restore settings: {error}"))?;
+    }
+    google_calendar::forget_sync_positions(&mut transaction).await?;
+    transaction
+        .commit()
+        .await
+        .map_err(|error| format!("Failed to commit restore: {error}"))
+}
+
+async fn read_copy(path: &Path) -> Result<AppData, String> {
+    let copy = SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(SqliteConnectOptions::new().filename(path).read_only(true))
+        .await
+        .map_err(|error| format!("Failed to open the safety copy; nothing was changed: {error}"))?;
+    let data = load_app_data_from_pool(&copy).await;
+    copy.close().await;
+    data
+}
+
+fn write_new_file(directory: &Path, file_name: &str, contents: &str) -> Result<PathBuf, String> {
+    let is_plain_name = Path::new(file_name)
+        .file_name()
+        .and_then(|name| name.to_str())
+        == Some(file_name)
+        && file_name.ends_with(".json");
+    if !is_plain_name {
+        return Err("The backup file name is invalid".to_owned());
+    }
+    let path = directory.join(file_name);
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let result = options.open(&path).and_then(|mut file| {
+        file.write_all(contents.as_bytes())?;
+        file.sync_all()
+    });
+    match result {
+        Ok(()) => Ok(path),
+        Err(error) => {
+            if error.kind() != std::io::ErrorKind::AlreadyExists {
+                let _ = std::fs::remove_file(&path);
+            }
+            Err(format!("Failed to write the backup file: {error}"))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::persistence::{initialize_schema, set_setting_value, TimeEntryRecord};
+
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new(name: &str) -> Self {
+            let nonce = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos();
+            let path = std::env::temp_dir().join(format!(
+                "frilday-backup-{name}-{}-{nonce}",
+                std::process::id()
+            ));
+            std::fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    async fn pool(directory: &TempDir, name: &str) -> SqlitePool {
+        let options = SqliteConnectOptions::new()
+            .filename(directory.0.join(name))
+            .create_if_missing(true);
+        let pool = SqlitePoolOptions::new()
+            .connect_with(options)
+            .await
+            .unwrap();
+        initialize_schema(&pool).await.unwrap();
+        pool
+    }
+
+    fn data(title: &str) -> AppData {
+        serde_json::from_value(serde_json::json!({
+            "tasks": [{
+                "id": "routine-1", "title": title, "description": "", "category": "custom",
+                "daysOfWeek": ["Thu"], "durationMinutes": 60, "scheduledMinute": 1140,
+                "startYmd": null, "completionLimit": null, "occurrenceLimit": null,
+                "isActive": true, "createdAt": "2026-12-01T00:00:00.000Z"
+            }],
+            "plans": [{
+                "id": "one-off:1", "routineId": null, "title": "Check schedule",
+                "date": "2026-12-24", "baselineDurationMinutes": 20,
+                "durationOverrideMinutes": null, "scheduledMinute": 540,
+                "status": "planned", "movedToYmd": null
+            }],
+            "completions": [{ "taskId": "one-off:1", "planId": "one-off:1", "date": "2026-12-24" }],
+            "timeEntries": [{
+                "id": "session-1", "taskId": "one-off:1", "planId": "one-off:1",
+                "date": "2026-12-24", "startedAt": "2026-12-24T00:00:00.000Z",
+                "endedAt": "2026-12-24T00:20:00.000Z", "accumulatedMillis": 1200000, "minutes": 20
+            }],
+            "taskDailyMemos": [{
+                "id": "memo-1", "taskId": "routine-1", "date": "2026-12-24",
+                "text": "note", "updatedAt": "2026-12-24T00:00:00.000Z"
+            }],
+            "readingItems": [{
+                "id": "reading-1", "title": null, "source": null, "originalText": "Hello",
+                "translation": null, "scheduleKind": "daily", "daysOfWeek": [],
+                "scheduledMinutesAfterMidnight": null, "position": 0, "isArchived": false,
+                "createdAtMillis": 0, "updatedAtMillis": 0
+            }],
+            "readingAcknowledgements": [
+                { "itemId": "reading-1", "date": "2026-12-24", "readAtMillis": 1 }
+            ],
+            "journalEntries": [{
+                "id": "journal-1", "date": "2026-12-24", "text": "entry", "routineId": null,
+                "planId": null, "sessionId": null, "createdAtMillis": 0, "updatedAtMillis": 0
+            }],
+            "reminderSchedules": [{
+                "id": "plan-reminder:one-off:1", "targetKind": "plan", "targetId": "one-off:1",
+                "label": null, "startDate": "2026-12-24", "minuteOfDay": 540, "ruleKind": "once",
+                "daysOfWeek": [], "isEnabled": true, "createdAtMillis": 0, "updatedAtMillis": 0
+            }],
+            "reminderOccurrences": [{
+                "scheduleId": "plan-reminder:one-off:1", "date": "2026-12-24",
+                "status": "delivered", "snoozedUntilMillis": null, "deliveredAtMillis": 1,
+                "updatedAtMillis": 1
+            }]
+        }))
+        .unwrap()
+    }
+
+    async fn seed(pool: &SqlitePool, data: &AppData) {
+        let mut transaction = pool.begin().await.unwrap();
+        replace_app_data(&mut transaction, data).await.unwrap();
+        transaction.commit().await.unwrap();
+    }
+
+    #[test]
+    fn restore_replaces_everything_and_keeps_a_safety_copy() {
+        tauri::async_runtime::block_on(async {
+            let directory = TempDir::new("replace");
+            let source = pool(&directory, "source.db").await;
+            seed(&source, &data("Exported")).await;
+            set_setting_value(&source, "locale", &Value::from("ko"))
+                .await
+                .unwrap();
+            let contents = backup_contents(&source, 7).await.unwrap();
+
+            let target = pool(&directory, "target.db").await;
+            let mut previous = data("Previous");
+            previous.tasks[0].id = "routine-old".to_owned();
+            seed(&target, &previous).await;
+            set_setting_value(
+                &target,
+                "integration.googleCalendar.config.v1",
+                &serde_json::json!({
+                    "selectedCalendarIds": ["primary"],
+                    "syncStates": { "primary": { "nextSyncToken": "token" } }
+                }),
+            )
+            .await
+            .unwrap();
+            let safety = directory.0.join("safety.db");
+            restore(&target, &backup::parse(&contents).unwrap(), &safety)
+                .await
+                .unwrap();
+
+            assert_eq!(
+                load_app_data_from_pool(&target).await.unwrap(),
+                data("Exported")
+            );
+            assert_eq!(
+                get_setting_value(&target, "locale").await.unwrap(),
+                Some(Value::from("ko"))
+            );
+            let calendar = get_setting_value(&target, "integration.googleCalendar.config.v1")
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(calendar["selectedCalendarIds"][0], "primary");
+            assert!(calendar.get("syncStates").is_none());
+
+            assert_eq!(read_copy(&safety).await.unwrap(), previous);
+
+            // The restored database exports the same records again.
+            let again = backup_contents(&target, 7).await.unwrap();
+            assert_eq!(again, contents);
+        });
+    }
+
+    #[test]
+    fn a_failed_restore_changes_nothing() {
+        tauri::async_runtime::block_on(async {
+            let directory = TempDir::new("rollback");
+            let source = pool(&directory, "source.db").await;
+            seed(&source, &data("Exported")).await;
+            let backup = backup::parse(&backup_contents(&source, 0).await.unwrap()).unwrap();
+
+            let target = pool(&directory, "target.db").await;
+            seed(&target, &data("Previous")).await;
+            // Fail on the last collection written, after everything was deleted.
+            sqlx::query(
+                "CREATE TRIGGER fail_restore BEFORE INSERT ON reminder_occurrences
+                 BEGIN SELECT RAISE(ABORT, 'interrupted'); END",
+            )
+            .execute(&target)
+            .await
+            .unwrap();
+            let error = restore(&target, &backup, &directory.0.join("safety.db"))
+                .await
+                .unwrap_err();
+            assert!(error.contains("interrupted"), "{error}");
+            assert_eq!(
+                load_app_data_from_pool(&target).await.unwrap(),
+                data("Previous")
+            );
+        });
+    }
+
+    #[test]
+    fn an_unfinished_local_session_blocks_restore() {
+        tauri::async_runtime::block_on(async {
+            let directory = TempDir::new("active");
+            let source = pool(&directory, "source.db").await;
+            seed(&source, &data("Exported")).await;
+            let backup = backup::parse(&backup_contents(&source, 0).await.unwrap()).unwrap();
+
+            let mut active = data("Active");
+            active.time_entries.push(TimeEntryRecord {
+                id: "session-active".to_owned(),
+                ended_at: None,
+                paused_at: Some("2026-12-24T00:10:00.000Z".to_owned()),
+                ..active.time_entries[0].clone()
+            });
+            let target = pool(&directory, "target.db").await;
+            seed(&target, &active).await;
+            let safety = directory.0.join("safety.db");
+            assert!(restore(&target, &backup, &safety).await.is_err());
+            assert!(!safety.exists());
+            assert_eq!(
+                load_app_data_from_pool(&target).await.unwrap().tasks[0].title,
+                "Active"
+            );
+        });
+    }
+
+    #[test]
+    fn export_never_overwrites_or_leaves_the_chosen_folder() {
+        let directory = TempDir::new("file");
+        write_new_file(&directory.0, "backup.json", "{}").unwrap();
+        assert!(write_new_file(&directory.0, "backup.json", "x").is_err());
+        assert_eq!(
+            std::fs::read_to_string(directory.0.join("backup.json")).unwrap(),
+            "{}"
+        );
+        for name in ["../backup.json", "/tmp/backup.json", "backup.txt", ""] {
+            assert!(write_new_file(&directory.0, name, "x").is_err(), "{name}");
+        }
+    }
+}

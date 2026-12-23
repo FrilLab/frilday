@@ -495,9 +495,32 @@ export const ja = {
   },
 
   settings: {
+    backup: {
+      title: 'バックアップと復元',
+      desc: 'ルーティン、計画、計測時間、リーディング、ジャーナル、リマインダーを1つのファイルに保存します。',
+      readableWarning: 'ファイルは暗号化されません。開いた人は誰でもジャーナルとメモを読めます。',
+      export: '書き出す',
+      restore: '復元…',
+      exported: '保存先: {location}',
+      confirmTitle: 'このバックアップですべて置き換えますか？',
+      confirmBody: '{date} のバックアップです。この端末の現在の FrilDay データは統合されず、すべて置き換えられます。その前に現在のデータのコピーを保存します。',
+      confirmAction: 'データを置き換える',
+      unresolved: '削除済みの項目を参照する記録が {count} 件あります。そのまま保持します。',
+      counts: {
+        routines: 'ルーティン',
+        plans: '計画',
+        sessions: 'セッション',
+        completions: '完了',
+        notes: 'メモ',
+        readingItems: 'リーディング',
+        journalEntries: 'ジャーナル',
+        reminders: 'リマインダー',
+      },
+    },
     sections: {
       appearance: '外観と言語',
       planning: '計画',
+      data: 'データ',
       desktop: 'デスクトップ',
       integrations: '連携',
     },

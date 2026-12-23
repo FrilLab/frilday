@@ -1,3 +1,4 @@
+mod backup;
 mod bootstrap;
 mod core_commands;
 mod desktop_shell;
@@ -46,6 +47,9 @@ pub fn run() {
             persistence::set_setting,
             persistence::get_migration_marker,
             persistence::set_migration_marker,
+            backup::export_readable_backup,
+            backup::preview_readable_backup,
+            backup::restore_readable_backup,
             core_commands::core_visible_schedule,
             core_commands::core_virtual_plan_exists,
             core_commands::core_toggle_completion,

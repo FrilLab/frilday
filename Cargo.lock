@@ -1251,6 +1251,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "frilday-contract"
+version = "0.1.0"
+dependencies = [
+ "frilday-core",
+ "serde",
+ "serde_json",
+ "time",
+]
+
+[[package]]
 name = "frilday-core"
 version = "0.1.0"
 
@@ -1259,6 +1269,7 @@ name = "frilday-desktop"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
+ "frilday-contract",
  "frilday-core",
  "keyring",
  "log",
