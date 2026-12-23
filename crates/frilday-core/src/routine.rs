@@ -40,7 +40,7 @@ pub struct Routine {
     id: RoutineId,
     title: String,
     description: String,
-    planned_duration: PlannedDuration,
+    planned_duration: Option<PlannedDuration>,
     schedule: ScheduleRule,
     scheduled_minute: Option<u16>,
     starts_on: Option<LocalDate>,
@@ -55,7 +55,7 @@ impl Routine {
         id: RoutineId,
         title: impl Into<String>,
         description: impl Into<String>,
-        planned_duration: PlannedDuration,
+        planned_duration: impl Into<Option<PlannedDuration>>,
         schedule: ScheduleRule,
         created_at: Timestamp,
     ) -> Result<Self, RoutineError> {
@@ -68,7 +68,7 @@ impl Routine {
             id,
             title,
             description: description.into().trim().to_owned(),
-            planned_duration,
+            planned_duration: planned_duration.into(),
             schedule,
             scheduled_minute: None,
             starts_on: None,
@@ -91,8 +91,12 @@ impl Routine {
         &self.description
     }
 
-    pub const fn planned_duration(&self) -> PlannedDuration {
+    pub const fn planned_duration(&self) -> Option<PlannedDuration> {
         self.planned_duration
+    }
+
+    pub const fn has_target_duration(&self) -> bool {
+        self.planned_duration.is_some()
     }
 
     pub fn schedule(&self) -> &ScheduleRule {

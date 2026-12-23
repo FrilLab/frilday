@@ -93,7 +93,7 @@ interface FrilDayState {
     title: string;
     description: string;
     category: Category;
-    durationMinutes: number;
+    durationMinutes: number | null;
     scheduledMinute?: number | null;
     startYmd?: string | null;
     completionLimit?: number | null;
@@ -106,7 +106,7 @@ interface FrilDayState {
     title: string;
     description: string;
     category: Category;
-    durationMinutes: number;
+    durationMinutes: number | null;
     scheduledMinute?: number | null;
     startYmd?: string | null;
     completionLimit?: number | null;
@@ -122,9 +122,14 @@ interface FrilDayState {
     date: string;
     planId?: string;
     durationMinutes: number | null;
+    clearToNoTarget?: boolean;
   }) => boolean;
   saveOneOffPlan: (
-    input: OneOffPlanInput & { planId?: string; remind: boolean },
+    input: OneOffPlanInput & {
+      planId?: string;
+      linkedRoutineId?: string | null;
+      remind: boolean;
+    },
   ) => boolean;
   deleteOneOffPlan: (planId: string) => boolean;
   skipPlan: (input: { taskId: string; date: string }) => boolean;
@@ -341,7 +346,66 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
   setFilter: (filter) => set({ filter }),
   clearError: () => set({ errorMsg: '' }),
 
-  saveOneOffPlan: ({ planId, remind, ...input }) => {
+  saveOneOffPlan: ({ planId, linkedRoutineId, remind, ...input }) => {
+    if (!planId && linkedRoutineId) {
+      const routine = get().tasks.find((task) => task.id === linkedRoutineId);
+      if (!routine) {
+        set({ errorMsg: 'Routine not found.' });
+        return false;
+      }
+      if (!isValidYmd(input.date)) {
+        set({ errorMsg: 'Enter a valid calendar date.' });
+        return false;
+      }
+      if (
+        input.durationMinutes !== null &&
+        (!Number.isInteger(input.durationMinutes) ||
+          input.durationMinutes < 1 ||
+          input.durationMinutes > 720)
+      ) {
+        set({
+          errorMsg:
+            'Planned duration must be a whole number from 1 to 720 minutes.',
+        });
+        return false;
+      }
+
+      const id = routinePlanId(linkedRoutineId, input.date);
+      if (hasPlanHistory(get(), id, linkedRoutineId, input.date)) {
+        set({ errorMsg: 'Historical plans cannot be changed.' });
+        return false;
+      }
+
+      const baselineDurationMinutes =
+        input.durationMinutes === null ? null : routine.durationMinutes;
+      const durationOverrideMinutes =
+        input.durationMinutes === null
+          ? null
+          : input.durationMinutes === routine.durationMinutes
+            ? null
+            : input.durationMinutes;
+
+      const plan = createRoutinePlan({
+        routineId: linkedRoutineId,
+        date: input.date,
+        baselineDurationMinutes,
+        durationOverrideMinutes,
+        scheduledMinute: input.scheduledMinute,
+        status: 'planned',
+        movedToYmd: null,
+      });
+
+      set({
+        plans: [plan, ...get().plans.filter((item) => item.id !== plan.id)],
+        errorMsg: '',
+      });
+      persist(async () => {
+        await savePlan(plan);
+        await syncPlanReminder({ ...plan, title: routine.title }, remind);
+      }, 'Failed to save plan.');
+      return true;
+    }
+
     const current = planId
       ? get().plans.find((plan) => plan.id === planId && isOneOffPlan(plan))
       : undefined;
@@ -392,7 +456,13 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
     return true;
   },
 
-  setPlanDurationOverride: ({ taskId, date, planId, durationMinutes }) => {
+  setPlanDurationOverride: ({
+    taskId,
+    date,
+    planId,
+    durationMinutes,
+    clearToNoTarget = false,
+  }) => {
     const oneOff = get().plans.find(
       (plan) => plan.id === taskId && isOneOffPlan(plan),
     );
@@ -403,11 +473,14 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
       }
       try {
         // A one-off has no Routine default to override, so its own planned
-        // duration changes directly.
+        // duration changes directly (including explicit null for no target).
         const nextPlan = createOneOffPlan(oneOff.id, {
           title: oneOff.title ?? '',
           date: oneOff.date,
-          durationMinutes: durationMinutes ?? oneOff.baselineDurationMinutes,
+          durationMinutes:
+            durationMinutes === null && !clearToNoTarget
+              ? oneOff.baselineDurationMinutes
+              : durationMinutes,
           scheduledMinute: oneOff.scheduledMinute ?? null,
         });
         set({
@@ -449,6 +522,29 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
     if (hasHistory) {
       set({ errorMsg: 'Historical plans cannot be changed.' });
       return false;
+    }
+    if (durationMinutes == null && clearToNoTarget) {
+      const nextPlan = current
+        ? {
+            ...current,
+            baselineDurationMinutes: null,
+            durationOverrideMinutes: null,
+            ...(current.status === 'skipped'
+              ? { status: 'planned' as const, movedToYmd: null }
+              : {}),
+          }
+        : createRoutinePlan({
+            routineId: taskId,
+            date,
+            baselineDurationMinutes: null,
+            durationOverrideMinutes: null,
+          });
+      set({
+        plans: [nextPlan, ...get().plans.filter((plan) => plan.id !== nextPlan.id)],
+        errorMsg: '',
+      });
+      persist(() => savePlan(nextPlan), 'Failed to update plan.');
+      return true;
     }
     if (durationMinutes == null && current?.status === 'moved') {
       const nextPlan = { ...current, durationOverrideMinutes: null };
@@ -848,7 +944,8 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
                 routineId: taskId,
                 date,
                 baselineDurationMinutes:
-                  get().tasks.find((task) => task.id === taskId)?.durationMinutes ?? 1,
+                  get().tasks.find((task) => task.id === taskId)
+                    ?.durationMinutes ?? null,
                 durationOverrideMinutes: null,
                 status: 'planned',
                 movedToYmd: null,

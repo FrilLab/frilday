@@ -21,17 +21,46 @@ Function first: keep necessary capabilities and remove redundant controls.
 
 ## Desktop experience
 
-Today is the entry point: active Session, executable Plans, planned/actual
-time, then due reading, upcoming schedule and quick memo. Keep timer dominant
-when active, and give other views space only when needed. Use desktop layout
-and keyboard affordances, not an enlarged mobile screen. A sidebar and
-contextual secondary area are options, not mandatory fixed geometry.
+Today is the entry point: the Visual Timer is the dominant visual element,
+paired with compact daily task rows and a visually secondary strip for Daily
+Reading, Journal, and Reminders. Use desktop layout and keyboard affordances,
+not an enlarged mobile screen.
 
-The Visual Timer has a clear 60-minute dial with minute ticks, large elapsed
-digits, total hours and a distinct actual goal/remaining display. A 15-minute
-goal is not a 60-minute goal. Overtime remains explicit and tracking continues
-until the user finishes. Show ready/running/paused/target-reached/finished
-states and accessible controls; use a stable screen reader announcement policy.
+The Visual Timer centers an enlarged 60-minute analog dial (approximately
+260–344 logical pixels on comfortable desktop viewports) with 60 minute ticks,
+cardinal numerals, large tabular elapsed or remaining digits inside the dial,
+the active activity name above, and pause/resume/finish controls below. The
+60-minute dial remains visually and semantically distinct from the actual
+activity goal (15m, 30m, 60m, 120m, custom, or open-ended with no target).
+When an activity has no target duration, the same authoritative Session and
+Visual Timer operate in stopwatch mode—displaying elapsed time without a
+countdown, target percentage, target-reached notification, or fictitious
+overtime. For targeted activities, overtime remains explicit and tracking
+continues until the user finishes. Avoid redundant progress bars, explanatory
+badges, and duplicated timer readouts. Use a stable screen reader announcement
+policy.
+
+Activity creation and editing dialogs include an explicit **No target duration**
+checkbox beside the duration input (disabling duration input when checked) and
+local-only smart activity title autocomplete sourced strictly from existing
+Routines and local activity history. Suggestions support Unicode-aware
+case-insensitive partial matching, recency/frequency ranking, keyboard
+navigation, free-form titles, explicit linkage to an existing Routine by stable
+Routine ID, or unlinked title-only reuse with editable prefilled duration/no-target
+preferences—never silently creating or linking routines by display name alone.
+
+Today's daily task list uses compact rows showing activity name, planned time,
+actual time, and current status—without duplicated pause, resume, or finish
+buttons on rows. Selecting a row exposes its valid execution actions through
+the main Visual Timer while preserving the single authoritative Session.
+Completion, memo, and date-specific plan adjustment remain independent
+contextual controls; finishing a Session never marks a task complete.
+
+Schedule uses a compact, persistent weekly date selector (Mon–Sun) defaulting
+to the current local date, with direct weekday access, previous/current/next
+week navigation, and month/date navigation. Only the selected day's detailed
+schedule is rendered, eliminating repeated empty-day sections while preserving
+all recurrence, imported calendar, one-off plan, and adjustment workflows.
 
 Mini Timer, tray/menu bar and Quick Actions are optional convenience surfaces,
 not new timers. Display actionable controls near the activity. Avoid exposing
@@ -47,9 +76,34 @@ Journal supports quick dated entries and linked session notes. Reminders
 make due actions visible, with explicit snooze/reschedule/skip and no automatic
 infinite backlog. Do not force all activities into timed Plans.
 
-Review emphasizes planned time, actual time and variance in readable text,
-with simple visual comparisons when helpful. Completion is secondary. No
-opaque productivity score, social ranking or shame-based messaging.
+Review is a primary navigation destination organized into three sub-views—
+**Overview**, **Routines**, and **History**—without duplicating analytics
+navigation:
+
+- **Overview** compares planned versus actual time across Day, Week, and Month
+  periods using paired daily bar charts (Fril blue `#1186CE` for actual tracked
+  time, Fril yellow `#FFCD49` for planned time), activity breakdowns, and
+  associated Journal and Daily Reading records. Open-ended activities contribute
+  to total actual time and breakdowns while keeping targeted actual time
+  distinct from no-target actual time so target fulfillment is never inflated
+  and open-ended time is presented neutrally. Unrecorded time remains distinct
+  from zero-duration completion.
+- **Routines** analyzes individual routines by stable Routine ID (preserving
+  history across renames, archives, schedule adjustments, and goal changes).
+  Line charts compare actual tracked duration (`#1186CE`) against historical
+  occurrence-level planned targets (`#FFCD49`), with optional previous-period
+  comparison as a neutral dashed line (disabled by default). Average duration
+  and 24-hour daily time-investment ratio (`average minutes / 1440 × 100`,
+  visualized in a compact circular ring) expose three explicit calculation
+  bases—**Execution day**, **Scheduled day**, and **Calendar day**—alongside
+  clear denominators, unavailable states for zero denominators, partial-period
+  markers, and horizontal cross-routine comparison bars.
+- **History** lists chronological date-based Session records alongside
+  associated Journal, memo, and Daily Reading entries.
+
+All authoritative Review and Routine analytics calculations remain in
+`frilday-core`. Completion remains secondary. No opaque productivity score,
+gamification, social ranking or shame-based messaging.
 
 ## Mobile experience
 

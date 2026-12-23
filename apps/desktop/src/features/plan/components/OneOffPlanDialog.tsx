@@ -1,5 +1,6 @@
 import { useContext, useEffect, useRef, useState } from 'react';
 import { LocaleContext } from '../../../i18n/context';
+import type { ActivitySuggestion } from '../../../domain/activity/activityAutocomplete';
 import {
   planReminderId,
   type OneOffPlanInput,
@@ -9,32 +10,49 @@ import type { Plan } from '../../../shared/types';
 import { Button, Dialog, Input } from '../../../shared/ui';
 import { isValidYmd } from '../../../shared/utils/date';
 import { formatTimeOfDay, parseTimeOfDay } from '../../../shared/utils/timeOfDay';
+import { ActivityTitleAutocomplete } from '../../activity/components/ActivityTitleAutocomplete';
 
 const DURATION_PRESETS = [15, 30, 60, 90] as const;
 
 export type SaveOneOffPlan = (
-  input: OneOffPlanInput & { planId?: string; remind: boolean },
+  input: OneOffPlanInput & {
+    planId?: string;
+    linkedRoutineId?: string | null;
+    remind: boolean;
+  },
 ) => boolean;
 
 export function OneOffPlanDialog(props: {
   /** Existing Plan to edit, or the date a new one should start on. */
   target: { plan: Plan } | { date: string };
+  suggestions?: readonly ActivitySuggestion[];
   onClose: () => void;
   onSave: SaveOneOffPlan;
   onDelete: (planId: string) => boolean;
 }) {
   const { t } = useContext(LocaleContext);
-  const { target, onClose, onSave, onDelete } = props;
+  const { target, suggestions = [], onClose, onSave, onDelete } = props;
   const plan = 'plan' in target ? target.plan : null;
   const titleRef = useRef<HTMLInputElement>(null);
 
+  const initialDuration = plan
+    ? plan.durationOverrideMinutes ?? plan.baselineDurationMinutes
+    : 60;
+
   const [title, setTitle] = useState(plan?.title ?? '');
+  const [linkedRoutine, setLinkedRoutine] = useState<{
+    id: string;
+    title: string;
+  } | null>(null);
   const [date, setDate] = useState('date' in target ? target.date : target.plan.date);
   const [time, setTime] = useState(
     plan?.scheduledMinute == null ? '' : formatTimeOfDay(plan.scheduledMinute),
   );
+  const [noTargetDuration, setNoTargetDuration] = useState(
+    plan != null && initialDuration == null,
+  );
   const [duration, setDuration] = useState(
-    String(plan?.durationOverrideMinutes ?? plan?.baselineDurationMinutes ?? 60),
+    String(initialDuration ?? 60),
   );
   const [remind, setRemind] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -60,18 +78,21 @@ export function OneOffPlanDialog(props: {
   }, [planId]);
 
   const save = () => {
-    const durationMinutes = Number(duration.trim());
     if (!title.trim()) return setError(t('task.validation.titleRequired'));
     if (!isValidYmd(date)) return setError(t('task.validation.invalidDate'));
-    if (
-      !Number.isInteger(durationMinutes) ||
-      durationMinutes < 1 ||
-      durationMinutes > 720
-    ) {
-      return setError(t('task.validation.durationInvalid'));
+
+    let durationMinutes: number | null = null;
+    if (!noTargetDuration) {
+      const parsed = Number(duration.trim());
+      if (!Number.isInteger(parsed) || parsed < 1 || parsed > 720) {
+        return setError(t('task.validation.durationInvalid'));
+      }
+      durationMinutes = parsed;
     }
+
     const saved = onSave({
       planId,
+      linkedRoutineId: linkedRoutine?.id ?? null,
       title,
       date,
       durationMinutes,
@@ -98,19 +119,64 @@ export function OneOffPlanDialog(props: {
           event.preventDefault();
           save();
         }}>
-        <label className={labelClass}>
-          {t('task.title')}
-          <Input
-            ref={titleRef}
+        <div className={labelClass}>
+          <label htmlFor="one-off-plan-title">{t('task.title')}</label>
+          <ActivityTitleAutocomplete
+            id="one-off-plan-title"
+            inputRef={titleRef}
             value={title}
             maxLength={80}
             placeholder={t('plan.oneOff.titlePlaceholder')}
-            onChange={(event) => {
-              setTitle(event.target.value);
+            suggestions={suggestions}
+            allowRoutineLink={!plan}
+            onChange={(nextValue) => {
+              setTitle(nextValue);
+              // Never keep an implicit routine link if the user edits the title freely.
+              if (linkedRoutine && nextValue.trim() !== linkedRoutine.title) {
+                setLinkedRoutine(null);
+              }
+              setError(null);
+            }}
+            onSelectSuggestion={(suggestion, { linkToRoutine }) => {
+              setTitle(suggestion.title);
+              if (linkToRoutine && suggestion.kind === 'routine' && suggestion.routineId) {
+                setLinkedRoutine({
+                  id: suggestion.routineId,
+                  title: suggestion.title,
+                });
+              } else {
+                setLinkedRoutine(null);
+              }
+
+              if (suggestion.durationMinutes == null) {
+                setNoTargetDuration(true);
+              } else {
+                setNoTargetDuration(false);
+                setDuration(String(suggestion.durationMinutes));
+              }
+
+              if (!time && suggestion.scheduledMinute != null) {
+                setTime(formatTimeOfDay(suggestion.scheduledMinute));
+              }
               setError(null);
             }}
           />
-        </label>
+          {linkedRoutine && (
+            <div className="mt-1 flex items-center justify-between gap-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-2 py-1 text-[11px] font-normal text-[var(--text-secondary)]">
+              <span className="truncate">
+                {t('autocomplete.linkedToRoutine', {
+                  routine: linkedRoutine.title,
+                })}
+              </span>
+              <button
+                type="button"
+                onClick={() => setLinkedRoutine(null)}
+                className="shrink-0 font-medium text-[var(--text-primary)] underline-offset-2 hover:underline">
+                {t('autocomplete.titleOnly')}
+              </button>
+            </div>
+          )}
+        </div>
 
         <div className="grid grid-cols-2 gap-3">
           <label className={labelClass}>
@@ -136,37 +202,55 @@ export function OneOffPlanDialog(props: {
           </label>
         </div>
 
-        <div className="flex flex-wrap items-end gap-2">
-          <label className={labelClass}>
-            {t('time.durationMin')}
-            <Input
-              type="number"
-              min={1}
-              max={720}
-              value={duration}
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-end gap-2">
+            <label className={labelClass}>
+              {t('time.durationMin')}
+              <Input
+                type="number"
+                min={1}
+                max={720}
+                disabled={noTargetDuration}
+                value={duration}
+                onChange={(event) => {
+                  setDuration(event.target.value);
+                  setError(null);
+                }}
+                className="w-24 text-right tabular-nums"
+              />
+            </label>
+            <div className="flex flex-wrap gap-1.5">
+              {DURATION_PRESETS.map((minutes) => (
+                <Button
+                  key={minutes}
+                  size="sm"
+                  disabled={noTargetDuration}
+                  active={!noTargetDuration && duration === String(minutes)}
+                  aria-pressed={!noTargetDuration && duration === String(minutes)}
+                  onClick={() => {
+                    setNoTargetDuration(false);
+                    setDuration(String(minutes));
+                    setError(null);
+                  }}>
+                  {minutes}
+                  {t('time.minuteShort')}
+                </Button>
+              ))}
+            </div>
+          </div>
+
+          <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+            <input
+              id="one-off-no-target"
+              type="checkbox"
+              checked={noTargetDuration}
               onChange={(event) => {
-                setDuration(event.target.value);
+                setNoTargetDuration(event.target.checked);
                 setError(null);
               }}
-              className="w-24 text-right tabular-nums"
             />
+            {t('task.noTargetDuration')}
           </label>
-          <div className="flex gap-1.5">
-            {DURATION_PRESETS.map((minutes) => (
-              <Button
-                key={minutes}
-                size="sm"
-                active={duration === String(minutes)}
-                aria-pressed={duration === String(minutes)}
-                onClick={() => {
-                  setDuration(String(minutes));
-                  setError(null);
-                }}>
-                {minutes}
-                {t('time.minuteShort')}
-              </Button>
-            ))}
-          </div>
         </div>
 
         <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">

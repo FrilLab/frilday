@@ -18,7 +18,7 @@ struct TaskRow {
     description: String,
     category: String,
     days_of_week: String,
-    duration_minutes: i64,
+    duration_minutes: Option<i64>,
     scheduled_minute: Option<i64>,
     start_ymd: Option<String>,
     auto_archive_after: Option<i64>,
@@ -40,7 +40,7 @@ struct PlanRow {
     routine_id: Option<String>,
     title: Option<String>,
     date: String,
-    baseline_duration_minutes: i64,
+    baseline_duration_minutes: Option<i64>,
     duration_override_minutes: Option<i64>,
     scheduled_minute: Option<i64>,
     status: String,
@@ -156,7 +156,7 @@ pub async fn initialize_schema(pool: &SqlitePool) -> Result<(), String> {
             description TEXT NOT NULL,
             category TEXT NOT NULL,
             days_of_week TEXT NOT NULL,
-            duration_minutes INTEGER NOT NULL,
+            duration_minutes INTEGER,
             scheduled_minute INTEGER,
             start_ymd TEXT,
             auto_archive_after INTEGER,
@@ -175,7 +175,7 @@ pub async fn initialize_schema(pool: &SqlitePool) -> Result<(), String> {
             routine_id TEXT,
             title TEXT,
             date TEXT NOT NULL,
-            baseline_duration_minutes INTEGER NOT NULL,
+            baseline_duration_minutes INTEGER,
             duration_override_minutes INTEGER,
             scheduled_minute INTEGER,
             status TEXT NOT NULL,
@@ -384,7 +384,121 @@ pub async fn initialize_schema(pool: &SqlitePool) -> Result<(), String> {
         }
     }
 
+    migrate_optional_duration_columns(pool).await?;
     backfill_historical_plans(pool).await?;
+
+    Ok(())
+}
+
+/// Relax legacy NOT NULL constraints on `tasks.duration_minutes` and
+/// `plans.baseline_duration_minutes` transactionally so absent targets are
+/// stored as SQL NULL rather than fabricated zero/placeholder values.
+async fn migrate_optional_duration_columns(pool: &SqlitePool) -> Result<(), String> {
+    let task_duration_notnull: Option<i64> = sqlx::query_scalar(
+        "SELECT \"notnull\" FROM pragma_table_info('tasks') WHERE name = 'duration_minutes'",
+    )
+    .fetch_optional(pool)
+    .await
+    .map_err(|error| format!("Failed to inspect tasks duration constraint: {error}"))?;
+
+    if task_duration_notnull == Some(1) {
+        let mut tx = pool
+            .begin()
+            .await
+            .map_err(|error| format!("Failed to start tasks migration transaction: {error}"))?;
+        for statement in [
+            "CREATE TABLE tasks_optional_duration (
+                id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                description TEXT NOT NULL,
+                category TEXT NOT NULL,
+                days_of_week TEXT NOT NULL,
+                duration_minutes INTEGER,
+                scheduled_minute INTEGER,
+                start_ymd TEXT,
+                auto_archive_after INTEGER,
+                repeat_count INTEGER,
+                is_active INTEGER NOT NULL,
+                created_at TEXT NOT NULL
+            )",
+            "INSERT INTO tasks_optional_duration (
+                id, title, description, category, days_of_week, duration_minutes,
+                scheduled_minute, start_ymd, auto_archive_after, repeat_count,
+                is_active, created_at
+             )
+             SELECT
+                id, title, description, category, days_of_week, duration_minutes,
+                scheduled_minute, start_ymd, auto_archive_after, repeat_count,
+                is_active, created_at
+             FROM tasks",
+            "DROP TABLE tasks",
+            "ALTER TABLE tasks_optional_duration RENAME TO tasks",
+        ] {
+            sqlx::query(statement)
+                .execute(&mut *tx)
+                .await
+                .map_err(|error| format!("Failed to migrate tasks duration column: {error}"))?;
+        }
+        tx.commit()
+            .await
+            .map_err(|error| format!("Failed to commit tasks duration migration: {error}"))?;
+    }
+
+    let plan_duration_notnull: Option<i64> = sqlx::query_scalar(
+        "SELECT \"notnull\" FROM pragma_table_info('plans') WHERE name = 'baseline_duration_minutes'",
+    )
+    .fetch_optional(pool)
+    .await
+    .map_err(|error| format!("Failed to inspect plans duration constraint: {error}"))?;
+
+    if plan_duration_notnull == Some(1) {
+        let mut tx = pool
+            .begin()
+            .await
+            .map_err(|error| format!("Failed to start plans migration transaction: {error}"))?;
+        for statement in [
+            "CREATE TABLE plans_optional_duration (
+                id TEXT PRIMARY KEY,
+                routine_id TEXT,
+                title TEXT,
+                date TEXT NOT NULL,
+                baseline_duration_minutes INTEGER,
+                duration_override_minutes INTEGER,
+                scheduled_minute INTEGER,
+                status TEXT NOT NULL,
+                moved_to_ymd TEXT,
+                source_kind TEXT NOT NULL DEFAULT 'local',
+                source_provider_id TEXT,
+                source_calendar_id TEXT,
+                source_event_id TEXT,
+                source_occurrence_id TEXT,
+                source_availability TEXT NOT NULL DEFAULT 'present',
+                UNIQUE (routine_id, date)
+            )",
+            "INSERT INTO plans_optional_duration (
+                id, routine_id, title, date, baseline_duration_minutes,
+                duration_override_minutes, scheduled_minute, status, moved_to_ymd,
+                source_kind, source_provider_id, source_calendar_id,
+                source_event_id, source_occurrence_id, source_availability
+             )
+             SELECT
+                id, routine_id, title, date, baseline_duration_minutes,
+                duration_override_minutes, scheduled_minute, status, moved_to_ymd,
+                source_kind, source_provider_id, source_calendar_id,
+                source_event_id, source_occurrence_id, source_availability
+             FROM plans",
+            "DROP TABLE plans",
+            "ALTER TABLE plans_optional_duration RENAME TO plans",
+        ] {
+            sqlx::query(statement)
+                .execute(&mut *tx)
+                .await
+                .map_err(|error| format!("Failed to migrate plans duration column: {error}"))?;
+        }
+        tx.commit()
+            .await
+            .map_err(|error| format!("Failed to commit plans duration migration: {error}"))?;
+    }
 
     Ok(())
 }
@@ -394,10 +508,11 @@ pub async fn initialize_schema(pool: &SqlitePool) -> Result<(), String> {
 /// historical baseline available to the legacy schema, so it is snapshotted
 /// once and never replaced on later Routine edits.
 async fn backfill_historical_plans(pool: &SqlitePool) -> Result<(), String> {
-    let routines: Vec<(String, i64)> = sqlx::query_as("SELECT id, duration_minutes FROM tasks")
-        .fetch_all(pool)
-        .await
-        .map_err(|error| format!("Failed to read routines for Plan migration: {error}"))?;
+    let routines: Vec<(String, Option<i64>)> =
+        sqlx::query_as("SELECT id, duration_minutes FROM tasks")
+            .fetch_all(pool)
+            .await
+            .map_err(|error| format!("Failed to read routines for Plan migration: {error}"))?;
 
     let historical_dates: Vec<(String, String)> = sqlx::query_as(
         "SELECT task_id, date FROM completions
@@ -415,12 +530,18 @@ async fn backfill_historical_plans(pool: &SqlitePool) -> Result<(), String> {
         else {
             continue;
         };
-        let Ok(duration_minutes) = u32::try_from(*duration_minutes) else {
-            continue;
+        let duration_minutes = match duration_minutes {
+            Some(value) => {
+                let Ok(parsed) = u32::try_from(*value) else {
+                    continue;
+                };
+                if parsed == 0 {
+                    continue;
+                }
+                Some(i64::from(parsed))
+            }
+            None => None,
         };
-        if duration_minutes == 0 {
-            continue;
-        }
         let plan_id = format!("routine-plan:{}:{}:{}", routine_id.len(), routine_id, date);
         sqlx::query(
             "INSERT INTO plans (
@@ -432,7 +553,7 @@ async fn backfill_historical_plans(pool: &SqlitePool) -> Result<(), String> {
         .bind(&plan_id)
         .bind(&routine_id)
         .bind(&date)
-        .bind(i64::from(duration_minutes))
+        .bind(duration_minutes)
         .execute(pool)
         .await
         .map_err(|error| format!("Failed to migrate historical Plan: {error}"))?;
@@ -634,7 +755,10 @@ fn task_from_row(row: TaskRow) -> Result<TaskRecord, String> {
         description: row.description,
         category: row.category,
         days_of_week,
-        duration_minutes: u32::try_from(row.duration_minutes)
+        duration_minutes: row
+            .duration_minutes
+            .map(u32::try_from)
+            .transpose()
             .map_err(|_| "Task duration is outside the supported range".to_owned())?,
         scheduled_minute: scheduled_minute_from_row(row.scheduled_minute)?,
         start_ymd: row.start_ymd,
@@ -763,7 +887,10 @@ fn plan_from_row(row: PlanRow) -> Result<PlanRecord, String> {
         routine_id: row.routine_id,
         title: row.title,
         date: row.date,
-        baseline_duration_minutes: u32::try_from(row.baseline_duration_minutes)
+        baseline_duration_minutes: row
+            .baseline_duration_minutes
+            .map(u32::try_from)
+            .transpose()
             .map_err(|_| "Plan baseline duration is invalid".to_owned())?,
         duration_override_minutes: row
             .duration_override_minutes
@@ -940,7 +1067,7 @@ async fn insert_task(
     .bind(&task.description)
     .bind(&task.category)
     .bind(days_of_week)
-    .bind(i64::from(task.duration_minutes))
+    .bind(task.duration_minutes.map(i64::from))
     .bind(task.scheduled_minute.map(i64::from))
     .bind(&task.start_ymd)
     .bind(task.completion_limit.map(i64::from))
@@ -972,7 +1099,7 @@ async fn insert_task_if_absent(
     .bind(&task.description)
     .bind(&task.category)
     .bind(days_of_week)
-    .bind(i64::from(task.duration_minutes))
+    .bind(task.duration_minutes.map(i64::from))
     .bind(task.scheduled_minute.map(i64::from))
     .bind(&task.start_ymd)
     .bind(task.completion_limit.map(i64::from))
@@ -1033,7 +1160,7 @@ async fn insert_plan(
     .bind(&plan.routine_id)
     .bind(&plan.title)
     .bind(&plan.date)
-    .bind(i64::from(plan.baseline_duration_minutes))
+    .bind(plan.baseline_duration_minutes.map(i64::from))
     .bind(plan.duration_override_minutes.map(i64::from))
     .bind(plan.scheduled_minute.map(i64::from))
     .bind(&plan.status)
@@ -1067,7 +1194,7 @@ async fn insert_plan_if_absent(
     .bind(&plan.routine_id)
     .bind(&plan.title)
     .bind(&plan.date)
-    .bind(i64::from(plan.baseline_duration_minutes))
+    .bind(plan.baseline_duration_minutes.map(i64::from))
     .bind(plan.duration_override_minutes.map(i64::from))
     .bind(plan.scheduled_minute.map(i64::from))
     .bind(&plan.status)
@@ -2662,7 +2789,7 @@ mod tests {
                 description: "".to_owned(),
                 category: "weekday".to_owned(),
                 days_of_week: vec!["Mon".to_owned(), "Wed".to_owned()],
-                duration_minutes: 30,
+                duration_minutes: Some(30),
                 scheduled_minute: None,
                 start_ymd: None,
                 completion_limit: None,
@@ -2680,7 +2807,7 @@ mod tests {
                 routine_id: Some("task-1".to_owned()),
                 title: None,
                 date: "2026-01-05".to_owned(),
-                baseline_duration_minutes: 30,
+                baseline_duration_minutes: Some(30),
                 duration_override_minutes: None,
                 scheduled_minute: None,
                 status: "planned".to_owned(),
@@ -2757,7 +2884,7 @@ mod tests {
                         "Thu".to_owned(),
                         "Fri".to_owned(),
                     ],
-                    duration_minutes: 45,
+                    duration_minutes: Some(45),
                     scheduled_minute: None,
                     start_ymd: Some("2026-01-05".to_owned()),
                     completion_limit: Some(3),
@@ -2771,7 +2898,7 @@ mod tests {
                     description: "Historical routine".to_owned(),
                     category: "weekend".to_owned(),
                     days_of_week: vec!["Sat".to_owned(), "Sun".to_owned()],
-                    duration_minutes: 20,
+                    duration_minutes: Some(20),
                     scheduled_minute: None,
                     start_ymd: None,
                     completion_limit: Some(2),
@@ -2785,7 +2912,7 @@ mod tests {
                     description: "Draft the next section".to_owned(),
                     category: "custom".to_owned(),
                     days_of_week: vec!["Tue".to_owned(), "Thu".to_owned()],
-                    duration_minutes: 60,
+                    duration_minutes: Some(60),
                     scheduled_minute: None,
                     start_ymd: Some("2026-01-06".to_owned()),
                     completion_limit: Some(4),
@@ -3082,7 +3209,7 @@ mod tests {
             let loaded = load_app_data_from_pool(&pool).await.unwrap();
             assert_eq!(loaded.plans.len(), 1);
             assert_eq!(loaded.plans[0].id, expected_id);
-            assert_eq!(loaded.plans[0].baseline_duration_minutes, 30);
+            assert_eq!(loaded.plans[0].baseline_duration_minutes, Some(30));
             assert_eq!(loaded.completions[0].plan_id.as_deref(), Some(expected_id));
             assert_eq!(loaded.time_entries[0].plan_id.as_deref(), Some(expected_id));
 
@@ -3745,7 +3872,7 @@ mod tests {
                 routine_id: None,
                 title: Some("Rust study".to_owned()),
                 date: "2026-01-05".to_owned(),
-                baseline_duration_minutes: 45,
+                baseline_duration_minutes: Some(45),
                 duration_override_minutes: None,
                 scheduled_minute: None,
                 status: "planned".to_owned(),
@@ -3779,7 +3906,7 @@ mod tests {
                 routine_id: None,
                 title: Some("Check work schedule".to_owned()),
                 date: "2026-12-24".to_owned(),
-                baseline_duration_minutes: 20,
+                baseline_duration_minutes: Some(20),
                 duration_override_minutes: None,
                 scheduled_minute: Some(9 * 60),
                 status: "planned".to_owned(),
@@ -3831,7 +3958,7 @@ mod tests {
 
             let mut updated_task = data.tasks[0].clone();
             updated_task.title = "Updated routine".to_owned();
-            updated_task.duration_minutes = 60;
+            updated_task.duration_minutes = Some(60);
             updated_task.category = "daily".to_owned();
             updated_task.days_of_week = vec!["Mon".to_owned()];
             updated_task.is_active = false;
@@ -3871,7 +3998,7 @@ mod tests {
                     routine_id: Some(routine_id.to_owned()),
                     title: None,
                     date: date.to_owned(),
-                    baseline_duration_minutes: duration,
+                    baseline_duration_minutes: Some(duration),
                     duration_override_minutes: None,
                     scheduled_minute: None,
                     status: "planned".to_owned(),
@@ -3931,7 +4058,7 @@ mod tests {
                 description: "".to_owned(),
                 category: "daily".to_owned(),
                 days_of_week: vec!["Mon".to_owned()],
-                duration_minutes: 10,
+                duration_minutes: Some(10),
                 scheduled_minute: None,
                 start_ymd: None,
                 completion_limit: None,
@@ -3968,6 +4095,112 @@ mod tests {
                 .unwrap();
             assert_eq!(count, 0);
             assert_eq!(migration_marker(&pool).await.unwrap(), None);
+        });
+    }
+
+    #[test]
+    fn migrates_legacy_not_null_duration_columns_and_persists_open_ended_records() {
+        tauri::async_runtime::block_on(async {
+            let pool = SqlitePoolOptions::new()
+                .max_connections(1)
+                .connect("sqlite::memory:")
+                .await
+                .unwrap();
+            // Simulate a pre-migration database with NOT NULL duration columns.
+            sqlx::query(
+                "CREATE TABLE tasks (
+                    id TEXT PRIMARY KEY,
+                    title TEXT NOT NULL,
+                    description TEXT NOT NULL,
+                    category TEXT NOT NULL,
+                    days_of_week TEXT NOT NULL,
+                    duration_minutes INTEGER NOT NULL,
+                    scheduled_minute INTEGER,
+                    start_ymd TEXT,
+                    auto_archive_after INTEGER,
+                    repeat_count INTEGER,
+                    is_active INTEGER NOT NULL,
+                    created_at TEXT NOT NULL
+                )",
+            )
+            .execute(&pool)
+            .await
+            .unwrap();
+            sqlx::query(
+                "CREATE TABLE plans (
+                    id TEXT PRIMARY KEY,
+                    routine_id TEXT,
+                    title TEXT,
+                    date TEXT NOT NULL,
+                    baseline_duration_minutes INTEGER NOT NULL,
+                    duration_override_minutes INTEGER,
+                    scheduled_minute INTEGER,
+                    status TEXT NOT NULL,
+                    moved_to_ymd TEXT,
+                    source_kind TEXT NOT NULL DEFAULT 'local',
+                    source_provider_id TEXT,
+                    source_calendar_id TEXT,
+                    source_event_id TEXT,
+                    source_occurrence_id TEXT,
+                    source_availability TEXT NOT NULL DEFAULT 'present',
+                    UNIQUE (routine_id, date)
+                )",
+            )
+            .execute(&pool)
+            .await
+            .unwrap();
+            sqlx::query(
+                "INSERT INTO tasks (
+                    id, title, description, category, days_of_week, duration_minutes,
+                    is_active, created_at
+                 ) VALUES ('legacy-1', 'Existing Routine', '', 'daily', '[\"Mon\"]', 30, 1, '2026-01-01T00:00:00.000Z')",
+            )
+            .execute(&pool)
+            .await
+            .unwrap();
+
+            initialize_schema(&pool).await.unwrap();
+
+            let open_routine = TaskRecord {
+                id: "open-routine".to_owned(),
+                title: "Open Reading".to_owned(),
+                description: String::new(),
+                category: "daily".to_owned(),
+                days_of_week: vec!["Mon".to_owned(), "Tue".to_owned()],
+                duration_minutes: None,
+                scheduled_minute: None,
+                start_ymd: None,
+                completion_limit: None,
+                occurrence_limit: None,
+                is_active: true,
+                created_at: "2026-01-02T00:00:00.000Z".to_owned(),
+            };
+            let open_plan = PlanRecord {
+                id: "one-off:open-1".to_owned(),
+                routine_id: None,
+                title: Some("Free Gaming".to_owned()),
+                date: "2026-01-05".to_owned(),
+                baseline_duration_minutes: None,
+                duration_override_minutes: None,
+                scheduled_minute: None,
+                status: "planned".to_owned(),
+                moved_to_ymd: None,
+                source: PlanSourceRecord::default(),
+            };
+
+            let mut tx = pool.begin().await.unwrap();
+            insert_task(&mut tx, &open_routine).await.unwrap();
+            insert_plan(&mut tx, &open_plan).await.unwrap();
+            tx.commit().await.unwrap();
+
+            let loaded = load_app_data_from_pool(&pool).await.unwrap();
+            assert_eq!(loaded.tasks.len(), 2);
+            let legacy = loaded.tasks.iter().find(|t| t.id == "legacy-1").unwrap();
+            assert_eq!(legacy.duration_minutes, Some(30));
+            let open = loaded.tasks.iter().find(|t| t.id == "open-routine").unwrap();
+            assert_eq!(open.duration_minutes, None);
+            assert_eq!(loaded.plans.len(), 1);
+            assert_eq!(loaded.plans[0].baseline_duration_minutes, None);
         });
     }
 }

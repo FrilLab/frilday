@@ -276,9 +276,12 @@ export function buildCommandPaletteModel(
       const state = taskDayStates.get(task.id);
       if (!isPlanStartableToday(task, state)) continue;
 
-      const plannedMinutes = state?.plannedMinutes ?? task.durationMinutes;
+      const plannedMinutes = state ? state.plannedMinutes : task.durationMinutes;
       const actualMinutes = state?.actualMinutes ?? 0;
-      const subtitle = `${actualMinutes}${minuteShort} / ${plannedMinutes}${minuteShort}`;
+      const subtitle =
+        plannedMinutes != null
+          ? `${actualMinutes}${minuteShort} / ${plannedMinutes}${minuteShort}`
+          : `${actualMinutes}${minuteShort} · ${t('task.noTargetShort')}`;
 
       const requiresSwitch = isRunningSession && openSessionTask != null;
 

@@ -24,7 +24,7 @@ export type DesktopSessionSnapshot = {
   date: string | null;
   status: DesktopSessionStatus;
   phase: DesktopSessionPhase;
-  plannedMinutes: number;
+  plannedMinutes: number | null;
   elapsedSeconds: number;
   remainingSeconds: number;
   overtimeSeconds: number;
@@ -93,7 +93,7 @@ export function createIdleSessionSnapshot(nowMillis = Date.now()): DesktopSessio
     date: null,
     status: 'idle',
     phase: 'ready',
-    plannedMinutes: 0,
+    plannedMinutes: null,
     elapsedSeconds: 0,
     remainingSeconds: 0,
     overtimeSeconds: 0,

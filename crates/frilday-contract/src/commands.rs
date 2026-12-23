@@ -6,15 +6,18 @@
 use std::collections::{HashMap, HashSet};
 
 use frilday_core::{
-    actual_minutes_for_routine, aggregate_for_date, completed_dates_between,
-    completion_count_for_routine, completion_stats_between_with_plans,
+    actual_minutes_for_routine, aggregate_for_date, analyze_routine, compare_routines_for_range,
+    completed_dates_between, completion_count_for_routine, completion_stats_between_with_plans,
     completion_stats_for_week_with_plans, eligible_dates_between, pause_session_for_routine,
     resolve_standalone_plans, resume_session_for_routine, review_for_range, running_routine_id,
     start_session, stop_session_for_routine, target_reached_sessions_at_with_plans,
-    toggle_routine_completion_for_plan, Completion, ExternalPlanAvailability, ExternalPlanIdentity,
-    LocalDate, Plan, PlanId, PlanSource, PlanStatus, PlannedDuration, ReviewDay, ReviewPeriod,
-    ReviewTotals, Routine, RoutineCategory, RoutineId, RoutinePlanTarget, RoutineStatsTarget,
-    ScheduleRule, Session, SessionId, Timestamp,
+    toggle_routine_completion_for_plan, AverageMetric, Completion, ExternalPlanAvailability,
+    ExternalPlanIdentity, LocalDate, Plan, PlanId, PlanSource, PlanStatus, PlannedDuration,
+    ReviewDay, ReviewPeriod, ReviewTotals, Routine, RoutineAnalytics, RoutineAnalyticsPeriod,
+    RoutineAnalyticsPeriodKind, RoutineAnalyticsSummary, RoutineAverages, RoutineCategory,
+    RoutineComparisonItem, RoutineDayPoint, RoutineDayStatus, RoutineId, RoutinePeriodDelta,
+    RoutinePlanTarget, RoutineStatsTarget, RoutineTrendBucket, RoutinesComparison, ScheduleRule,
+    Session, SessionId, Timestamp,
 };
 use serde::{Deserialize, Serialize};
 
@@ -26,7 +29,7 @@ pub struct TaskInput {
     id: String,
     title: String,
     days_of_week: Vec<String>,
-    duration_minutes: u32,
+    duration_minutes: Option<u32>,
     #[serde(default)]
     scheduled_minute: Option<u16>,
     start_ymd: Option<String>,
@@ -63,7 +66,7 @@ pub struct PlanInput {
     #[serde(default)]
     title: Option<String>,
     date: String,
-    baseline_duration_minutes: u32,
+    baseline_duration_minutes: Option<u32>,
     duration_override_minutes: Option<u32>,
     #[serde(default)]
     scheduled_minute: Option<u16>,
@@ -96,9 +99,9 @@ pub struct PlanOutput {
     routine_id: Option<String>,
     title: Option<String>,
     date: String,
-    baseline_duration_minutes: u32,
+    baseline_duration_minutes: Option<u32>,
     duration_override_minutes: Option<u32>,
-    planned_duration_minutes: u32,
+    planned_duration_minutes: Option<u32>,
     scheduled_minute: Option<u16>,
     status: String,
     moved_to_ymd: Option<String>,
@@ -414,9 +417,14 @@ pub struct ReviewRequest {
 pub struct ReviewTotalsOutput {
     planned_minutes: u64,
     actual_minutes: u64,
+    targeted_actual_minutes: u64,
+    untargeted_actual_minutes: u64,
     variance_minutes: i64,
+    targeted_variance_minutes: Option<i64>,
     execution_ratio: Option<f64>,
     planned_occurrences: u64,
+    targeted_planned_occurrences: u64,
+    open_ended_occurrences: u64,
     completed_occurrences: u64,
     unplanned_actual_minutes: u64,
 }
@@ -506,6 +514,499 @@ pub fn core_review(request: ReviewRequest) -> Result<ReviewOutput, String> {
     );
 
     Ok(review_to_output(&review))
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoutineAnalyticsRequest {
+    tasks: Vec<TaskInput>,
+    completions: Vec<CompletionInput>,
+    #[serde(default)]
+    plans: Vec<PlanInput>,
+    time_entries: Vec<TimeEntryInput>,
+    routine_id: String,
+    period_kind: String,
+    anchor_date_ymd: String,
+    #[serde(default)]
+    start_ymd: Option<String>,
+    #[serde(default)]
+    end_ymd: Option<String>,
+    today_ymd: String,
+    now_millis: i64,
+    #[serde(default)]
+    include_previous_period: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AverageMetricOutput {
+    numerator_minutes: u64,
+    denominator_days: u64,
+    average_minutes: Option<f64>,
+    daily_investment_ratio_pct: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoutineAveragesOutput {
+    execution_day: AverageMetricOutput,
+    scheduled_day: AverageMetricOutput,
+    calendar_day: AverageMetricOutput,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoutineDayPointOutput {
+    date: String,
+    planned_minutes: Option<u64>,
+    has_target_duration: bool,
+    actual_minutes: u64,
+    scheduled_actual_minutes: u64,
+    unscheduled_actual_minutes: u64,
+    overtime_minutes: u64,
+    session_count: u64,
+    has_incomplete_session: bool,
+    is_scheduled: bool,
+    is_skipped: bool,
+    is_completed: bool,
+    target_achieved: bool,
+    is_future: bool,
+    is_current_day: bool,
+    status: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoutineAnalyticsSummaryOutput {
+    total_actual_minutes: u64,
+    scheduled_actual_minutes: u64,
+    targeted_actual_minutes: u64,
+    untargeted_actual_minutes: u64,
+    unscheduled_actual_minutes: u64,
+    total_planned_minutes: Option<u64>,
+    variance_minutes: Option<i64>,
+    time_attainment_ratio: Option<f64>,
+    target_achieved_days: u64,
+    targeted_scheduled_days: u64,
+    target_attainment_rate_pct: Option<f64>,
+    executed_days: u64,
+    scheduled_executed_days: u64,
+    unscheduled_execution_days: u64,
+    scheduled_days: u64,
+    skipped_days: u64,
+    completed_days: u64,
+    zero_duration_recorded_days: u64,
+    incomplete_session_days: u64,
+    overtime_days: u64,
+    overtime_minutes: u64,
+    overlapping_sessions_detected: u64,
+    observed_calendar_days: u64,
+    is_partial_period: bool,
+    includes_current_day: bool,
+    averages: RoutineAveragesOutput,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoutinePeriodDeltaOutput {
+    actual_minutes_delta: i64,
+    execution_day_average_delta: Option<f64>,
+    scheduled_day_average_delta: Option<f64>,
+    calendar_day_average_delta: Option<f64>,
+    execution_day_ratio_delta_pct: Option<f64>,
+    scheduled_day_ratio_delta_pct: Option<f64>,
+    calendar_day_ratio_delta_pct: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoutineTrendBucketOutput {
+    start_date: String,
+    end_date: String,
+    observed_end_date: Option<String>,
+    total_actual_minutes: u64,
+    total_planned_minutes: u64,
+    scheduled_days: u64,
+    executed_days: u64,
+    is_partial_period: bool,
+    averages: RoutineAveragesOutput,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoutineAnalyticsPeriodOutput {
+    start_date: String,
+    end_date: String,
+    observed_end_date: Option<String>,
+    summary: RoutineAnalyticsSummaryOutput,
+    points: Vec<RoutineDayPointOutput>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoutineAnalyticsOutput {
+    routine_id: String,
+    period_kind: String,
+    as_of_date: String,
+    first_execution_date: Option<String>,
+    current: RoutineAnalyticsPeriodOutput,
+    previous: Option<RoutineAnalyticsPeriodOutput>,
+    comparison: Option<RoutinePeriodDeltaOutput>,
+    weekly_change: Option<RoutinePeriodDeltaOutput>,
+    monthly_change: Option<RoutinePeriodDeltaOutput>,
+    trend_buckets: Vec<RoutineTrendBucketOutput>,
+}
+
+pub fn core_routine_analytics(
+    request: RoutineAnalyticsRequest,
+) -> Result<RoutineAnalyticsOutput, String> {
+    let task = request
+        .tasks
+        .iter()
+        .find(|candidate| candidate.id == request.routine_id)
+        .ok_or_else(|| "routine not found".to_owned())?;
+    let routine = routine_from_task(task)?;
+    let target = RoutinePlanTarget {
+        routine: &routine,
+        created_local_date: parse_date(&task.created_local_date)?,
+    };
+    let completions = request
+        .completions
+        .iter()
+        .map(completion_from_input)
+        .collect::<Result<Vec<_>, _>>()?;
+    let persisted_plans = request
+        .plans
+        .iter()
+        .map(plan_from_input)
+        .collect::<Result<Vec<_>, _>>()?;
+    let sessions = map_review_sessions(&request.time_entries, &persisted_plans)?;
+    let anchor = parse_date(&request.anchor_date_ymd)?;
+    let today = parse_date(&request.today_ymd)?;
+    let period_kind = match request.period_kind.as_str() {
+        "week" => RoutineAnalyticsPeriodKind::Week,
+        "month" => RoutineAnalyticsPeriodKind::Month,
+        "lifetime" => RoutineAnalyticsPeriodKind::Lifetime,
+        "custom" => RoutineAnalyticsPeriodKind::Custom {
+            start: parse_date(
+                request
+                    .start_ymd
+                    .as_deref()
+                    .ok_or_else(|| "custom start date is required".to_owned())?,
+            )?,
+            end: parse_date(
+                request
+                    .end_ymd
+                    .as_deref()
+                    .ok_or_else(|| "custom end date is required".to_owned())?,
+            )?,
+        },
+        other => return Err(format!("unknown routine analytics period: {other}")),
+    };
+
+    let result = analyze_routine(
+        target,
+        &persisted_plans,
+        &completions,
+        &sessions,
+        period_kind,
+        anchor,
+        today,
+        Timestamp::from_unix_millis(request.now_millis),
+        request.include_previous_period,
+    );
+    Ok(routine_analytics_to_output(&result))
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoutinesComparisonRequest {
+    tasks: Vec<TaskInput>,
+    completions: Vec<CompletionInput>,
+    #[serde(default)]
+    plans: Vec<PlanInput>,
+    time_entries: Vec<TimeEntryInput>,
+    start_ymd: String,
+    end_ymd: String,
+    today_ymd: String,
+    now_millis: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoutineComparisonItemOutput {
+    routine_id: String,
+    total_actual_minutes: u64,
+    scheduled_actual_minutes: u64,
+    unscheduled_actual_minutes: u64,
+    total_planned_minutes: u64,
+    scheduled_days: u64,
+    executed_days: u64,
+    completed_days: u64,
+    observed_calendar_days: u64,
+    averages: RoutineAveragesOutput,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoutinesComparisonOutput {
+    start_date: String,
+    end_date: String,
+    observed_end_date: Option<String>,
+    observed_calendar_days: u64,
+    is_partial_period: bool,
+    includes_current_day: bool,
+    items: Vec<RoutineComparisonItemOutput>,
+}
+
+pub fn core_routines_comparison(
+    request: RoutinesComparisonRequest,
+) -> Result<RoutinesComparisonOutput, String> {
+    let start = parse_date(&request.start_ymd)?;
+    let end = parse_date(&request.end_ymd)?;
+    let today = parse_date(&request.today_ymd)?;
+    let completions = request
+        .completions
+        .iter()
+        .map(completion_from_input)
+        .collect::<Result<Vec<_>, _>>()?;
+    let persisted_plans = request
+        .plans
+        .iter()
+        .map(plan_from_input)
+        .collect::<Result<Vec<_>, _>>()?;
+    let sessions = map_review_sessions(&request.time_entries, &persisted_plans)?;
+    let routines = request
+        .tasks
+        .iter()
+        .map(routine_from_task)
+        .collect::<Result<Vec<_>, _>>()?;
+    let targets = request
+        .tasks
+        .iter()
+        .zip(routines.iter())
+        .map(|(task, routine)| {
+            Ok(RoutinePlanTarget {
+                routine,
+                created_local_date: parse_date(&task.created_local_date)?,
+            })
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+
+    let comparison = compare_routines_for_range(
+        &targets,
+        &persisted_plans,
+        &completions,
+        &sessions,
+        start,
+        end,
+        today,
+        Timestamp::from_unix_millis(request.now_millis),
+    );
+    Ok(routines_comparison_to_output(&comparison))
+}
+
+fn map_review_sessions(
+    time_entries: &[TimeEntryInput],
+    persisted_plans: &[Plan],
+) -> Result<Vec<Session>, String> {
+    let standalone_plan_ids = persisted_plans
+        .iter()
+        .filter(|plan| plan.routine_id().is_none())
+        .map(|plan| plan.id().as_str())
+        .collect::<HashSet<_>>();
+    time_entries
+        .iter()
+        .map(|entry| {
+            if entry.plan_id.as_deref() == Some(entry.task_id.as_str())
+                && standalone_plan_ids.contains(entry.task_id.as_str())
+            {
+                session_from_input_with_routine(entry, None)
+            } else {
+                session_from_input(entry)
+            }
+        })
+        .collect()
+}
+
+fn average_metric_output(metric: AverageMetric) -> AverageMetricOutput {
+    AverageMetricOutput {
+        numerator_minutes: metric.numerator_minutes(),
+        denominator_days: metric.denominator_days(),
+        average_minutes: metric.average_minutes(),
+        daily_investment_ratio_pct: metric.daily_investment_ratio_pct(),
+    }
+}
+
+fn routine_averages_output(averages: RoutineAverages) -> RoutineAveragesOutput {
+    RoutineAveragesOutput {
+        execution_day: average_metric_output(averages.execution_day()),
+        scheduled_day: average_metric_output(averages.scheduled_day()),
+        calendar_day: average_metric_output(averages.calendar_day()),
+    }
+}
+
+fn routine_day_status_str(status: RoutineDayStatus) -> &'static str {
+    match status {
+        RoutineDayStatus::Future => "future",
+        RoutineDayStatus::IncompleteSession => "incompleteSession",
+        RoutineDayStatus::Executed => "executed",
+        RoutineDayStatus::ZeroDurationRecorded => "zeroDurationRecorded",
+        RoutineDayStatus::NoRecord => "noRecord",
+        RoutineDayStatus::Skipped => "skipped",
+        RoutineDayStatus::UnscheduledExecution => "unscheduledExecution",
+        RoutineDayStatus::NotScheduled => "notScheduled",
+    }
+}
+
+fn routine_day_point_output(point: &RoutineDayPoint) -> RoutineDayPointOutput {
+    RoutineDayPointOutput {
+        date: point.date().to_string(),
+        planned_minutes: point.planned_minutes(),
+        has_target_duration: point.has_target_duration(),
+        actual_minutes: point.actual_minutes(),
+        scheduled_actual_minutes: point.scheduled_actual_minutes(),
+        unscheduled_actual_minutes: point.unscheduled_actual_minutes(),
+        overtime_minutes: point.overtime_minutes(),
+        session_count: point.session_count(),
+        has_incomplete_session: point.has_incomplete_session(),
+        is_scheduled: point.is_scheduled(),
+        is_skipped: point.is_skipped(),
+        is_completed: point.is_completed(),
+        target_achieved: point.target_achieved(),
+        is_future: point.is_future(),
+        is_current_day: point.is_current_day(),
+        status: routine_day_status_str(point.status()).to_owned(),
+    }
+}
+
+fn routine_summary_output(summary: RoutineAnalyticsSummary) -> RoutineAnalyticsSummaryOutput {
+    let variance_minutes = summary
+        .variance_minutes()
+        .map(|variance| variance.clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64);
+    RoutineAnalyticsSummaryOutput {
+        total_actual_minutes: summary.total_actual_minutes(),
+        scheduled_actual_minutes: summary.scheduled_actual_minutes(),
+        targeted_actual_minutes: summary.targeted_actual_minutes(),
+        untargeted_actual_minutes: summary.untargeted_actual_minutes(),
+        unscheduled_actual_minutes: summary.unscheduled_actual_minutes(),
+        total_planned_minutes: summary.total_planned_minutes(),
+        variance_minutes,
+        time_attainment_ratio: summary.time_attainment_ratio(),
+        target_achieved_days: summary.target_achieved_days(),
+        targeted_scheduled_days: summary.targeted_scheduled_days(),
+        target_attainment_rate_pct: summary.target_attainment_rate_pct(),
+        executed_days: summary.executed_days(),
+        scheduled_executed_days: summary.scheduled_executed_days(),
+        unscheduled_execution_days: summary.unscheduled_execution_days(),
+        scheduled_days: summary.scheduled_days(),
+        skipped_days: summary.skipped_days(),
+        completed_days: summary.completed_days(),
+        zero_duration_recorded_days: summary.zero_duration_recorded_days(),
+        incomplete_session_days: summary.incomplete_session_days(),
+        overtime_days: summary.overtime_days(),
+        overtime_minutes: summary.overtime_minutes(),
+        overlapping_sessions_detected: summary.overlapping_sessions_detected(),
+        observed_calendar_days: summary.observed_calendar_days(),
+        is_partial_period: summary.is_partial_period(),
+        includes_current_day: summary.includes_current_day(),
+        averages: routine_averages_output(summary.averages()),
+    }
+}
+
+fn routine_period_delta_output(delta: RoutinePeriodDelta) -> RoutinePeriodDeltaOutput {
+    let actual = delta
+        .actual_minutes_delta()
+        .clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64;
+    RoutinePeriodDeltaOutput {
+        actual_minutes_delta: actual,
+        execution_day_average_delta: delta.execution_day_average_delta(),
+        scheduled_day_average_delta: delta.scheduled_day_average_delta(),
+        calendar_day_average_delta: delta.calendar_day_average_delta(),
+        execution_day_ratio_delta_pct: delta.execution_day_ratio_delta_pct(),
+        scheduled_day_ratio_delta_pct: delta.scheduled_day_ratio_delta_pct(),
+        calendar_day_ratio_delta_pct: delta.calendar_day_ratio_delta_pct(),
+    }
+}
+
+fn routine_trend_bucket_output(bucket: &RoutineTrendBucket) -> RoutineTrendBucketOutput {
+    RoutineTrendBucketOutput {
+        start_date: bucket.start_date().to_string(),
+        end_date: bucket.end_date().to_string(),
+        observed_end_date: bucket.observed_end_date().map(|date| date.to_string()),
+        total_actual_minutes: bucket.total_actual_minutes(),
+        total_planned_minutes: bucket.total_planned_minutes(),
+        scheduled_days: bucket.scheduled_days(),
+        executed_days: bucket.executed_days(),
+        is_partial_period: bucket.is_partial_period(),
+        averages: routine_averages_output(bucket.averages()),
+    }
+}
+
+fn routine_period_output(period: &RoutineAnalyticsPeriod) -> RoutineAnalyticsPeriodOutput {
+    RoutineAnalyticsPeriodOutput {
+        start_date: period.start_date().to_string(),
+        end_date: period.end_date().to_string(),
+        observed_end_date: period.observed_end_date().map(|date| date.to_string()),
+        summary: routine_summary_output(period.summary()),
+        points: period.points().iter().map(routine_day_point_output).collect(),
+    }
+}
+
+fn routine_analytics_to_output(analytics: &RoutineAnalytics) -> RoutineAnalyticsOutput {
+    let period_kind = match analytics.period_kind() {
+        RoutineAnalyticsPeriodKind::Week => "week",
+        RoutineAnalyticsPeriodKind::Month => "month",
+        RoutineAnalyticsPeriodKind::Lifetime => "lifetime",
+        RoutineAnalyticsPeriodKind::Custom { .. } => "custom",
+    };
+    RoutineAnalyticsOutput {
+        routine_id: analytics.routine_id().to_string(),
+        period_kind: period_kind.to_owned(),
+        as_of_date: analytics.as_of_date().to_string(),
+        first_execution_date: analytics.first_execution_date().map(|date| date.to_string()),
+        current: routine_period_output(analytics.current()),
+        previous: analytics.previous().map(routine_period_output),
+        comparison: analytics.comparison().map(routine_period_delta_output),
+        weekly_change: analytics.weekly_change().map(routine_period_delta_output),
+        monthly_change: analytics.monthly_change().map(routine_period_delta_output),
+        trend_buckets: analytics
+            .trend_buckets()
+            .iter()
+            .map(routine_trend_bucket_output)
+            .collect(),
+    }
+}
+
+fn routine_comparison_item_output(item: &RoutineComparisonItem) -> RoutineComparisonItemOutput {
+    RoutineComparisonItemOutput {
+        routine_id: item.routine_id().to_string(),
+        total_actual_minutes: item.total_actual_minutes(),
+        scheduled_actual_minutes: item.scheduled_actual_minutes(),
+        unscheduled_actual_minutes: item.unscheduled_actual_minutes(),
+        total_planned_minutes: item.total_planned_minutes(),
+        scheduled_days: item.scheduled_days(),
+        executed_days: item.executed_days(),
+        completed_days: item.completed_days(),
+        observed_calendar_days: item.observed_calendar_days(),
+        averages: routine_averages_output(item.averages()),
+    }
+}
+
+fn routines_comparison_to_output(comparison: &RoutinesComparison) -> RoutinesComparisonOutput {
+    RoutinesComparisonOutput {
+        start_date: comparison.start_date().to_string(),
+        end_date: comparison.end_date().to_string(),
+        observed_end_date: comparison.observed_end_date().map(|date| date.to_string()),
+        observed_calendar_days: comparison.observed_calendar_days(),
+        is_partial_period: comparison.is_partial_period(),
+        includes_current_day: comparison.includes_current_day(),
+        items: comparison
+            .items()
+            .iter()
+            .map(routine_comparison_item_output)
+            .collect(),
+    }
 }
 
 pub fn core_statistics(request: StatisticsRequest) -> Result<StatisticsOutput, String> {
@@ -972,8 +1473,13 @@ fn routine_from_task(task: &TaskInput) -> Result<Routine, String> {
             .collect::<Result<Vec<_>, _>>()?,
     )
     .map_err(|error| error.to_string())?;
-    let duration = PlannedDuration::from_minutes(task.duration_minutes)
-        .ok_or_else(|| "planned duration must be positive".to_owned())?;
+    let duration = task
+        .duration_minutes
+        .map(|minutes| {
+            PlannedDuration::from_minutes(minutes)
+                .ok_or_else(|| "planned duration must be positive".to_owned())
+        })
+        .transpose()?;
     let mut routine = Routine::new(
         id,
         task.title.clone(),
@@ -1139,8 +1645,13 @@ fn plan_source_to_output(source: &PlanSource) -> PlanSourceOutput {
 }
 
 fn plan_from_input(input: &PlanInput) -> Result<Plan, String> {
-    let baseline_duration = PlannedDuration::from_minutes(input.baseline_duration_minutes)
-        .ok_or_else(|| "plan baseline duration must be positive".to_owned())?;
+    let baseline_duration = input
+        .baseline_duration_minutes
+        .map(|minutes| {
+            PlannedDuration::from_minutes(minutes)
+                .ok_or_else(|| "plan baseline duration must be positive".to_owned())
+        })
+        .transpose()?;
     let duration_override = input
         .duration_override_minutes
         .map(|minutes| {
@@ -1189,9 +1700,9 @@ fn plan_to_output(plan: &Plan) -> PlanOutput {
         routine_id: plan.routine_id().map(ToString::to_string),
         title: plan.title().map(str::to_owned),
         date: plan.date().to_string(),
-        baseline_duration_minutes: plan.baseline_duration().minutes(),
+        baseline_duration_minutes: plan.baseline_duration().map(PlannedDuration::minutes),
         duration_override_minutes: plan.duration_override().map(PlannedDuration::minutes),
-        planned_duration_minutes: plan.planned_duration().minutes(),
+        planned_duration_minutes: plan.planned_duration().map(PlannedDuration::minutes),
         scheduled_minute: plan.scheduled_minute(),
         status,
         effective_date: plan.effective_date().to_string(),
@@ -1305,12 +1816,20 @@ fn rate_output(totals: frilday_core::CompletionTotals) -> RateOutput {
 fn review_totals_output(totals: ReviewTotals) -> ReviewTotalsOutput {
     let variance = totals.variance_minutes();
     let variance_minutes = variance.clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64;
+    let targeted_variance_minutes = totals
+        .targeted_variance_minutes()
+        .map(|v| v.clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64);
     ReviewTotalsOutput {
         planned_minutes: totals.planned_minutes(),
         actual_minutes: totals.actual_minutes(),
+        targeted_actual_minutes: totals.targeted_actual_minutes(),
+        untargeted_actual_minutes: totals.untargeted_actual_minutes(),
         variance_minutes,
+        targeted_variance_minutes,
         execution_ratio: totals.execution_ratio(),
         planned_occurrences: totals.planned_occurrences(),
+        targeted_planned_occurrences: totals.targeted_planned_occurrences(),
+        open_ended_occurrences: totals.open_ended_occurrences(),
         completed_occurrences: totals.completed_occurrences(),
         unplanned_actual_minutes: totals.unplanned_actual_minutes(),
     }

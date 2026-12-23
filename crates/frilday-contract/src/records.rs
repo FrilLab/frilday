@@ -19,7 +19,7 @@ pub struct TaskRecord {
     pub description: String,
     pub category: String,
     pub days_of_week: Vec<String>,
-    pub duration_minutes: u32,
+    pub duration_minutes: Option<u32>,
     #[serde(default)]
     pub scheduled_minute: Option<u16>,
     pub start_ymd: Option<String>,
@@ -72,7 +72,7 @@ pub struct PlanRecord {
     #[serde(default)]
     pub title: Option<String>,
     pub date: String,
-    pub baseline_duration_minutes: u32,
+    pub baseline_duration_minutes: Option<u32>,
     pub duration_override_minutes: Option<u32>,
     #[serde(default)]
     pub scheduled_minute: Option<u16>,

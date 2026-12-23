@@ -18,8 +18,9 @@ export function routinePlanId(routineId: string, date: string): string {
 export function createRoutinePlan(input: {
   routineId: string;
   date: string;
-  baselineDurationMinutes: number;
+  baselineDurationMinutes: number | null;
   durationOverrideMinutes?: number | null;
+  scheduledMinute?: number | null;
   status?: PlanStatus;
   movedToYmd?: string | null;
 }): Plan {
@@ -29,6 +30,7 @@ export function createRoutinePlan(input: {
     date: input.date,
     baselineDurationMinutes: input.baselineDurationMinutes,
     durationOverrideMinutes: input.durationOverrideMinutes ?? null,
+    scheduledMinute: input.scheduledMinute ?? null,
     status: input.status ?? 'planned',
     movedToYmd: input.movedToYmd ?? null,
     source: localPlanSource,

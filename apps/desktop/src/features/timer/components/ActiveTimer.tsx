@@ -2,7 +2,6 @@ import { useContext, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Check,
-  Clock,
   Flag,
   Pause,
   Play,
@@ -11,10 +10,9 @@ import {
 import clsx from 'clsx';
 import { LocaleContext } from '../../../i18n/context';
 import type { Task, TimeEntry } from '../../../shared/types';
-import { Badge, Button } from '../../../shared/ui';
+import { Button } from '../../../shared/ui';
 import {
   QUICK_GOAL_PRESETS_MINUTES,
-  formatCompactDialElapsed,
   formatDurationSummary,
   formatTimerClock,
   getActiveTimerViewModel,
@@ -26,39 +24,9 @@ import {
   type TimerDisplayMode,
 } from '../activeTimerModel';
 
-const WIDE_TIMER_LAYOUT_QUERY = '(min-width: 960px) and (min-height: 600px)';
-
 function parseMillis(iso: string): number {
   const millis = new Date(iso).getTime();
   return Number.isFinite(millis) ? millis : Date.now();
-}
-
-function useIsWideTimerLayout(): boolean {
-  const [isWide, setIsWide] = useState<boolean>(() => {
-    if (
-      typeof window === 'undefined' ||
-      typeof window.matchMedia !== 'function'
-    ) {
-      return true;
-    }
-    return window.matchMedia(WIDE_TIMER_LAYOUT_QUERY).matches;
-  });
-
-  useEffect(() => {
-    if (
-      typeof window === 'undefined' ||
-      typeof window.matchMedia !== 'function'
-    ) {
-      return;
-    }
-    const mediaQuery = window.matchMedia(WIDE_TIMER_LAYOUT_QUERY);
-    const update = () => setIsWide(mediaQuery.matches);
-    update();
-    mediaQuery.addEventListener('change', update);
-    return () => mediaQuery.removeEventListener('change', update);
-  }, []);
-
-  return isWide;
 }
 
 function useTimerClock(nowIso: string, isRunning: boolean): string {
@@ -108,65 +76,26 @@ function statusLabel(
   return t(`timer.${status}`);
 }
 
-function StatusIcon({
-  status,
-  targetReached,
-}: {
-  status: ActiveTimerStatus;
-  targetReached: boolean;
-}) {
-  if (status === 'finished') {
-    return <Check size={11} aria-hidden="true" />;
-  }
-  if (status === 'overtime') {
-    return <Flag size={11} aria-hidden="true" />;
-  }
-  if (status === 'paused') {
-    return targetReached ? (
-      <Flag size={11} aria-hidden="true" />
-    ) : (
-      <Pause size={10} aria-hidden="true" />
-    );
-  }
-  if (status === 'running') {
-    return <Play size={10} fill="currentColor" aria-hidden="true" />;
-  }
-  return <Clock size={11} aria-hidden="true" />;
-}
+const DIAL_CENTER = 140;
+const DIAL_RADIUS = 100;
+const DIAL_STROKE = 9;
 
-const DIAL_CENTER = 120;
-
-function createDialTicks(compact: boolean) {
-  const outerR = compact ? 114 : 103;
-  return Array.from({ length: 60 }, (_, index) => {
-    const angle = (index / 60) * Math.PI * 2 - Math.PI / 2;
-    const isCardinal = index % 15 === 0;
-    const isMajor = index % 5 === 0;
-    const innerR = compact
-      ? isCardinal
-        ? 100
-        : isMajor
-          ? 104
-          : 108
-      : isCardinal
-        ? 93
-        : isMajor
-          ? 96
-          : 99;
-    return {
-      index,
-      isCardinal,
-      isMajor,
-      x1: DIAL_CENTER + Math.cos(angle) * innerR,
-      y1: DIAL_CENTER + Math.sin(angle) * innerR,
-      x2: DIAL_CENTER + Math.cos(angle) * outerR,
-      y2: DIAL_CENTER + Math.sin(angle) * outerR,
-    };
-  });
-}
-
-const WIDE_DIAL_TICKS = createDialTicks(false);
-const COMPACT_DIAL_TICKS = createDialTicks(true);
+const DIAL_TICKS = Array.from({ length: 60 }, (_, index) => {
+  const angle = (index / 60) * Math.PI * 2 - Math.PI / 2;
+  const isCardinal = index % 15 === 0;
+  const isMajor = index % 5 === 0;
+  const outerR = 122;
+  const innerR = isCardinal ? 111 : isMajor ? 114 : 117;
+  return {
+    index,
+    isCardinal,
+    isMajor,
+    x1: DIAL_CENTER + Math.cos(angle) * innerR,
+    y1: DIAL_CENTER + Math.sin(angle) * innerR,
+    x2: DIAL_CENTER + Math.cos(angle) * outerR,
+    y2: DIAL_CENTER + Math.sin(angle) * outerR,
+  };
+});
 
 const CARDINAL_NUMERALS = [
   { label: '60', angle: -Math.PI / 2 },
@@ -175,8 +104,8 @@ const CARDINAL_NUMERALS = [
   { label: '45', angle: Math.PI },
 ].map((item) => ({
   label: item.label,
-  x: DIAL_CENTER + Math.cos(item.angle) * 113,
-  y: DIAL_CENTER + Math.sin(item.angle) * 113,
+  x: DIAL_CENTER + Math.cos(item.angle) * 133,
+  y: DIAL_CENTER + Math.sin(item.angle) * 133,
 }));
 
 function TimerDial(props: {
@@ -184,21 +113,10 @@ function TimerDial(props: {
   targetReached: boolean;
   label: string;
   sizeClassName: string;
-  compact?: boolean;
   children?: React.ReactNode;
 }) {
-  const {
-    dial,
-    targetReached,
-    label,
-    sizeClassName,
-    compact = false,
-    children,
-  } = props;
-  const ticks = compact ? COMPACT_DIAL_TICKS : WIDE_DIAL_TICKS;
-  const radius = compact ? 84 : 81;
-  const strokeWidth = compact ? 12 : 9;
-  const circumference = 2 * Math.PI * radius;
+  const { dial, targetReached, label, sizeClassName, children } = props;
+  const circumference = 2 * Math.PI * DIAL_RADIUS;
 
   const plannedZoneLength = circumference * dial.plannedZoneRatio;
   const withinGoalLength = circumference * dial.withinGoalRatio;
@@ -208,24 +126,25 @@ function TimerDial(props: {
   const goalMarkerCoords = useMemo(() => {
     if (dial.goalMarkerRatio == null) return null;
     const angle = dial.goalMarkerRatio * Math.PI * 2 - Math.PI / 2;
-    const innerR = radius - strokeWidth / 2 - (compact ? 2.5 : 2.5);
-    const outerR = radius + strokeWidth / 2 + (compact ? 2.5 : 2.5);
+    const innerR = DIAL_RADIUS - DIAL_STROKE / 2 - 3;
+    const outerR = DIAL_RADIUS + DIAL_STROKE / 2 + 3;
     return {
       x1: DIAL_CENTER + Math.cos(angle) * innerR,
       y1: DIAL_CENTER + Math.sin(angle) * innerR,
       x2: DIAL_CENTER + Math.cos(angle) * outerR,
       y2: DIAL_CENTER + Math.sin(angle) * outerR,
     };
-  }, [compact, dial.goalMarkerRatio, radius, strokeWidth]);
+  }, [dial.goalMarkerRatio]);
 
   return (
     <div
+      data-timer-dial="true"
       className={clsx('relative shrink-0', sizeClassName)}
       role="img"
       aria-label={label}>
-      <svg viewBox="0 0 240 240" className="size-full" aria-hidden="true">
+      <svg viewBox="0 0 280 280" className="size-full" aria-hidden="true">
         {/* 60-minute tick marks */}
-        {ticks.map((tick) => (
+        {DIAL_TICKS.map((tick) => (
           <line
             key={tick.index}
             x1={tick.x1}
@@ -239,48 +158,35 @@ function TimerDial(props: {
                   ? 'var(--timer-tick-major)'
                   : 'var(--timer-tick-minor)'
             }
-            strokeWidth={
-              tick.isCardinal
-                ? compact
-                  ? 2.4
-                  : 2
-                : tick.isMajor
-                  ? compact
-                    ? 1.8
-                    : 1.5
-                  : compact
-                    ? 1.2
-                    : 1
-            }
+            strokeWidth={tick.isCardinal ? 2 : tick.isMajor ? 1.5 : 1}
             strokeLinecap="round"
           />
         ))}
 
-        {/* Subtle 60-minute cardinal numerals on wide dial */}
-        {!compact &&
-          CARDINAL_NUMERALS.map((num) => (
-            <text
-              key={num.label}
-              x={num.x}
-              y={num.y}
-              textAnchor="middle"
-              dominantBaseline="central"
-              fill="var(--text-muted)"
-              fontSize="9.5"
-              fontWeight="500"
-              style={{ fontVariantNumeric: 'tabular-nums' }}>
-              {num.label}
-            </text>
-          ))}
+        {/* 60-minute cardinal numerals */}
+        {CARDINAL_NUMERALS.map((num) => (
+          <text
+            key={num.label}
+            x={num.x}
+            y={num.y}
+            textAnchor="middle"
+            dominantBaseline="central"
+            fill="var(--text-muted)"
+            fontSize="10"
+            fontWeight="500"
+            style={{ fontVariantNumeric: 'tabular-nums' }}>
+            {num.label}
+          </text>
+        ))}
 
         {/* Full 60-minute neutral base track */}
         <circle
           cx={DIAL_CENTER}
           cy={DIAL_CENTER}
-          r={radius}
+          r={DIAL_RADIUS}
           fill="none"
           stroke="var(--accent-track)"
-          strokeWidth={strokeWidth}
+          strokeWidth={DIAL_STROKE}
         />
 
         {/* Subtle planned-goal zone on current 60-minute cycle */}
@@ -288,10 +194,10 @@ function TimerDial(props: {
           <circle
             cx={DIAL_CENTER}
             cy={DIAL_CENTER}
-            r={radius}
+            r={DIAL_RADIUS}
             fill="none"
             stroke="var(--timer-goal-track)"
-            strokeWidth={strokeWidth}
+            strokeWidth={DIAL_STROKE}
             strokeDasharray={`${plannedZoneLength} ${circumference}`}
             strokeLinecap="butt"
             transform={`rotate(-90 ${DIAL_CENTER} ${DIAL_CENTER})`}
@@ -303,15 +209,15 @@ function TimerDial(props: {
           <circle
             cx={DIAL_CENTER}
             cy={DIAL_CENTER}
-            r={radius - strokeWidth / 2 - (compact ? 6 : 5.5)}
+            r={DIAL_RADIUS - DIAL_STROKE / 2 - 6}
             fill="none"
             stroke={
               targetReached
                 ? 'var(--status-warning-bar)'
                 : 'var(--accent-progress)'
             }
-            strokeWidth={compact ? 2.2 : 1.75}
-            opacity="0.45"
+            strokeWidth={1.75}
+            opacity="0.5"
           />
         )}
 
@@ -321,10 +227,10 @@ function TimerDial(props: {
             key={`within-${dial.revolutionNumber}`}
             cx={DIAL_CENTER}
             cy={DIAL_CENTER}
-            r={radius}
+            r={DIAL_RADIUS}
             fill="none"
             stroke="var(--accent-progress)"
-            strokeWidth={strokeWidth}
+            strokeWidth={DIAL_STROKE}
             strokeDasharray={`${withinGoalLength} ${circumference}`}
             strokeLinecap="butt"
             transform={`rotate(-90 ${DIAL_CENTER} ${DIAL_CENTER})`}
@@ -338,10 +244,10 @@ function TimerDial(props: {
             key={`overtime-${dial.revolutionNumber}`}
             cx={DIAL_CENTER}
             cy={DIAL_CENTER}
-            r={radius}
+            r={DIAL_RADIUS}
             fill="none"
             stroke="var(--status-warning-bar)"
-            strokeWidth={strokeWidth}
+            strokeWidth={DIAL_STROKE}
             strokeDasharray={`${overtimeLength} ${circumference}`}
             strokeLinecap="butt"
             transform={`rotate(${overtimeStartDeg} ${DIAL_CENTER} ${DIAL_CENTER})`}
@@ -361,14 +267,14 @@ function TimerDial(props: {
                 ? 'var(--status-warning-fg)'
                 : 'var(--text-primary)'
             }
-            strokeWidth={compact ? 3 : 2.5}
+            strokeWidth={2.5}
             strokeLinecap="round"
           />
         )}
       </svg>
 
       {children && (
-        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-6 text-center">
           {children}
         </div>
       )}
@@ -382,16 +288,8 @@ function DisplayModeToggle(props: {
   elapsedLabel: string;
   remainingLabel: string;
   groupLabel: string;
-  compact?: boolean;
 }) {
-  const {
-    mode,
-    onChange,
-    elapsedLabel,
-    remainingLabel,
-    groupLabel,
-    compact = false,
-  } = props;
+  const { mode, onChange, elapsedLabel, remainingLabel, groupLabel } = props;
 
   return (
     <div
@@ -407,8 +305,7 @@ function DisplayModeToggle(props: {
             aria-pressed={active}
             onClick={() => onChange(option)}
             className={clsx(
-              'rounded font-medium whitespace-nowrap transition-colors motion-reduce:transition-none',
-              compact ? 'px-2 py-0.5 text-[11px]' : 'px-2.5 py-1 text-xs',
+              'rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-colors motion-reduce:transition-none',
               active
                 ? 'border border-[var(--border-default)] bg-[var(--surface-base)] text-[var(--text-primary)]'
                 : 'border border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
@@ -423,7 +320,7 @@ function DisplayModeToggle(props: {
 
 export interface ActiveTimerProps {
   task: Pick<Task, 'id' | 'title' | 'durationMinutes'>;
-  plannedMinutes?: number;
+  plannedMinutes?: number | null;
   timeEntries: readonly TimeEntry[];
   dateYmd: string;
   nowIso: string;
@@ -434,12 +331,17 @@ export interface ActiveTimerProps {
   onFinish: () => void;
   onBackToPlan?: () => void;
   canAdjustPlannedMinutes?: boolean;
-  onSelectPlannedMinutes?: (minutes: number) => void;
+  onSelectPlannedMinutes?: (minutes: number | null) => void;
+  /** Optional authoritative open session notice when inspecting another task. */
+  activeSessionNotice?: {
+    taskTitle: string;
+    paused: boolean;
+    onReturnToSession: () => void;
+  } | null;
 }
 
 export function ActiveTimer(props: ActiveTimerProps) {
   const { t } = useContext(LocaleContext);
-  const isWideLayout = useIsWideTimerLayout();
   const [displayMode, setDisplayMode] = useState<TimerDisplayMode>('elapsed');
   const isRunningPhase = props.phase === 'running';
   const clockIso = useTimerClock(props.nowIso, isRunningPhase);
@@ -462,8 +364,10 @@ export function ActiveTimer(props: ActiveTimerProps) {
     [clockIso, isRunningPhase, props.task.id, props.timeEntries],
   );
 
-  const effectivePlannedMinutes =
-    props.plannedMinutes ?? props.task.durationMinutes;
+  const effectivePlannedMinutes: number | null =
+    props.plannedMinutes !== undefined
+      ? props.plannedMinutes
+      : props.task.durationMinutes;
 
   const view = getActiveTimerViewModel({
     phase: props.phase,
@@ -473,7 +377,6 @@ export function ActiveTimer(props: ActiveTimerProps) {
   });
 
   const titleId = `active-timer-title-${props.task.id}`;
-  const progressPercent = Math.round(view.progressRatio * 100);
   const displayValue = formatTimerClock(view.displaySeconds);
   const prefixedDisplayValue = `${view.displayIsOvertime ? '+' : ''}${displayValue}`;
   const isLongClock = prefixedDisplayValue.length >= 7;
@@ -493,12 +396,7 @@ export function ActiveTimer(props: ActiveTimerProps) {
         Math.round(view.plannedSeconds / 60),
         durationLabels,
       )
-    : t('timer.unplanned');
-
-  const compactDialText = formatCompactDialElapsed(
-    view.actualSeconds,
-    durationLabels,
-  );
+    : t('task.noTargetShort');
 
   const primaryLabel =
     view.displayMode === 'elapsed'
@@ -512,13 +410,6 @@ export function ActiveTimer(props: ActiveTimerProps) {
           : view.displayIsOvertime
             ? t('timer.overBy')
             : t('timer.remaining');
-
-  const badgeTone =
-    view.status === 'overtime' || (isPaused && view.targetReached)
-      ? 'warning'
-      : isRunning
-        ? 'info'
-        : 'neutral';
 
   const statusText = statusLabel(view.status, view.targetReached, t);
 
@@ -556,96 +447,20 @@ export function ActiveTimer(props: ActiveTimerProps) {
     Boolean(props.canAdjustPlannedMinutes) &&
     Boolean(props.onSelectPlannedMinutes);
 
-  const controls = (
-    <div className="flex flex-wrap items-center gap-2">
-      {isReady && (
-        <Button
-          variant="primary"
-          size={isWideLayout ? 'md' : 'sm'}
-          data-timer-control="true"
-          onClick={props.onStart}>
-          <Play size={14} fill="currentColor" aria-hidden="true" />
-          {t('timer.start')}
-        </Button>
-      )}
-      {isRunning && (
-        <Button
-          variant="primary"
-          size={isWideLayout ? 'md' : 'sm'}
-          data-timer-control="true"
-          onClick={props.onPause}>
-          <Pause size={14} aria-hidden="true" />
-          {t('timer.pause')}
-        </Button>
-      )}
-      {isPaused && (
-        <Button
-          variant="primary"
-          size={isWideLayout ? 'md' : 'sm'}
-          data-timer-control="true"
-          onClick={props.onResume}>
-          <RotateCcw size={14} aria-hidden="true" />
-          {t('timer.resume')}
-        </Button>
-      )}
-      {!isFinished && !isReady && (
-        <Button
-          variant="secondary"
-          size={isWideLayout ? 'md' : 'sm'}
-          onClick={props.onFinish}>
-          <Check size={14} aria-hidden="true" />
-          {t('timer.finish')}
-        </Button>
-      )}
-      {(isFinished || isReady) && props.onBackToPlan && (
-        <Button
-          variant={isReady ? 'ghost' : 'secondary'}
-          size={isWideLayout ? 'md' : 'sm'}
-          onClick={props.onBackToPlan}>
-          {t('timer.backToPlan')}
-        </Button>
-      )}
-    </div>
-  );
-
-  const goalPresetButtons = showGoalPresets && (
-    <div
-      role="group"
-      aria-label={t('timer.goalPresets')}
-      className="flex flex-wrap items-center gap-1.5">
-      {QUICK_GOAL_PRESETS_MINUTES.map((minutes) => {
-        const selected = effectivePlannedMinutes === minutes;
-        return (
-          <Button
-            key={minutes}
-            variant="secondary"
-            size="xs"
-            active={selected}
-            aria-pressed={selected}
-            onClick={() => props.onSelectPlannedMinutes?.(minutes)}
-            className="tabular-nums">
-            {minutes}
-            {t('time.minuteShort')}
-          </Button>
-        );
-      })}
-    </div>
-  );
-
-  const goalStatusSummary = !view.hasPlannedGoal
-    ? t('timer.unplanned')
+  const goalContextText = !view.hasPlannedGoal
+    ? t('task.noTargetShort')
     : view.targetReached
       ? view.overtimeSeconds > 0
-        ? t('timer.overtimeShort', {
+        ? `${t('timer.goal')} ${plannedSummary} · ${t('timer.overtimeShort', {
             time: formatTimerClock(view.overtimeSeconds),
-          })
-        : t('timer.targetReached')
-      : `${progressPercent}% · ${t('timer.remainingShort', {
-          time: formatTimerClock(view.remainingSeconds),
-        })}`;
+          })}`
+        : `${t('timer.goal')} ${plannedSummary} · ${t('timer.targetReached')}`
+      : `${t('timer.goal')} ${plannedSummary}`;
 
   return (
-    <section aria-labelledby={titleId} className="flex min-h-0 flex-1 flex-col">
+    <section
+      aria-labelledby={titleId}
+      className="flex min-h-0 flex-1 flex-col items-center justify-center px-5 py-5 sm:px-6 sm:py-6">
       {/* Single stable polite status region for discrete timer state transitions */}
       <div
         className="sr-only"
@@ -655,325 +470,218 @@ export function ActiveTimer(props: ActiveTimerProps) {
         {liveAnnouncement}
       </div>
 
-      {!isWideLayout ? (
-        /* Compact bar layout for narrow (<960px) or short (<600px) windows */
-        <div className="px-4 py-2.5 [@media(max-height:520px)]:py-2">
-          <div className="flex items-center gap-3">
-            <TimerDial
-              dial={view.dial}
-              targetReached={view.targetReached}
-              label={dialAriaLabel}
-              compact
-              sizeClassName="size-[76px] sm:size-[84px] [@media(max-height:520px)]:size-[68px]">
+      <div className="flex w-full max-w-md flex-col items-center gap-4">
+        {/* Optional return banner if inspecting another task while a session is open */}
+        {props.activeSessionNotice && (
+          <div className="flex w-full items-center justify-between gap-2 rounded-md border border-[var(--border-default)] bg-[var(--surface-base)] px-3 py-1.5 text-xs">
+            <span className="min-w-0 truncate text-[var(--text-secondary)]">
+              {props.activeSessionNotice.paused
+                ? t('timer.paused')
+                : t('timer.running')}
+              :{' '}
+              <strong className="font-medium text-[var(--text-primary)]">
+                {props.activeSessionNotice.taskTitle}
+              </strong>
+            </span>
+            <Button
+              variant="ghost"
+              size="xs"
+              onClick={props.activeSessionNotice.onReturnToSession}>
+              {t('timer.returnToActive')}
+            </Button>
+          </div>
+        )}
+
+        {/* Active activity name above the timer */}
+        <div className="flex max-w-full flex-col items-center gap-1 text-center">
+          <h2
+            id={titleId}
+            title={props.task.title}
+            className="max-w-full truncate text-lg font-semibold tracking-tight text-[var(--text-primary)] sm:text-xl">
+            {props.task.title}
+          </h2>
+          <div className="flex items-center gap-2 text-xs tabular-nums">
+            <span
+              className={clsx(
+                'inline-flex items-center gap-1.5 font-medium',
+                view.status === 'overtime' || (isPaused && view.targetReached)
+                  ? 'text-[var(--status-warning-fg)]'
+                  : isRunning
+                    ? 'text-[var(--status-info-fg)]'
+                    : 'text-[var(--text-secondary)]',
+              )}>
               <span
                 className={clsx(
-                  'tabular-nums font-semibold leading-none text-[var(--text-primary)]',
-                  compactDialText.length >= 5 ? 'text-[10px]' : 'text-[11px]',
-                )}>
-                {compactDialText}
-              </span>
-            </TimerDial>
+                  'size-1.5 rounded-full',
+                  view.status === 'overtime' || (isPaused && view.targetReached)
+                    ? 'bg-[var(--status-warning-bar)]'
+                    : isRunning
+                      ? 'bg-[var(--accent-progress)]'
+                      : 'bg-[var(--border-strong)]',
+                )}
+                aria-hidden="true"
+              />
+              {statusText}
+            </span>
+            <span className="text-[var(--border-strong)]" aria-hidden="true">
+              ·
+            </span>
+            <span className="text-[var(--text-secondary)]">
+              {goalContextText}
+            </span>
+          </div>
+        </div>
 
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-                <div className="flex min-w-0 items-center gap-1.5">
-                  <h2
-                    id={titleId}
-                    title={props.task.title}
-                    className="min-w-0 truncate text-sm font-semibold text-[var(--text-primary)]">
-                    {props.task.title}
-                  </h2>
-                  <Badge tone={badgeTone} className="shrink-0">
-                    <StatusIcon
-                      status={view.status}
-                      targetReached={view.targetReached}
-                    />
-                    {statusText}
-                  </Badge>
-                </div>
+        {/* Dominant 60-minute analog dial (260–340px on comfortable desktop viewports) */}
+        <TimerDial
+          dial={view.dial}
+          targetReached={view.targetReached}
+          label={dialAriaLabel}
+          sizeClassName="size-[228px] sm:size-[268px] min-[960px]:size-[288px] xl:size-[324px] [@media(min-height:820px)]:xl:size-[344px]">
+          <span className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+            {primaryLabel}
+          </span>
+          <span
+            className={clsx(
+              'mt-1 tabular-nums font-mono font-semibold leading-none tracking-tight text-[var(--text-primary)]',
+              isLongClock
+                ? 'text-[30px] sm:text-[34px] xl:text-[40px]'
+                : 'text-[38px] sm:text-[44px] xl:text-[50px]',
+            )}
+            role="timer"
+            aria-live="off"
+            aria-label={`${primaryLabel} ${prefixedDisplayValue}`}>
+            {prefixedDisplayValue}
+          </span>
+          <span className="mt-2 tabular-nums text-xs text-[var(--text-muted)]">
+            {view.dial.completedHours > 0
+              ? t('timer.hoursCompleted', { hours: view.dial.completedHours })
+              : view.hasPlannedGoal && !view.targetReached
+                ? t('timer.remainingShort', {
+                    time: formatTimerClock(view.remainingSeconds),
+                  })
+                : view.targetReached && view.overtimeSeconds > 0
+                  ? t('timer.overtimeShort', {
+                      time: formatTimerClock(view.overtimeSeconds),
+                    })
+                  : t('timer.openEnded')}
+          </span>
+        </TimerDial>
 
+        {/* Controls below the timer */}
+        <div className="flex flex-col items-center gap-3">
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            {isReady && (
+              <Button
+                variant="primary"
+                size="md"
+                id="frilday-timer-control"
+                data-timer-control="true"
+                onClick={props.onStart}>
+                <Play size={15} fill="currentColor" aria-hidden="true" />
+                {t('timer.start')}
+              </Button>
+            )}
+            {isRunning && (
+              <Button
+                variant="primary"
+                size="md"
+                id="frilday-timer-control"
+                data-timer-control="true"
+                onClick={props.onPause}>
+                <Pause size={15} aria-hidden="true" />
+                {t('timer.pause')}
+              </Button>
+            )}
+            {isPaused && (
+              <Button
+                variant="primary"
+                size="md"
+                id="frilday-timer-control"
+                data-timer-control="true"
+                onClick={props.onResume}>
+                <RotateCcw size={15} aria-hidden="true" />
+                {t('timer.resume')}
+              </Button>
+            )}
+            {!isFinished && !isReady && (
+              <Button variant="secondary" size="md" onClick={props.onFinish}>
+                <Check size={15} aria-hidden="true" />
+                {t('timer.finish')}
+              </Button>
+            )}
+            {isFinished && props.onBackToPlan && (
+              <Button
+                variant="secondary"
+                size="md"
+                onClick={props.onBackToPlan}>
+                {t('timer.backToPlan')}
+              </Button>
+            )}
+          </div>
+
+          {(view.hasPlannedGoal || showGoalPresets) && (
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {view.hasPlannedGoal && (
                 <DisplayModeToggle
                   mode={displayMode}
                   onChange={setDisplayMode}
                   elapsedLabel={t('timer.elapsed')}
                   remainingLabel={t('timer.remaining')}
                   groupLabel={t('timer.viewMode')}
-                  compact
                 />
-              </div>
+              )}
 
-              <div className="mt-1 flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-                <span
-                  className={clsx(
-                    'tabular-nums font-mono font-semibold tracking-tight text-[var(--text-primary)]',
-                    isLongClock
-                      ? 'text-xl sm:text-2xl'
-                      : 'text-2xl sm:text-[28px]',
-                  )}
-                  role="timer"
-                  aria-live="off"
-                  aria-label={`${primaryLabel} ${prefixedDisplayValue}`}>
-                  {prefixedDisplayValue}
-                </span>
-                <span className="text-[11px] font-medium text-[var(--text-muted)]">
-                  {primaryLabel}
-                </span>
-                <span className="rounded border border-[var(--border-subtle)] bg-[var(--surface-muted)] px-1.5 py-0.5 tabular-nums text-[10px] font-medium text-[var(--text-secondary)]">
-                  {t('timer.hoursCompleted', {
-                    hours: view.dial.completedHours,
-                  })}{' '}
-                  · {t('timer.dialScale')}
-                </span>
-              </div>
-
-              {/* Distinct actual-goal progress row separate from the 60m dial */}
-              <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs">
-                <span className="tabular-nums font-medium text-[var(--text-secondary)]">
-                  {t('timer.goal')} {plannedSummary}
-                </span>
-                {view.hasPlannedGoal && (
-                  <div
-                    className="h-1.5 w-20 overflow-hidden rounded-full bg-[var(--accent-track)] sm:w-28"
-                    role="progressbar"
-                    aria-label={t('timer.progressLabel')}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    aria-valuenow={progressPercent}>
-                    <div
-                      className={clsx(
-                        'h-full rounded-full transition-[width] duration-150 motion-reduce:transition-none',
-                        view.targetReached
-                          ? 'bg-[var(--status-warning-bar)]'
-                          : 'bg-[var(--accent-progress)]',
-                      )}
-                      style={{ width: `${progressPercent}%` }}
-                    />
-                  </div>
-                )}
-                <span
-                  className={clsx(
-                    'tabular-nums text-[11px]',
-                    view.targetReached
-                      ? 'font-medium text-[var(--status-warning-fg)]'
-                      : 'text-[var(--text-muted)]',
-                  )}>
-                  {goalStatusSummary}
-                </span>
-              </div>
-
-              <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                {controls}
-                {goalPresetButtons}
-              </div>
-            </div>
-          </div>
-
-          {view.targetReached && (
-            <div className="mt-2 flex items-center gap-2 rounded-md border border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] px-2.5 py-1 text-xs text-[var(--status-warning-fg)]">
-              <Flag size={13} className="shrink-0" aria-hidden="true" />
-              <span className="truncate font-medium">
-                {t('timer.targetReached')}
-              </span>
-              <span className="hidden truncate opacity-85 sm:inline">
-                — {t('timer.overtimeHint')}
-              </span>
-            </div>
-          )}
-
-          {clockMovedBackwards && (
-            <div className="mt-2 flex items-center gap-2 rounded-md border border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] px-2.5 py-1 text-xs text-[var(--status-warning-fg)]">
-              <AlertTriangle size={13} className="shrink-0" aria-hidden="true" />
-              <span className="truncate">{t('timer.clockWarning')}</span>
+              {showGoalPresets && (
+                <div
+                  role="group"
+                  aria-label={t('timer.goalPresets')}
+                  className="flex flex-wrap items-center justify-center gap-1">
+                  {QUICK_GOAL_PRESETS_MINUTES.map((minutes) => {
+                    const selected = effectivePlannedMinutes === minutes;
+                    return (
+                      <Button
+                        key={minutes}
+                        variant="ghost"
+                        size="xs"
+                        active={selected}
+                        aria-pressed={selected}
+                        onClick={() => props.onSelectPlannedMinutes?.(minutes)}
+                        className="tabular-nums">
+                        {minutes}
+                        {t('time.minuteShort')}
+                      </Button>
+                    );
+                  })}
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    active={effectivePlannedMinutes == null}
+                    aria-pressed={effectivePlannedMinutes == null}
+                    onClick={() => props.onSelectPlannedMinutes?.(null)}>
+                    {t('task.noTargetShort')}
+                  </Button>
+                </div>
+              )}
             </div>
           )}
         </div>
-      ) : (
-        /* Focused desktop pane layout for wide (>=960px) and tall (>=600px) windows */
-        <div className="scroll-region flex min-h-0 flex-1 flex-col justify-between gap-3 overflow-y-auto px-5 py-3.5 [@media(min-height:740px)]:gap-4 [@media(min-height:740px)]:px-6 [@media(min-height:740px)]:py-5">
-          {/* Header: task title + explicit state badge */}
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
-                {t('timer.execution')}
-              </p>
-              <h2
-                id={titleId}
-                title={props.task.title}
-                className="mt-0.5 truncate text-base font-semibold text-[var(--text-primary)]">
-                {props.task.title}
-              </h2>
-            </div>
-            <Badge tone={badgeTone} className="shrink-0">
-              <StatusIcon
-                status={view.status}
-                targetReached={view.targetReached}
-              />
-              {statusText}
-            </Badge>
-          </div>
 
-          {/* Center: mode toggle + 60-minute dial + distinct goal comparison */}
-          <div className="flex flex-col items-center gap-3 [@media(min-height:740px)]:gap-4">
-            <DisplayModeToggle
-              mode={displayMode}
-              onChange={setDisplayMode}
-              elapsedLabel={t('timer.elapsed')}
-              remainingLabel={t('timer.remaining')}
-              groupLabel={t('timer.viewMode')}
-            />
+        {/* Concise overtime / backward-clock notices only when active */}
+        {view.targetReached && !isFinished && (
+          <p className="flex items-center gap-1.5 text-center text-xs text-[var(--status-warning-fg)]">
+            <Flag size={13} className="shrink-0" aria-hidden="true" />
+            <span>{t('timer.overtimeHint')}</span>
+          </p>
+        )}
 
-            <TimerDial
-              dial={view.dial}
-              targetReached={view.targetReached}
-              label={dialAriaLabel}
-              sizeClassName="size-[180px] [@media(min-height:720px)]:size-[216px] [@media(min-height:840px)]:size-[248px]">
-              <span className="text-[10px] font-medium uppercase tracking-wider text-[var(--text-muted)] [@media(min-height:720px)]:text-[11px]">
-                {primaryLabel}
-              </span>
-              <span
-                className={clsx(
-                  'mt-0.5 tabular-nums font-mono font-semibold tracking-tight text-[var(--text-primary)]',
-                  isLongClock
-                    ? 'text-[22px] [@media(min-height:720px)]:text-[26px] [@media(min-height:840px)]:text-[30px]'
-                    : 'text-[28px] [@media(min-height:720px)]:text-[34px] [@media(min-height:840px)]:text-[40px]',
-                )}
-                role="timer"
-                aria-live="off"
-                aria-label={`${primaryLabel} ${prefixedDisplayValue}`}>
-                {prefixedDisplayValue}
-              </span>
-              <span
-                className={clsx(
-                  'mt-1.5 inline-flex items-center rounded px-1.5 py-0.5 tabular-nums text-[10px] font-medium [@media(min-height:720px)]:text-[11px]',
-                  view.dial.completedHours > 0
-                    ? 'border border-[var(--border-default)] bg-[var(--surface-base)] text-[var(--text-primary)]'
-                    : 'text-[var(--text-muted)]',
-                )}>
-                {t('timer.hoursCompleted', {
-                  hours: view.dial.completedHours,
-                })}
-              </span>
-            </TimerDial>
-
-            <p className="-mt-1.5 text-[11px] tabular-nums text-[var(--text-muted)] [@media(min-height:740px)]:-mt-2">
-              {t('timer.dialScale')}
-            </p>
-
-            {/* Distinct Goal Progress & Planned-vs-Actual panel (never conflated with 60m dial) */}
-            <div className="w-full max-w-xs rounded-md border border-[var(--border-subtle)] bg-[var(--surface-base)]">
-              <div className="px-3.5 py-2.5">
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="font-medium text-[var(--text-primary)]">
-                    {t('timer.goal')} · {plannedSummary}
-                  </span>
-                  <span
-                    className={clsx(
-                      'inline-flex items-center gap-1 tabular-nums text-[11px] font-medium',
-                      view.targetReached
-                        ? 'text-[var(--status-warning-fg)]'
-                        : 'text-[var(--text-secondary)]',
-                    )}>
-                    {view.targetReached && (
-                      <Flag size={11} aria-hidden="true" />
-                    )}
-                    {goalStatusSummary}
-                  </span>
-                </div>
-
-                {view.hasPlannedGoal ? (
-                  <div
-                    className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[var(--accent-track)]"
-                    role="progressbar"
-                    aria-label={t('timer.progressLabel')}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    aria-valuenow={progressPercent}
-                    aria-valuetext={goalStatusSummary}>
-                    <div
-                      className={clsx(
-                        'h-full rounded-full transition-[width] duration-150 motion-reduce:transition-none',
-                        view.targetReached
-                          ? 'bg-[var(--status-warning-bar)]'
-                          : 'bg-[var(--accent-progress)]',
-                      )}
-                      style={{ width: `${progressPercent}%` }}
-                    />
-                  </div>
-                ) : (
-                  <p className="mt-1 text-[11px] text-[var(--text-muted)]">
-                    {t('timer.unplannedHint')}
-                  </p>
-                )}
-              </div>
-
-              <div className="grid grid-cols-2 divide-x divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]">
-                <div className="px-3.5 py-2 text-center">
-                  <p className="text-[11px] text-[var(--text-muted)]">
-                    {t('timer.actual')}
-                  </p>
-                  <p className="mt-0.5 tabular-nums font-mono text-sm font-semibold text-[var(--text-primary)] [@media(min-height:740px)]:text-base">
-                    {formatTimerClock(view.actualSeconds)}
-                  </p>
-                </div>
-                <div className="px-3.5 py-2 text-center">
-                  <p className="text-[11px] text-[var(--text-muted)]">
-                    {t('timer.planned')}
-                  </p>
-                  <p className="mt-0.5 tabular-nums font-mono text-sm font-semibold text-[var(--text-primary)] [@media(min-height:740px)]:text-base">
-                    {view.hasPlannedGoal
-                      ? formatTimerClock(view.plannedSeconds)
-                      : '—'}
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            {showGoalPresets && (
-              <div className="flex flex-col items-center gap-1.5">
-                <span className="text-[11px] text-[var(--text-muted)]">
-                  {t('timer.goalPresets')}
-                </span>
-                {goalPresetButtons}
-              </div>
-            )}
-
-            {view.targetReached && (
-              <div className="flex w-full max-w-xs items-start gap-2 rounded-md border border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] px-3 py-2 text-xs text-[var(--status-warning-fg)]">
-                <Flag
-                  size={14}
-                  className="mt-0.5 shrink-0"
-                  aria-hidden="true"
-                />
-                <div>
-                  <p className="font-semibold">{t('timer.targetReached')}</p>
-                  <p className="mt-0.5 opacity-90">{t('timer.overtimeHint')}</p>
-                </div>
-              </div>
-            )}
-
-            {clockMovedBackwards && (
-              <div className="flex w-full max-w-xs items-start gap-2 rounded-md border border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] px-3 py-2 text-xs text-[var(--status-warning-fg)]">
-                <AlertTriangle
-                  size={14}
-                  className="mt-0.5 shrink-0"
-                  aria-hidden="true"
-                />
-                <p>{t('timer.clockWarning')}</p>
-              </div>
-            )}
-          </div>
-
-          {/* Footer: durable session lifecycle controls */}
-          <div className="flex flex-col items-center gap-2">
-            {controls}
-            <p className="text-center text-[11px] text-[var(--text-muted)]">
-              {isFinished
-                ? t('timer.finishedHint')
-                : t('timer.actualTrackedHint')}
-            </p>
-          </div>
-        </div>
-      )}
+        {clockMovedBackwards && (
+          <p className="flex items-center gap-1.5 text-center text-xs text-[var(--status-warning-fg)]">
+            <AlertTriangle size={13} className="shrink-0" aria-hidden="true" />
+            <span>{t('timer.clockWarning')}</span>
+          </p>
+        )}
+      </div>
     </section>
   );
 }

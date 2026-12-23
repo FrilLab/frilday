@@ -223,7 +223,7 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(resolved.planned_duration().minutes(), 45);
+        assert_eq!(resolved.planned_duration().unwrap().minutes(), 45);
         assert_eq!(resolved.status(), PlanStatus::Planned);
     }
 
@@ -246,7 +246,7 @@ mod tests {
         .unwrap();
 
         assert_eq!(resolved.id(), &Plan::id_for_routine(routine.id(), date));
-        assert_eq!(resolved.planned_duration().minutes(), 30);
+        assert_eq!(resolved.planned_duration().unwrap().minutes(), 30);
     }
 
     #[test]
@@ -418,7 +418,7 @@ mod tests {
         assert_eq!(resolved, reloaded);
         assert_eq!(resolved.len(), 1);
         assert_eq!(resolved[0].id(), plan.id());
-        assert_eq!(resolved[0].planned_duration().minutes(), 90);
+        assert_eq!(resolved[0].planned_duration().unwrap().minutes(), 90);
         assert_eq!(
             aggregate_for_date(
                 &resolved,

@@ -43,6 +43,9 @@ export default function App() {
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [schedulePlanFocus, setSchedulePlanFocus] =
     useState<SchedulePlanFocus | null>(null);
+  const [reviewRoutineFocus, setReviewRoutineFocus] = useState<string | null>(
+    null,
+  );
   const [planDialog, setPlanDialog] = useState<
     { plan: Plan } | { date: string } | null
   >(null);
@@ -52,6 +55,9 @@ export default function App() {
   };
   const clearSchedulePlanFocus = useCallback(() => {
     setSchedulePlanFocus(null);
+  }, []);
+  const clearReviewRoutineFocus = useCallback(() => {
+    setReviewRoutineFocus(null);
   }, []);
 
   const openCommandPalette = useCallback(() => {
@@ -163,6 +169,7 @@ export default function App() {
       {planDialog && (
         <OneOffPlanDialog
           target={planDialog}
+          suggestions={m.activitySuggestions}
           onClose={() => setPlanDialog(null)}
           onSave={m.saveOneOffPlan}
           onDelete={m.deleteOneOffPlan}
@@ -232,6 +239,7 @@ export default function App() {
               onReset={m.handleResetManage}
               onCreate={m.handleCreate}
               onUpdateTaskMeta={m.handleUpdateTaskMeta}
+              activitySuggestions={m.activitySuggestions}
               onToggleToday={(task: Task) =>
                 m.toggleToday({ taskId: task.id, today: m.today })
               }
@@ -246,6 +254,10 @@ export default function App() {
               onStartTimer={m.handleStartTimer}
               onStopTimer={m.handleStopTimer}
               onFinishTimer={m.handleFinishTimer}
+              onOpenRoutineAnalytics={(taskId) => {
+                setReviewRoutineFocus(taskId);
+                m.setTab('review');
+              }}
             />
           )}
 
@@ -279,6 +291,8 @@ export default function App() {
               timeEntries={m.timeEntries}
               nowIso={m.nowIso}
               todayYmd={m.todayYmd}
+              initialRoutineId={reviewRoutineFocus}
+              onRoutineFocusHandled={clearReviewRoutineFocus}
               onOpenRoutine={(taskId) => {
                 const task = m.tasks.find((item) => item.id === taskId);
                 if (task) {

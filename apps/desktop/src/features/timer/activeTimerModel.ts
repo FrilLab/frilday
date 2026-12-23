@@ -139,18 +139,19 @@ function deriveDialModel(
  */
 export function getActiveTimerViewModel(input: {
   phase: ActiveTimerPhase;
-  plannedMinutes: number;
+  plannedMinutes: number | null;
   actualElapsedSeconds: number;
   displayMode?: TimerDisplayMode;
 }): ActiveTimerViewModel {
   const displayMode: TimerDisplayMode = input.displayMode ?? 'elapsed';
-  const plannedSeconds = Math.floor(
-    nonNegativeFinite(input.plannedMinutes) * 60,
-  );
+  const plannedSeconds =
+    input.plannedMinutes == null
+      ? 0
+      : Math.floor(nonNegativeFinite(input.plannedMinutes) * 60);
   const actualSeconds = Math.floor(
     nonNegativeFinite(input.actualElapsedSeconds),
   );
-  const hasPlannedGoal = plannedSeconds > 0;
+  const hasPlannedGoal = input.plannedMinutes != null && plannedSeconds > 0;
   const targetReached = hasPlannedGoal && actualSeconds >= plannedSeconds;
   const remainingSeconds = hasPlannedGoal
     ? Math.max(plannedSeconds - actualSeconds, 0)
@@ -180,7 +181,7 @@ export function getActiveTimerViewModel(input: {
 
   return {
     status,
-    displayMode,
+    displayMode: hasPlannedGoal ? displayMode : 'elapsed',
     hasPlannedGoal,
     plannedSeconds,
     actualSeconds,

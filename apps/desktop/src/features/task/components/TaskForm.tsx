@@ -7,6 +7,8 @@ import clsx from 'clsx';
 
 import type { Category, DayOfWeek, Task } from '../types';
 import { ALL_DAYS } from '../../../domain/schedule';
+import type { ActivitySuggestion } from '../../../domain/activity/activityAutocomplete';
+import { ActivityTitleAutocomplete } from '../../activity/components/ActivityTitleAutocomplete';
 import { LocaleContext } from '../../../i18n/context';
 import { isValidYmd, toYmd } from '../../../shared/utils/date';
 import { formatTimeOfDay, parseTimeOfDay } from '../../../shared/utils/timeOfDay';
@@ -20,9 +22,10 @@ const CATEGORY_VALUES = [
 ] as const satisfies readonly Category[];
 const DAY_VALUES = ALL_DAYS as readonly DayOfWeek[];
 
-const toNumber = (v: unknown) => {
-  if (typeof v === 'number') return v;
-  if (typeof v === 'string') return v.trim() === '' ? NaN : Number(v);
+const toOptionalNumber = (v: unknown) => {
+  if (v == null) return null;
+  if (typeof v === 'number') return Number.isFinite(v) ? v : NaN;
+  if (typeof v === 'string') return v.trim() === '' ? null : Number(v);
   return NaN;
 };
 
@@ -58,13 +61,11 @@ function createTaskInputSchema(
 
       category: z.enum(CATEGORY_VALUES),
 
+      noTargetDuration: z.boolean().default(false),
+
       durationMinutes: z.preprocess(
-        toNumber,
-        z
-          .number()
-          .int()
-          .min(1, t('task.validation.durationMin'))
-          .max(720, t('task.validation.durationTooLarge')),
+        toOptionalNumber,
+        z.number().nullable(),
       ),
 
       scheduledTime: z.string().default(''),
@@ -91,6 +92,26 @@ function createTaskInputSchema(
       customDays: z.array(z.enum(DAY_VALUES)).optional(),
     })
     .superRefine((val, ctx) => {
+      if (!val.noTargetDuration) {
+        if (
+          val.durationMinutes == null ||
+          !Number.isInteger(val.durationMinutes) ||
+          val.durationMinutes < 1
+        ) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['durationMinutes'],
+            message: t('task.validation.durationMin'),
+          });
+        } else if (val.durationMinutes > 720) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['durationMinutes'],
+            message: t('task.validation.durationTooLarge'),
+          });
+        }
+      }
+
       if (!allowHistoricalStartDate && val.startYmd && val.startYmd < createdAtYmd) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
@@ -115,19 +136,24 @@ function createTaskInputSchema(
 type CreateTaskSchema = ReturnType<typeof createTaskInputSchema>;
 type CreateTaskFormValues = z.input<CreateTaskSchema>;
 type CreateTaskFormOutput = z.output<CreateTaskSchema>;
-export type CreateTaskInput = Omit<CreateTaskFormOutput, 'scheduledTime'> & {
+export type CreateTaskInput = Omit<
+  CreateTaskFormOutput,
+  'scheduledTime' | 'noTargetDuration'
+> & {
+  durationMinutes: number | null;
   scheduledMinute: number | null;
 };
 
 export interface TaskFormProps {
   initialTask?: Task;
+  suggestions?: readonly ActivitySuggestion[];
   onCreate?: (input: CreateTaskInput) => void;
   onUpdate?: (input: {
     taskId: string;
     title: string;
     description: string;
     category: Task['category'];
-    durationMinutes: number;
+    durationMinutes: number | null;
     scheduledMinute: number | null;
     startYmd: string | null;
     completionLimit: number | null;
@@ -140,6 +166,7 @@ export interface TaskFormProps {
 
 export function TaskForm({
   initialTask,
+  suggestions = [],
   onCreate,
   onUpdate,
   onCancel,
@@ -175,7 +202,8 @@ export function TaskForm({
           title: initialTask.title,
           description: initialTask.description ?? '',
           category: initialTask.category,
-          durationMinutes: initialTask.durationMinutes,
+          noTargetDuration: initialTask.durationMinutes == null,
+          durationMinutes: initialTask.durationMinutes ?? 30,
           scheduledTime:
             initialTask.scheduledMinute == null
               ? ''
@@ -189,6 +217,7 @@ export function TaskForm({
           title: '',
           description: '',
           category: 'weekday',
+          noTargetDuration: false,
           durationMinutes: 30,
           scheduledTime: '',
           startYmd: null,
@@ -199,6 +228,10 @@ export function TaskForm({
     mode: 'onChange',
   });
 
+  const titleValue = useWatch({ control, name: 'title' }) ?? '';
+  const noTargetDuration =
+    useWatch({ control, name: 'noTargetDuration' }) ?? false;
+  const scheduledTimeValue = useWatch({ control, name: 'scheduledTime' }) ?? '';
   const category = useWatch({ control, name: 'category' });
   const customDays = useWatch({ control, name: 'customDays' }) ?? [];
 
@@ -222,13 +255,17 @@ export function TaskForm({
   };
 
   const submit = handleSubmit((data) => {
+    const resolvedDuration = data.noTargetDuration
+      ? null
+      : data.durationMinutes;
+
     if (initialTask && onUpdate) {
       const saved = onUpdate({
         taskId: initialTask.id,
         title: data.title,
         description: data.description,
         category: data.category,
-        durationMinutes: data.durationMinutes,
+        durationMinutes: resolvedDuration,
         scheduledMinute: parseTimeOfDay(data.scheduledTime),
         startYmd: data.startYmd,
         completionLimit: data.completionLimit,
@@ -240,9 +277,11 @@ export function TaskForm({
     }
 
     if (onCreate) {
-      const { scheduledTime, ...fields } = data;
+      const { scheduledTime, noTargetDuration: _noTarget, ...fields } = data;
+      void _noTarget;
       const payload: CreateTaskInput = {
         ...fields,
+        durationMinutes: resolvedDuration,
         scheduledMinute: parseTimeOfDay(scheduledTime),
         customDays: data.category === 'custom' ? data.customDays : undefined,
       };
@@ -251,6 +290,7 @@ export function TaskForm({
         title: '',
         description: '',
         category: 'weekday',
+        noTargetDuration: false,
         durationMinutes: 30,
         scheduledTime: '',
         startYmd: null,
@@ -270,11 +310,48 @@ export function TaskForm({
           className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
           {t('task.title')}
         </label>
-        <Input
+        <ActivityTitleAutocomplete
           id="routine-title"
-          {...register('title')}
+          value={titleValue}
+          onChange={(nextValue) =>
+            setValue('title', nextValue, {
+              shouldValidate: true,
+              shouldDirty: true,
+            })
+          }
           placeholder={t('task.titlePlaceholder')}
           autoFocus
+          suggestions={suggestions}
+          excludeRoutineId={initialTask?.id}
+          allowRoutineLink={false}
+          onSelectSuggestion={(suggestion) => {
+            setValue('title', suggestion.title, {
+              shouldValidate: true,
+              shouldDirty: true,
+            });
+            if (suggestion.durationMinutes == null) {
+              setValue('noTargetDuration', true, {
+                shouldValidate: true,
+                shouldDirty: true,
+              });
+            } else {
+              setValue('noTargetDuration', false, {
+                shouldValidate: true,
+                shouldDirty: true,
+              });
+              setValue('durationMinutes', suggestion.durationMinutes, {
+                shouldValidate: true,
+                shouldDirty: true,
+              });
+            }
+            if (!scheduledTimeValue && suggestion.scheduledMinute != null) {
+              setValue(
+                'scheduledTime',
+                formatTimeOfDay(suggestion.scheduledMinute),
+                { shouldDirty: true },
+              );
+            }
+          }}
         />
         {errors.title && (
           <p className="mt-1 text-xs text-[var(--status-danger-fg)]" role="alert">
@@ -295,10 +372,33 @@ export function TaskForm({
             type="number"
             min={1}
             max={720}
+            disabled={noTargetDuration}
             {...register('durationMinutes')}
             className="tabular-nums"
           />
-          {errors.durationMinutes && (
+          <label className="mt-1.5 flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
+            <input
+              id="routine-no-target"
+              type="checkbox"
+              checked={noTargetDuration}
+              onChange={(event) => {
+                const checked = event.target.checked;
+                setValue('noTargetDuration', checked, {
+                  shouldValidate: true,
+                  shouldDirty: true,
+                });
+                if (!checked) {
+                  setValue(
+                    'durationMinutes',
+                    initialTask?.durationMinutes ?? 30,
+                    { shouldValidate: true, shouldDirty: true },
+                  );
+                }
+              }}
+            />
+            <span>{t('task.noTargetDuration')}</span>
+          </label>
+          {!noTargetDuration && errors.durationMinutes && (
             <p className="mt-1 text-xs text-[var(--status-danger-fg)]" role="alert">
               {errors.durationMinutes.message}
             </p>

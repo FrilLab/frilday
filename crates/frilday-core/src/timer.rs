@@ -3,7 +3,7 @@ use crate::{
     plan::Plan,
     routine::Routine,
     session::{Session, SessionError, SessionLedger},
-    time::Timestamp,
+    time::{PlannedDuration, Timestamp},
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -83,10 +83,15 @@ pub fn target_reached_sessions_at_with_plans(
         else {
             continue;
         };
-        let Some(planned_minutes) = plan
-            .map(|plan| plan.planned_duration().minutes())
-            .or_else(|| routine.map(|routine| routine.planned_duration().minutes()))
-        else {
+        let planned_minutes = match plan {
+            // An explicit Plan without a target is open-ended and never falls
+            // back to a Routine duration or emits target-reached alerts.
+            Some(plan) => plan.planned_duration().map(PlannedDuration::minutes),
+            None => routine
+                .and_then(Routine::planned_duration)
+                .map(PlannedDuration::minutes),
+        };
+        let Some(planned_minutes) = planned_minutes else {
             continue;
         };
         let session_date = session.date();

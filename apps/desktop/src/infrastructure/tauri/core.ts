@@ -12,7 +12,7 @@ type CoreTaskInput = {
   id: string;
   title: string;
   daysOfWeek: readonly Task['daysOfWeek'][number][];
-  durationMinutes: number;
+  durationMinutes: number | null;
   scheduledMinute: number | null;
   startYmd: string | null;
   completionLimit: number | null;
@@ -50,7 +50,7 @@ type CorePlanInput = {
   routineId: string | null;
   title: string | null;
   date: string;
-  baselineDurationMinutes: number;
+  baselineDurationMinutes: number | null;
   durationOverrideMinutes: number | null;
   scheduledMinute: number | null;
   status: Plan['status'];
@@ -59,7 +59,7 @@ type CorePlanInput = {
 };
 
 export type CorePlan = CorePlanInput & {
-  plannedDurationMinutes: number;
+  plannedDurationMinutes: number | null;
   effectiveDate: string;
   executable: boolean;
 };
@@ -103,9 +103,14 @@ export type CoreStatistics = {
 export type CoreReviewTotals = {
   plannedMinutes: number;
   actualMinutes: number;
+  targetedActualMinutes: number;
+  untargetedActualMinutes: number;
   varianceMinutes: number;
+  targetedVarianceMinutes: number | null;
   executionRatio: number | null;
   plannedOccurrences: number;
+  targetedPlannedOccurrences: number;
+  openEndedOccurrences: number;
   completedOccurrences: number;
   unplannedActualMinutes: number;
 };
@@ -127,6 +132,147 @@ export type CoreReview = {
   totals: CoreReviewTotals;
   routines: CoreRoutineReview[];
   days: CoreReviewDay[];
+};
+
+export type CoreAverageBasis = 'executionDay' | 'scheduledDay' | 'calendarDay';
+
+export type CoreAverageMetric = {
+  numeratorMinutes: number;
+  denominatorDays: number;
+  averageMinutes: number | null;
+  dailyInvestmentRatioPct: number | null;
+};
+
+export type CoreRoutineAverages = {
+  executionDay: CoreAverageMetric;
+  scheduledDay: CoreAverageMetric;
+  calendarDay: CoreAverageMetric;
+};
+
+export type CoreRoutineDayStatus =
+  | 'future'
+  | 'incompleteSession'
+  | 'executed'
+  | 'zeroDurationRecorded'
+  | 'noRecord'
+  | 'skipped'
+  | 'unscheduledExecution'
+  | 'notScheduled';
+
+export type CoreRoutineDayPoint = {
+  date: string;
+  plannedMinutes: number | null;
+  hasTargetDuration: boolean;
+  actualMinutes: number;
+  scheduledActualMinutes: number;
+  unscheduledActualMinutes: number;
+  overtimeMinutes: number;
+  sessionCount: number;
+  hasIncompleteSession: boolean;
+  isScheduled: boolean;
+  isSkipped: boolean;
+  isCompleted: boolean;
+  targetAchieved: boolean;
+  isFuture: boolean;
+  isCurrentDay: boolean;
+  status: CoreRoutineDayStatus;
+};
+
+export type CoreRoutineAnalyticsSummary = {
+  totalActualMinutes: number;
+  targetedActualMinutes: number;
+  untargetedActualMinutes: number;
+  scheduledActualMinutes: number;
+  unscheduledActualMinutes: number;
+  totalPlannedMinutes: number | null;
+  varianceMinutes: number | null;
+  timeAttainmentRatio: number | null;
+  targetAchievedDays: number;
+  targetedScheduledDays: number;
+  targetAttainmentRatePct: number | null;
+  executedDays: number;
+  scheduledExecutedDays: number;
+  unscheduledExecutionDays: number;
+  scheduledDays: number;
+  skippedDays: number;
+  completedDays: number;
+  zeroDurationRecordedDays: number;
+  incompleteSessionDays: number;
+  overtimeDays: number;
+  overtimeMinutes: number;
+  overlappingSessionsDetected: number;
+  observedCalendarDays: number;
+  isPartialPeriod: boolean;
+  includesCurrentDay: boolean;
+  averages: CoreRoutineAverages;
+};
+
+export type CoreRoutinePeriodDelta = {
+  actualMinutesDelta: number;
+  executionDayAverageDelta: number | null;
+  scheduledDayAverageDelta: number | null;
+  calendarDayAverageDelta: number | null;
+  executionDayRatioDeltaPct: number | null;
+  scheduledDayRatioDeltaPct: number | null;
+  calendarDayRatioDeltaPct: number | null;
+};
+
+export type CoreRoutineTrendBucket = {
+  startDate: string;
+  endDate: string;
+  observedEndDate: string | null;
+  totalActualMinutes: number;
+  totalPlannedMinutes: number;
+  scheduledDays: number;
+  executedDays: number;
+  isPartialPeriod: boolean;
+  averages: CoreRoutineAverages;
+};
+
+export type CoreRoutineAnalyticsPeriod = {
+  startDate: string;
+  endDate: string;
+  observedEndDate: string | null;
+  summary: CoreRoutineAnalyticsSummary;
+  points: CoreRoutineDayPoint[];
+};
+
+export type CoreRoutineAnalyticsPeriodKind = 'week' | 'month' | 'lifetime' | 'custom';
+
+export type CoreRoutineAnalytics = {
+  routineId: string;
+  periodKind: CoreRoutineAnalyticsPeriodKind;
+  asOfDate: string;
+  firstExecutionDate: string | null;
+  current: CoreRoutineAnalyticsPeriod;
+  previous: CoreRoutineAnalyticsPeriod | null;
+  comparison: CoreRoutinePeriodDelta | null;
+  weeklyChange: CoreRoutinePeriodDelta | null;
+  monthlyChange: CoreRoutinePeriodDelta | null;
+  trendBuckets: CoreRoutineTrendBucket[];
+};
+
+export type CoreRoutineComparisonItem = {
+  routineId: string;
+  totalActualMinutes: number;
+  scheduledActualMinutes: number;
+  unscheduledActualMinutes: number;
+  totalPlannedMinutes: number;
+  scheduledDays: number;
+  executedDays: number;
+  completedDays: number;
+  observedCalendarDays: number;
+  averages: CoreRoutineAverages;
+};
+
+export type CoreRoutinesComparison = {
+  startDate: string;
+  endDate: string;
+  observedEndDate: string | null;
+  observedCalendarDays: number;
+  isPartialPeriod: boolean;
+  includesCurrentDay: boolean;
+  items: CoreRoutineComparisonItem[];
 };
 
 export type CoreTimeTotals = {
@@ -322,6 +468,58 @@ export async function getCoreReview(input: {
     timeEntries: input.timeEntries.map(toCoreTimeEntry),
     startYmd: input.startYmd,
     endYmd: input.endYmd,
+    nowMillis: assertFiniteMillis(input.nowIso, 'nowIso'),
+  });
+}
+
+export async function getCoreRoutineAnalytics(input: {
+  tasks: Task[];
+  completions: Completion[];
+  plans?: Plan[];
+  timeEntries: TimeEntry[];
+  routineId: string;
+  periodKind: CoreRoutineAnalyticsPeriodKind;
+  anchorDateYmd: string;
+  startYmd?: string;
+  endYmd?: string;
+  todayYmd: string;
+  nowIso: string;
+  includePreviousPeriod?: boolean;
+}): Promise<CoreRoutineAnalytics> {
+  return invokeCore<CoreRoutineAnalytics>('core_routine_analytics', {
+    tasks: input.tasks.map(toCoreTask),
+    completions: input.completions.map(toCoreCompletion),
+    plans: (input.plans ?? []).map(toCorePlan),
+    timeEntries: input.timeEntries.map(toCoreTimeEntry),
+    routineId: input.routineId,
+    periodKind: input.periodKind,
+    anchorDateYmd: input.anchorDateYmd,
+    startYmd: input.startYmd ?? null,
+    endYmd: input.endYmd ?? null,
+    todayYmd: input.todayYmd,
+    nowMillis: assertFiniteMillis(input.nowIso, 'nowIso'),
+    includePreviousPeriod: input.includePreviousPeriod ?? false,
+  });
+}
+
+export async function getCoreRoutinesComparison(input: {
+  tasks: Task[];
+  completions: Completion[];
+  plans?: Plan[];
+  timeEntries: TimeEntry[];
+  startYmd: string;
+  endYmd: string;
+  todayYmd: string;
+  nowIso: string;
+}): Promise<CoreRoutinesComparison> {
+  return invokeCore<CoreRoutinesComparison>('core_routines_comparison', {
+    tasks: input.tasks.map(toCoreTask),
+    completions: input.completions.map(toCoreCompletion),
+    plans: (input.plans ?? []).map(toCorePlan),
+    timeEntries: input.timeEntries.map(toCoreTimeEntry),
+    startYmd: input.startYmd,
+    endYmd: input.endYmd,
+    todayYmd: input.todayYmd,
     nowMillis: assertFiniteMillis(input.nowIso, 'nowIso'),
   });
 }

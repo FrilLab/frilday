@@ -99,19 +99,19 @@ export function MiniTimerView(props: {
 
   const elapsedClock = formatTimerClock(view.actualSeconds);
   const secondaryLabel = !view.hasPlannedGoal
-    ? t('timer.unplanned')
+    ? t('task.noTargetShort')
     : view.targetReached
       ? t('timer.overtime')
       : t('timer.remaining');
   const secondaryClock = !view.hasPlannedGoal
-    ? '—'
+    ? t('timer.openEnded')
     : view.targetReached
       ? `+${formatTimerClock(view.overtimeSeconds)}`
       : formatTimerClock(view.remainingSeconds);
 
   const plannedSummary = view.hasPlannedGoal
     ? formatDurationSummary(Math.round(view.plannedSeconds / 60), durationLabels)
-    : t('timer.unplanned');
+    : t('task.noTargetShort');
 
   const progressPercent = Math.round(view.progressRatio * 100);
   const isBusy = busyAction !== null;

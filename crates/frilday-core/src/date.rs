@@ -81,6 +81,58 @@ impl LocalDate {
         let (year, month, day) = civil_from_days(absolute);
         Self::new(year, month, day)
     }
+
+    /// Signed whole-day difference (`other - self`).
+    pub fn days_until(self, other: Self) -> i64 {
+        days_from_civil(other.year, other.month, other.day)
+            - days_from_civil(self.year, self.month, self.day)
+    }
+
+    /// Number of calendar days in this date's month.
+    pub fn days_in_month(self) -> u8 {
+        days_in_month(self.year, self.month)
+    }
+
+    /// First calendar day of this date's month.
+    pub fn first_of_month(self) -> Self {
+        Self {
+            year: self.year,
+            month: self.month,
+            day: 1,
+        }
+    }
+
+    /// Last calendar day of this date's month.
+    pub fn last_of_month(self) -> Self {
+        Self {
+            year: self.year,
+            month: self.month,
+            day: days_in_month(self.year, self.month),
+        }
+    }
+
+    /// Monday of the Monday-through-Sunday week containing this date.
+    pub fn week_start_monday(self) -> Result<Self, DateError> {
+        let offset = match self.weekday() {
+            Weekday::Mon => 0,
+            Weekday::Tue => -1,
+            Weekday::Wed => -2,
+            Weekday::Thu => -3,
+            Weekday::Fri => -4,
+            Weekday::Sat => -5,
+            Weekday::Sun => -6,
+        };
+        self.checked_add_days(offset)
+    }
+
+    /// Shift by signed calendar months, clamping the day to the target month's length.
+    pub fn checked_add_months(self, delta_months: i32) -> Result<Self, DateError> {
+        let total = i64::from(self.year) * 12 + i64::from(self.month - 1) + i64::from(delta_months);
+        let year = i32::try_from(total.div_euclid(12)).map_err(|_| DateError::OutOfRange)?;
+        let month = (total.rem_euclid(12) + 1) as u8;
+        let max_day = days_in_month(year, month);
+        Self::new(year, month, self.day.min(max_day))
+    }
 }
 
 impl fmt::Display for LocalDate {

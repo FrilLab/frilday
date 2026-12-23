@@ -7,6 +7,7 @@ import {
   Search,
   X,
 } from 'lucide-react';
+import type { ActivitySuggestion } from '../../domain/activity/activityAutocomplete';
 import {
   TaskForm,
   type CreateTaskInput,
@@ -44,19 +45,21 @@ export function ManagePage(props: {
     title: string;
     description: string;
     category: Task['category'];
-    durationMinutes: number;
+    durationMinutes: number | null;
     scheduledMinute: number | null;
     startYmd: string | null;
     completionLimit: number | null;
     occurrenceLimit: number | null;
     customDays: DayOfWeek[];
   }) => boolean;
+  activitySuggestions?: readonly ActivitySuggestion[];
   onToggleToday: (task: Task) => void;
   onArchive: (taskId: string) => void;
   onRestore: (taskId: string) => void;
   onStartTimer: (task: Task) => void;
   onStopTimer: (task: Task) => void;
   onFinishTimer?: (task: Task) => void;
+  onOpenRoutineAnalytics?: (taskId: string) => void;
   onError: (msg: string) => void;
   taskDayStates: ReadonlyMap<string, TaskDayState>;
 }) {
@@ -88,8 +91,10 @@ export function ManagePage(props: {
     onStartTimer,
     onStopTimer,
     onFinishTimer,
+    onOpenRoutineAnalytics,
     onError,
     taskDayStates,
+    activitySuggestions = [],
   } = props;
 
   const hasActiveFilters =
@@ -214,6 +219,7 @@ export function ManagePage(props: {
           runningTaskId={runningTaskId}
           openTimerTaskId={openTimerTaskId}
           onEditTask={(task) => setEditingTask(task)}
+          onOpenRoutineAnalytics={onOpenRoutineAnalytics}
           onUpdateTaskMeta={onUpdateTaskMeta}
           onToggleToday={onToggleToday}
           onArchive={onArchive}
@@ -234,6 +240,7 @@ export function ManagePage(props: {
         title={t('task.createTask')}
         closeLabel={t('common.close')}>
         <TaskForm
+          suggestions={activitySuggestions}
           onCreate={onCreate}
           onCancel={() => setCreateOpen(false)}
           onSuccess={() => setCreateOpen(false)}
@@ -250,6 +257,7 @@ export function ManagePage(props: {
           <TaskForm
             key={editingTask.id}
             initialTask={editingTask}
+            suggestions={activitySuggestions}
             onUpdate={onUpdateTaskMeta}
             onCancel={() => setEditingTask(null)}
             onSuccess={() => setEditingTask(null)}

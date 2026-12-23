@@ -176,7 +176,10 @@ impl ActiveClockCache {
             .saturating_add(projected.accumulated_millis)
             .saturating_add(active_delta_millis);
         let elapsed_seconds = total_elapsed_millis / 1000;
-        let planned_seconds = u64::from(projected.planned_minutes).saturating_mul(60);
+        let planned_seconds = projected
+            .planned_minutes
+            .map(|minutes| u64::from(minutes).saturating_mul(60))
+            .unwrap_or(0);
         let target_reached = planned_seconds > 0 && elapsed_seconds >= planned_seconds;
         let remaining_seconds = if planned_seconds > 0 {
             planned_seconds.saturating_sub(elapsed_seconds)
@@ -463,7 +466,7 @@ pub fn format_tray_presentation(
         elapsed.clone()
     };
 
-    let goal_detail = if snapshot.planned_minutes > 0 {
+    let goal_detail = if snapshot.planned_minutes.is_some_and(|minutes| minutes > 0) {
         if snapshot.target_reached {
             format!(
                 "+{} {}",
@@ -1256,7 +1259,7 @@ mod tests {
             date: Some("2026-01-05".to_owned()),
             status: "running".to_owned(),
             phase: "running".to_owned(),
-            planned_minutes: 30,
+            planned_minutes: Some(30),
             elapsed_seconds: 12 * 60 + 34,
             remaining_seconds: 17 * 60 + 26,
             overtime_seconds: 0,
