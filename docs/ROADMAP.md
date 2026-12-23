@@ -52,14 +52,28 @@ limitations, not reasons to lower validation. Do not change existing protected
 main, CI or release controls to make checks pass. Use human-approved publication,
 reviewed tags, checksums and provenance. Keep a repository-owned changelog.
 
+## P1 — Interim iPhone PWA
+
+Approved exception while native iOS distribution is unavailable: one
+installable PWA using the existing React UI and Rust rules through WASM. It may
+proceed before #28. Requirements: offline use after installation, durable
+Session timestamps instead of background JavaScript timers, versioned asset
+updates, backup and restore compatible with Desktop, and documented storage
+eviction and notification limits. Evidence must come from Safari on a real
+iPhone. Hosting, DNS and publication need separate maintainer authorization.
+
+Storage: GlueSQL may be evaluated as a shared engine in a timeboxed spike.
+Adopt it only for a demonstrated benefit; the existing SQLite adapter and
+database file stay in place otherwise.
+
 ## P2 — Mobile delivery (#88), gated by #28
 
 - [#97](https://github.com/FrilLab/frilday/issues/97): React Native binding spike and mobile delivery.
 - [#101](https://github.com/FrilLab/frilday/issues/101): mandatory desktop/mobile parity validation.
 
-Desktop and mobile are the only product clients. The former web delivery
-issue #98 is cancelled (not planned) and is not a dependency. No browser
-app, PWA, web-specific binding or browser persistence work is planned.
+Native desktop and mobile remain the product clients. The former general web
+delivery issue #98 stays cancelled; the interim iPhone PWA below replaces
+neither client.
 
 React Native is preferred, not a commitment to a binding library. Reuse Rust
 domain rules, versioned portable data and parity fixtures; native permissions,
@@ -80,7 +94,8 @@ infrastructure until justified.
 - [#26](https://github.com/FrilLab/frilday/issues/26): free versioned local
   encrypted backup/restore with user-held Recovery Key and legacy preservation.
 - [#106](https://github.com/FrilLab/frilday/issues/106): authenticated local
-  QR device pairing after #26 and mobile parity #101.
+  QR device pairing. Design and validation may start now; release follows #26
+  and an independently reviewed protocol.
 - [#107](https://github.com/FrilLab/frilday/issues/107): free conflict-safe
   LAN synchronization after #106.
 - [#108](https://github.com/FrilLab/frilday/issues/108): mandatory trust,
@@ -91,7 +106,10 @@ functionality. No required registration or personal profile. UUIDs identify;
 keys authenticate. Recovery requires a retained encrypted backup. No mandatory
 FrilLab service, relay, remote identity or speculative infrastructure.
 Only key design and encrypted backup are in the initial desktop release
-scope; pairing and sync do not block desktop/mobile parity.
+scope; pairing and sync do not block desktop/mobile parity. Prioritize
+Mac-to-iPhone transfer. A hosted HTTPS PWA cannot be assumed to reach LAN
+endpoints or native sockets, so verify real browser behavior before choosing a
+transport and use user-controlled backup transfer until then.
 
 ## Deferred — optional paid Cloud Sync (#103)
 

@@ -26,8 +26,11 @@ Desktop-first, local-first, timer-first and cross-platform by design.
 - Mobile: React Native preferred, subject to a narrow native Rust binding
   spike. Native module/FFI and database/notification adapters are platform
   concerns. Do not assume Tauri commands can be reused directly.
-- Product clients are installed Desktop and Mobile only. Browser apps, PWAs,
-  web-specific WASM bridges and browser storage are out of scope.
+- Interim iPhone client: one installable PWA built from the existing React UI,
+  with the Rust rules compiled to WASM and a browser persistence adapter.
+  Platform differences stay in adapters. It has no server, remote push or
+  background alarm guarantee, and its datasets are independent of Desktop
+  until the user transfers a backup or validated synchronization exists.
 - Axum: separate optional delivery adapter; remote persistence, accounts and
   cross-device synchronization require a separately approved design.
 
@@ -249,7 +252,9 @@ secrets. Use vetted standard cryptographic libraries and authenticated
 encryption. Backup encryption does not itself establish SQLite at-rest
 encryption; document the actual protection scope.
 
-After mobile parity #101, #106 implements accountless authenticated local
+#106 and #107 may be designed and validated before mobile parity #101, but not
+released before their reviewed protocol, backup and #108 gates pass. #106
+implements accountless authenticated local
 pairing with explicit approval and expiring, one-time invitations. #107 adds
 free LAN synchronization without a FrilLab relay or internet requirement.
 Define conflicts, idempotency, tombstones, overlapping offline Sessions and
@@ -322,9 +327,12 @@ apps/server  ─┘
 2. Refine Desktop shell, Visual Timer and native surfaces; validate.
 3. Add daily-life features; integrate existing Review and backup issues.
 4. Validate the packaged desktop product and engineering/release requirements.
-5. Only then validate and implement React Native mobile, with common core
-   fixtures and platform-specific storage, lifecycle and offline reminder tests.
-6. Consider remote persistence and synchronization only under a separate
+5. Deliver the interim iPhone PWA alongside desktop validation; it does not
+   replace a desktop release gate.
+6. Validate and implement React Native mobile after the desktop release, with
+   common core fixtures and platform-specific storage, lifecycle and offline
+   reminder tests.
+7. Consider remote persistence and synchronization only under a separate
    approved scope.
 
 The authoritative issue sequence is in [ROADMAP.md](ROADMAP.md).
