@@ -40,7 +40,7 @@ export function BackupSettings({ available }: { available: boolean }) {
   const onExport = () =>
     run(async () => {
       const result = await exportBackup();
-      setNotice(t('settings.backup.exported', { location: result.location }));
+      if (result) setNotice(t('settings.backup.exported', { location: result.location }));
     });
 
   const onChooseFile = (file: File | undefined) => {

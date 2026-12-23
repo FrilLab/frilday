@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/frilday-contract",
     "crates/frilday-core",
+    "crates/frilday-web",
     "apps/server",
     "apps/desktop/src-tauri",
 ]

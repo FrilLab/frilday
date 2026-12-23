@@ -786,9 +786,10 @@ export function SchedulePage(props: {
             variant="primary"
             size="xs"
             className="mr-1"
+            aria-label={t('plan.oneOff.add')}
             onClick={() => onAddPlan(todayYmd)}>
             <Plus size={13} aria-hidden="true" />
-            {t('plan.oneOff.add')}
+            <span className="hidden min-[640px]:inline">{t('plan.oneOff.add')}</span>
           </Button>
           <Button
             variant="secondary"

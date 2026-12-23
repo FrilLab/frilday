@@ -1,4 +1,29 @@
 export const ja = {
+  web: {
+    storage: {
+      title: 'この端末のデータ',
+      desc: 'データはこのブラウザにのみ保存されます。空き容量の不足やサイトデータの消去で失われることがあるため、定期的にバックアップを書き出してください。',
+      install: 'Safari で共有をタップし、ホーム画面に追加を選びます。インストールしたアプリのデータは別に保存されます。',
+      alarms: '通知は FrilDay を開いている間だけ表示されます。計測時間は閉じていても正確です。',
+      protect: 'データを保護',
+      protected: '保護済み',
+    },
+    undo: {
+      desc: '前回の復元より前のデータがこの端末に残っています。',
+      action: '元に戻す',
+    },
+    update: {
+      ready: '新しいバージョンがあります。',
+      action: '更新',
+    },
+  },
+  toast: {
+    routineCreated: 'ルーティンを作成しました: {title}',
+    routineRestored: 'ルーティンを復元しました',
+    timerPaused: 'タイマーを一時停止しました',
+    timerResumed: 'タイマーを再開しました',
+    timerFinished: 'タイマーを終了しました',
+  },
   common: {
     today: '今日',
     primaryNavigation: 'メインナビゲーション',

@@ -72,13 +72,15 @@ export function AppSidebar(props: {
         aria-label={label}
         title={label}
         className={clsx(
-          'relative flex h-9 w-full items-center justify-center rounded-md px-2 text-sm font-medium transition-colors min-[960px]:justify-start min-[960px]:gap-2.5 min-[960px]:px-2.5',
+          'relative flex h-12 w-full flex-col items-center justify-center gap-0.5 rounded-md px-1 text-sm font-medium transition-colors min-[640px]:h-9 min-[640px]:flex-row min-[640px]:px-2 min-[960px]:justify-start min-[960px]:gap-2.5 min-[960px]:px-2.5',
           active
             ? 'bg-[var(--surface-active)] text-[var(--text-primary)]'
             : 'text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]',
         )}>
         <Icon size={17} className="shrink-0" aria-hidden="true" />
-        <span className="hidden truncate min-[960px]:inline">{label}</span>
+        <span className="max-w-full truncate text-[10px] min-[640px]:hidden min-[960px]:inline min-[960px]:text-sm">
+          {label}
+        </span>
         {showSessionDot && (
           <span
             className={clsx(
@@ -99,7 +101,7 @@ export function AppSidebar(props: {
   return (
     <aside
       aria-label={t('common.primaryNavigation')}
-      className="flex h-full w-14 shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--surface-shell)] select-none min-[960px]:w-48">
+      className="app-nav flex w-full shrink-0 border-t border-[var(--border-subtle)] bg-[var(--surface-shell)] select-none min-[640px]:h-full min-[640px]:w-14 min-[640px]:flex-col min-[640px]:border-t-0 min-[640px]:border-r min-[960px]:w-48">
       <div className="hidden h-12 shrink-0 items-center overflow-hidden border-b border-[var(--border-subtle)] px-3.5 min-[960px]:flex">
         <img
           src={BRAND_WORDMARK_SRC}
@@ -112,8 +114,8 @@ export function AppSidebar(props: {
         />
       </div>
 
-      <nav className="flex min-h-0 flex-1 flex-col justify-between p-2">
-        <div className="space-y-1">
+      <nav className="flex min-h-0 flex-1 justify-between gap-1 p-1 min-[640px]:flex-col min-[640px]:gap-0 min-[640px]:p-2">
+        <div className="flex flex-[4] gap-1 min-[640px]:block min-[640px]:flex-none min-[640px]:space-y-1">
           {onOpenCommandPalette && (
             <button
               type="button"
@@ -121,7 +123,7 @@ export function AppSidebar(props: {
               onClick={onOpenCommandPalette}
               aria-label={`${t('commandPalette.trigger')} (${paletteShortcut})`}
               title={`${t('commandPalette.trigger')} (${paletteShortcut})`}
-              className="mb-2 flex h-8 w-full items-center justify-center rounded-md border border-[var(--border-default)] bg-[var(--surface-base)] px-2 text-xs font-medium text-[var(--text-secondary)] transition-colors motion-reduce:transition-none hover:border-[var(--border-strong)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] min-[960px]:justify-between min-[960px]:px-2.5">
+              className="mb-2 hidden h-8 w-full items-center min-[640px]:flex justify-center rounded-md border border-[var(--border-default)] bg-[var(--surface-base)] px-2 text-xs font-medium text-[var(--text-secondary)] transition-colors motion-reduce:transition-none hover:border-[var(--border-strong)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] min-[960px]:justify-between min-[960px]:px-2.5">
               <span className="flex min-w-0 items-center gap-2">
                 <Search size={14} className="shrink-0" aria-hidden="true" />
                 <span className="hidden truncate min-[960px]:inline">
@@ -136,7 +138,7 @@ export function AppSidebar(props: {
           {PRIMARY_NAV.map(renderButton)}
         </div>
 
-        <div className="border-t border-[var(--border-subtle)] pt-2">
+        <div className="flex-1 border-[var(--border-subtle)] min-[640px]:flex-none min-[640px]:border-t min-[640px]:pt-2">
           {renderButton({
             id: 'settings',
             labelKey: 'common.settings',

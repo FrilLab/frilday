@@ -461,7 +461,7 @@ export function useAppModel() {
     if (!created) return;
     notifier.notify({
       level: 'success',
-      message: `Task created: ${input.title}`,
+      message: t('toast.routineCreated', { title: input.title }),
     });
   };
 
@@ -506,7 +506,7 @@ export function useAppModel() {
     setShowArchived(false);
     notifier.notify({
       level: 'success',
-      message: `Task restored`,
+      message: t('toast.routineRestored'),
     });
   };
 
@@ -596,7 +596,7 @@ export function useAppModel() {
     if (result.changed) {
       notifier.notify({
         level: 'info',
-        message: `Timer paused`,
+        message: t('toast.timerPaused'),
       });
     }
   };
@@ -615,7 +615,7 @@ export function useAppModel() {
     if (result.changed) {
       notifier.notify({
         level: 'info',
-        message: `Timer resumed`,
+        message: t('toast.timerResumed'),
       });
     }
   };
@@ -633,7 +633,7 @@ export function useAppModel() {
     setActiveTimerPhase('finished');
     notifier.notify({
       level: 'info',
-      message: `Timer finished`,
+      message: t('toast.timerFinished'),
     });
   };
 

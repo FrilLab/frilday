@@ -142,6 +142,38 @@
   }
 }
 
+/* Full height without the space Safari's toolbars cover. */
+.app-shell {
+  height: 100vh;
+  height: 100dvh;
+  padding-top: env(safe-area-inset-top);
+}
+
+@media (max-width: 639px) {
+  .app-nav {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
+
+/* Touch devices: reachable controls, and no zoom when a field gains focus. */
+@media (pointer: coarse) {
+  input:not([type='checkbox'], [type='radio']),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+
+  .needs-keyboard {
+    display: none;
+  }
+
+  main button,
+  [role='dialog'] button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }

@@ -1,0 +1,64 @@
+{
+  "format": "frilday-readable-backup",
+  "version": 1,
+  "exportedAtMillis": 1798010486257,
+  "settings": {
+    "locale": "ko"
+  },
+  "data": {
+    "tasks": [],
+    "completions": [],
+    "plans": [
+      {
+        "id": "one-off:1798010485225_128d1b298910dac876cf41fe80c313cd",
+        "routineId": null,
+        "title": "옮길 계획",
+        "date": "2026-12-23",
+        "baselineDurationMinutes": 20,
+        "durationOverrideMinutes": null,
+        "scheduledMinute": 540,
+        "status": "planned",
+        "movedToYmd": null,
+        "source": {
+          "kind": "local",
+          "providerId": null,
+          "calendarId": null,
+          "eventId": null,
+          "occurrenceId": null,
+          "availability": "present"
+        }
+      }
+    ],
+    "timeEntries": [
+      {
+        "id": "1798010485613_1d07e39ae46dd5a12963343420b64704",
+        "taskId": "one-off:1798010485225_128d1b298910dac876cf41fe80c313cd",
+        "planId": "one-off:1798010485225_128d1b298910dac876cf41fe80c313cd",
+        "date": "2026-12-23",
+        "startedAt": "2026-12-23T07:21:25.613Z",
+        "endedAt": "2026-12-23T07:21:25.789Z",
+        "pausedAt": null,
+        "activeStartedAt": null,
+        "accumulatedMillis": 176,
+        "minutes": 0
+      }
+    ],
+    "taskDailyMemos": [],
+    "readingItems": [],
+    "readingAcknowledgements": [],
+    "journalEntries": [
+      {
+        "id": "590d8d52-81f1-46f9-9fdf-090912b30997",
+        "date": "2026-12-23",
+        "text": "비밀 메모",
+        "routineId": null,
+        "planId": null,
+        "sessionId": null,
+        "createdAtMillis": 1798010485289,
+        "updatedAtMillis": 1798010485289
+      }
+    ],
+    "reminderSchedules": [],
+    "reminderOccurrences": []
+  }
+}

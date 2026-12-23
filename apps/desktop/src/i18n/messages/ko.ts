@@ -1,4 +1,29 @@
 export const ko = {
+  web: {
+    storage: {
+      title: '이 기기의 데이터',
+      desc: '모든 데이터는 이 브라우저에만 저장됩니다. 저장 공간이 부족하거나 사이트 데이터를 지우면 삭제될 수 있으니 정기적으로 백업을 내보내세요.',
+      install: 'Safari에서 공유를 누르고 홈 화면에 추가를 선택하세요. 설치한 앱의 데이터는 따로 저장됩니다.',
+      alarms: '알림은 FrilDay가 열려 있을 때만 표시됩니다. 측정 시간은 앱을 닫아도 정확합니다.',
+      protect: '데이터 보호',
+      protected: '보호됨',
+    },
+    undo: {
+      desc: '마지막 복원 이전의 데이터가 이 기기에 남아 있습니다.',
+      action: '되돌리기',
+    },
+    update: {
+      ready: '새 버전이 준비되었습니다.',
+      action: '업데이트',
+    },
+  },
+  toast: {
+    routineCreated: '루틴을 만들었습니다: {title}',
+    routineRestored: '루틴을 복원했습니다',
+    timerPaused: '타이머를 일시정지했습니다',
+    timerResumed: '타이머를 재개했습니다',
+    timerFinished: '타이머를 마쳤습니다',
+  },
   common: {
     today: '오늘',
     primaryNavigation: '주요 탐색',

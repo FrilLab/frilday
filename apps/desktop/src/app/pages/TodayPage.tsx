@@ -242,6 +242,7 @@ export function TodayPage(props: {
           <Button
             variant="ghost"
             size="icon"
+            className="needs-keyboard"
             onClick={() => setShortcutsOpen(true)}
             title={t('keyboard.title')}
             aria-label={t('keyboard.title')}>

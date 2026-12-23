@@ -20,6 +20,7 @@ import {
   setCompletion,
   setTaskActive,
 } from '../../infrastructure/storage';
+import { hasBackend } from '../../infrastructure/backend';
 import { isValidYmd, toYmd } from '../../shared/utils/date';
 import { formatTimeOfDay } from '../../shared/utils/timeOfDay';
 import {
@@ -60,7 +61,6 @@ import {
   resumeDesktopSession,
   startDesktopSession,
 } from '../../infrastructure/tauri/desktopShell';
-import { isTauri } from '../../infrastructure/tauri/runtime';
 
 export type Filter = 'all' | Category;
 
@@ -990,7 +990,7 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
           await enqueuePersistence(() => savePlan(executionPlan));
           set({ plans: [executionPlan, ...get().plans] });
         }
-        if (isTauri()) {
+        if (hasBackend()) {
           const output = await startDesktopSession({
             sessionId: uid(),
             taskId,
@@ -1038,7 +1038,7 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
     enqueueTimerMutation(async () => {
       const date = toYmd(today);
       const nowIso = new Date().toISOString();
-      if (isTauri()) {
+      if (hasBackend()) {
         try {
           const output = await pauseDesktopSession({
             taskId,
@@ -1091,7 +1091,7 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
     enqueueTimerMutation(async () => {
       const date = toYmd(today);
       const nowIso = new Date().toISOString();
-      if (isTauri()) {
+      if (hasBackend()) {
         try {
           const output = await resumeDesktopSession({
             taskId,
@@ -1144,7 +1144,7 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
     enqueueTimerMutation(async () => {
       const date = toYmd(today);
       const nowIso = new Date().toISOString();
-      if (isTauri()) {
+      if (hasBackend()) {
         try {
           const output = await finishDesktopSession({
             taskId,
