@@ -2,8 +2,9 @@
 
 use frilday_contract::commands::{
     self, PauseTimerRequest, ResumeTimerRequest, ReviewOutput, ReviewRequest,
-    RunningSessionsRequest, ScheduleRequest, ScheduleSlotsOutput, StartTimerRequest,
-    StatisticsOutput, StatisticsRequest, StopTimerRequest, TargetReachedOutput,
+    RoutineAnalyticsOutput, RoutineAnalyticsRequest, RoutinesComparisonOutput,
+    RoutinesComparisonRequest, RunningSessionsRequest, ScheduleRequest, ScheduleSlotsOutput,
+    StartTimerRequest, StatisticsOutput, StatisticsRequest, StopTimerRequest, TargetReachedOutput,
     TargetReachedRequest, TimeTotalsOutput, TimeTotalsRequest, TimerOutput, ToggleCompletionOutput,
     ToggleCompletionRequest, VirtualPlanRequest,
 };
@@ -28,6 +29,20 @@ pub fn core_toggle_completion(
 #[tauri::command]
 pub fn core_review(request: ReviewRequest) -> Result<ReviewOutput, String> {
     commands::core_review(request)
+}
+
+#[tauri::command]
+pub fn core_routine_analytics(
+    request: RoutineAnalyticsRequest,
+) -> Result<RoutineAnalyticsOutput, String> {
+    commands::core_routine_analytics(request)
+}
+
+#[tauri::command]
+pub fn core_routines_comparison(
+    request: RoutinesComparisonRequest,
+) -> Result<RoutinesComparisonOutput, String> {
+    commands::core_routines_comparison(request)
 }
 
 #[tauri::command]

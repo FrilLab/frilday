@@ -164,7 +164,9 @@ fn validate(backup: &Backup) -> Result<(), String> {
     for task in &data.tasks {
         unique(&mut ids, &task.id, "routine")?;
         commands::validate_task_record(task).map_err(|error| invalid("routine", error))?;
-        planned_minutes(task.duration_minutes, "routine")?;
+        if let Some(minutes) = task.duration_minutes {
+            planned_minutes(minutes, "routine")?;
+        }
         timestamp(&task.created_at, "routine")?;
     }
     let mut ids = HashSet::new();
@@ -172,7 +174,9 @@ fn validate(backup: &Backup) -> Result<(), String> {
     for plan in &data.plans {
         unique(&mut ids, &plan.id, "plan")?;
         commands::validate_plan_record(plan).map_err(|error| invalid("plan", error))?;
-        planned_minutes(plan.baseline_duration_minutes, "plan")?;
+        if let Some(minutes) = plan.baseline_duration_minutes {
+            planned_minutes(minutes, "plan")?;
+        }
         if let Some(minutes) = plan.duration_override_minutes {
             planned_minutes(minutes, "plan")?;
         }
@@ -580,5 +584,17 @@ mod tests {
         assert_eq!(backup.data, data);
         // completion, session, journal link and reminder
         assert_eq!(summarize(&backup).unresolved_references, 4);
+    }
+
+    #[test]
+    fn open_ended_routines_and_plans_round_trip_with_explicit_null_targets() {
+        let mut data = sample();
+        data.tasks[0].duration_minutes = None;
+        data.plans[0].baseline_duration_minutes = None;
+        let contents = export(data.clone(), BTreeMap::new(), 100).unwrap();
+        assert!(contents.contains("\"durationMinutes\": null"));
+        assert!(contents.contains("\"baselineDurationMinutes\": null"));
+        let restored = parse(&contents).unwrap();
+        assert_eq!(restored.data, data);
     }
 }

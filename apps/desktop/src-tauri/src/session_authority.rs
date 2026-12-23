@@ -226,7 +226,7 @@ mod tests {
             description: String::new(),
             category: "daily".to_owned(),
             days_of_week: vec!["Mon".to_owned(), "Tue".to_owned()],
-            duration_minutes: 30,
+            duration_minutes: Some(30),
             scheduled_minute: None,
             start_ymd: None,
             completion_limit: None,
@@ -258,7 +258,7 @@ mod tests {
                 routine_id: Some("task-1".to_owned()),
                 title: None,
                 date: "2026-01-05".to_owned(),
-                baseline_duration_minutes: 30,
+                baseline_duration_minutes: Some(30),
                 duration_override_minutes: Some(25),
                 scheduled_minute: None,
                 status: "planned".to_owned(),
@@ -333,7 +333,7 @@ mod tests {
         .await
         .expect("start");
         assert!(started.changed);
-        assert_eq!(started.snapshot.planned_minutes, 25);
+        assert_eq!(started.snapshot.planned_minutes, Some(25));
         assert_eq!(started.snapshot.status, "running");
 
         // Simulate 10m elapsed, then pause from Mini Timer / Tray (no task_id required)

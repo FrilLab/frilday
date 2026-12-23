@@ -7,17 +7,18 @@ SQLite, PostgreSQL, and serialization libraries.
 ## Vocabulary
 
 - **Routine** is a reusable intention such as `English study` or `Gym`. It
-  owns the title, description, planned duration, recurring schedule, start
-  constraint, archive state, and optional completion/occurrence limits. It is
-  not an execution record.
+  owns the title, description, optional planned duration (`Option<PlannedDuration>`),
+  recurring schedule, start constraint, archive state, and optional
+  completion/occurrence limits. It is not an execution record.
 - **Plan** is a date-specific intention. It may be a local FrilDay Plan
-  derived from a Routine or an external-calendar Plan identified by a
-  provider-neutral source identity. Local Plans copy the Routine's planned
-  duration as their baseline; external Plans carry normalized event date and
-  planned duration. Both kinds can have a date-specific duration override, be
-  skipped or moved, and remain associated with Sessions and Completions.
-  Routine-derived Plans are virtual until an override, skip, or execution
-  makes the date-specific decision durable.
+  derived from a Routine, a local one-off Plan, or an external-calendar Plan
+  identified by a provider-neutral source identity. Local Plans copy the
+  Routine's optional planned duration as their baseline (or explicitly omit a
+  target with `None` for open-ended tracking); external Plans carry normalized
+  event date and positive planned duration. Local Plans can override the
+  date-specific duration, be skipped or moved, and remain associated with
+  Sessions and Completions. Routine-derived Plans are virtual until an
+  override, skip, or execution makes the date-specific decision durable.
 - **Session** is an actual-work lifecycle. It stores a stable id, its
   associations, the local tracking date, the first start/end timestamps, the
   current active-segment start or pause timestamp, and accumulated active
@@ -28,11 +29,16 @@ SQLite, PostgreSQL, and serialization libraries.
   plan/date. Tracking time does not imply completion, and completion does not
   imply that planned time was fully tracked.
 - **Review** aggregates executable Plans and Session actual time by local date,
-  inclusive period, and Routine. It reports planned minutes, actual minutes,
-  variance (`actual - planned`), planned/completed occurrences, and an
-  uncapped execution ratio only when planned minutes are positive. Actual time
-  without an executable Plan is retained as `unplanned_actual_minutes` so
-  migrated or ad-hoc history is not hidden.
+  inclusive period, and Routine. It reports planned minutes, total actual
+  minutes, targeted vs untargeted (open-ended) actual minutes, variance,
+  planned/open-ended/completed occurrences, and an uncapped execution ratio
+  computed solely over targeted plans (`targeted_actual_minutes / planned_minutes`).
+  Open-ended activities without a target duration are included in total actual
+  time, breakdowns, history, execution/scheduled/calendar-day averages, and
+  24-hour time-investment ratios, while being explicitly excluded from target
+  attainment and overtime calculations. Actual time without an executable Plan
+  is retained as `unplanned_actual_minutes` so migrated or ad-hoc history is
+  not hidden.
 
 ## Decisions and invariants
 
@@ -43,8 +49,16 @@ SQLite, PostgreSQL, and serialization libraries.
 - `LocalDate` is a calendar date with no time zone. Desktop v0.1 resolves the
   user's local date at the adapter boundary. `Timestamp` is an absolute Unix
   millisecond instant; adapters parse and format persisted ISO timestamps.
-- Planned duration is a positive whole number of minutes. Actual duration is a
-  non-negative whole number of elapsed minutes, floored from timestamps.
+- Planned duration is explicitly optional (`Option<PlannedDuration>` in Rust,
+  `number | null` in TypeScript, nullable `INTEGER` in SQLite, `null` in JSON
+  backups). When present, it MUST be a positive whole number of minutes
+  (`1..=720`); zero, negative, or placeholder values are never used to represent
+  an absent target. Open-ended activities reuse the authoritative `Session`
+  lifecycle with stopwatch behavior—never generating target-reached
+  notifications or fictitious overtime—while remaining distinct from untimed
+  obligations (Reminders and Completions), which never fabricate elapsed time.
+  Actual duration is a non-negative whole number of elapsed minutes, floored
+  from timestamps.
 - The local tracking date of a Session is its start date. A session that runs
   over midnight remains attributable to the date on which it started, matching
   the current desktop record shape.

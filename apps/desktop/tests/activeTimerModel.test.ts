@@ -428,14 +428,14 @@ describe('ActiveTimer visual states and accessibility markup', () => {
     expect(html).toContain('>45<');
     expect(html).toContain('role="timer"');
     expect(html).toContain('aria-live="off"');
-    expect(html).toContain('role="progressbar"');
+    expect(html).not.toContain('role="progressbar"');
     expect(html).toContain('role="status"');
     expect(html).toContain('Quick goal presets');
     expect(html).toContain('15m');
     expect(html).toContain('30m');
     expect(html).toContain('60m');
     expect(html).toContain('120m');
-    expect(html).toContain('60m dial');
+    expect(html).toContain('data-timer-dial="true"');
   });
 
   test('renders running 120m multi-revolution and overtime visual states cleanly', () => {
@@ -460,8 +460,7 @@ describe('ActiveTimer visual states and accessibility markup', () => {
     });
     expect(running120).toContain('1:30:00');
     expect(running120).toContain('1h elapsed');
-    expect(running120).toContain('Goal · 2h');
-    expect(running120).toContain('75%');
+    expect(running120).toContain('Goal 2h');
     expect(running120).not.toContain('Quick goal presets');
 
     const overtime15 = renderTimer({
@@ -486,7 +485,7 @@ describe('ActiveTimer visual states and accessibility markup', () => {
     expect(overtime15).toContain('22:00');
     expect(overtime15).toContain('Overtime');
     expect(overtime15).toContain('+07:00 over');
-    expect(overtime15).toContain('Planned target reached');
+    expect(overtime15).toContain('Keep tracking if the work continues');
   });
 
   test('renders paused, finished, and backward-clock states clearly', () => {

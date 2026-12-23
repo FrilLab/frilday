@@ -48,7 +48,7 @@ pub struct Plan {
     routine_id: Option<RoutineId>,
     title: Option<String>,
     date: LocalDate,
-    planned_duration: PlannedDuration,
+    planned_duration: Option<PlannedDuration>,
     duration_override: Option<PlannedDuration>,
     scheduled_minute: Option<u16>,
     status: PlanStatus,
@@ -60,14 +60,14 @@ impl Plan {
         id: PlanId,
         routine_id: Option<RoutineId>,
         date: LocalDate,
-        planned_duration: PlannedDuration,
+        planned_duration: impl Into<Option<PlannedDuration>>,
     ) -> Self {
         Self {
             id,
             routine_id,
             title: None,
             date,
-            planned_duration,
+            planned_duration: planned_duration.into(),
             duration_override: None,
             scheduled_minute: None,
             status: PlanStatus::Planned,
@@ -104,7 +104,7 @@ impl Plan {
             routine_id: None,
             title,
             date,
-            planned_duration,
+            planned_duration: Some(planned_duration),
             duration_override: None,
             scheduled_minute: None,
             status: PlanStatus::Planned,
@@ -158,7 +158,7 @@ impl Plan {
         id: PlanId,
         routine_id: Option<RoutineId>,
         date: LocalDate,
-        baseline_duration: PlannedDuration,
+        baseline_duration: impl Into<Option<PlannedDuration>>,
         duration_override: Option<PlannedDuration>,
         status: PlanStatus,
     ) -> Result<Self, PlanError> {
@@ -183,7 +183,7 @@ impl Plan {
         id: PlanId,
         routine_id: Option<RoutineId>,
         date: LocalDate,
-        baseline_duration: PlannedDuration,
+        baseline_duration: impl Into<Option<PlannedDuration>>,
         duration_override: Option<PlannedDuration>,
         status: PlanStatus,
         source: PlanSource,
@@ -207,16 +207,20 @@ impl Plan {
         routine_id: Option<RoutineId>,
         title: Option<String>,
         date: LocalDate,
-        baseline_duration: PlannedDuration,
+        baseline_duration: impl Into<Option<PlannedDuration>>,
         duration_override: Option<PlannedDuration>,
         status: PlanStatus,
         source: PlanSource,
     ) -> Result<Self, PlanError> {
+        let baseline_duration = baseline_duration.into();
         let has_title = title
             .as_deref()
             .is_some_and(|title| !title.trim().is_empty());
         if source.is_local() && routine_id.is_none() && !has_title {
             return Err(PlanError::MissingRoutine);
+        }
+        if source.is_external() && baseline_duration.is_none() {
+            return Err(PlanError::InvalidDuration);
         }
         if duration_override.is_some_and(|duration| duration.minutes() == 0) {
             return Err(PlanError::InvalidDuration);
@@ -255,15 +259,19 @@ impl Plan {
         self.date
     }
 
-    pub const fn planned_duration(&self) -> PlannedDuration {
+    pub const fn planned_duration(&self) -> Option<PlannedDuration> {
         match self.duration_override {
-            Some(duration) => duration,
+            Some(duration) => Some(duration),
             None => self.planned_duration,
         }
     }
 
-    pub const fn baseline_duration(&self) -> PlannedDuration {
+    pub const fn baseline_duration(&self) -> Option<PlannedDuration> {
         self.planned_duration
+    }
+
+    pub const fn has_target_duration(&self) -> bool {
+        self.planned_duration().is_some()
     }
 
     pub const fn duration_override(&self) -> Option<PlannedDuration> {
@@ -373,7 +381,7 @@ impl Plan {
             self.scheduled_minute = scheduled_minute;
             self.title = title;
             self.date = date;
-            self.planned_duration = baseline_duration;
+            self.planned_duration = Some(baseline_duration);
         }
     }
 

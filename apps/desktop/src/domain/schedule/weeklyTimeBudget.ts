@@ -14,8 +14,8 @@ export type WeeklyPlanProjection = {
   id: string;
   routineId: string | null;
   date: string;
-  baselineDurationMinutes: number;
-  plannedDurationMinutes: number;
+  baselineDurationMinutes: number | null;
+  plannedDurationMinutes: number | null;
   durationOverrideMinutes: number | null;
   scheduledMinute?: number | null;
   status: 'planned' | 'skipped' | 'moved';
@@ -123,11 +123,10 @@ export function buildWeeklyTimeBudget(input: {
           right.plan.scheduledMinute,
         );
         if (byTime !== 0) return byTime;
-        if (
-          left.plan.plannedDurationMinutes !==
-          right.plan.plannedDurationMinutes
-        ) {
-          return right.plan.plannedDurationMinutes - left.plan.plannedDurationMinutes;
+        const leftDuration = left.plan.plannedDurationMinutes ?? -1;
+        const rightDuration = right.plan.plannedDurationMinutes ?? -1;
+        if (leftDuration !== rightDuration) {
+          return rightDuration - leftDuration;
         }
         if (left.task.category !== right.task.category) {
           return left.task.category.localeCompare(right.task.category);
@@ -137,12 +136,14 @@ export function buildWeeklyTimeBudget(input: {
 
     const plannedMinutes = plans.reduce(
       (total, item) =>
-        total + (item.plan.executable ? item.plan.plannedDurationMinutes : 0),
+        total +
+        (item.plan.executable ? (item.plan.plannedDurationMinutes ?? 0) : 0),
       0,
     );
     const skippedMinutes = plans.reduce(
       (total, item) =>
-        total + (item.plan.executable ? 0 : item.plan.plannedDurationMinutes),
+        total +
+        (item.plan.executable ? 0 : (item.plan.plannedDurationMinutes ?? 0)),
       0,
     );
 

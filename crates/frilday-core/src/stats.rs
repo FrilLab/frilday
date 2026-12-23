@@ -38,9 +38,11 @@ impl TimeTotals {
     }
 
     fn add_plan(&mut self, plan: &Plan) {
-        self.planned_minutes = self
-            .planned_minutes
-            .saturating_add(u64::from(plan.planned_duration().minutes()));
+        if let Some(duration) = plan.planned_duration() {
+            self.planned_minutes = self
+                .planned_minutes
+                .saturating_add(u64::from(duration.minutes()));
+        }
     }
 
     fn add_session(&mut self, session: &Session, now: Timestamp) {

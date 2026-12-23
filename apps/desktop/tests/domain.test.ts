@@ -59,6 +59,63 @@ mock.module('@tauri-apps/api/core', () => ({
           routines: [],
           days: [],
         };
+      case 'core_routine_analytics':
+        return {
+          routineId: 'task-1',
+          periodKind: 'week',
+          asOfDate: '2026-01-11',
+          firstExecutionDate: '2026-01-05',
+          current: {
+            startDate: '2026-01-05',
+            endDate: '2026-01-11',
+            observedEndDate: '2026-01-11',
+            summary: {
+              totalActualMinutes: 45,
+              scheduledActualMinutes: 45,
+              unscheduledActualMinutes: 0,
+              totalPlannedMinutes: 150,
+              varianceMinutes: -105,
+              timeAttainmentRatio: 0.3,
+              targetAchievedDays: 1,
+              targetAttainmentRatePct: 20,
+              executedDays: 1,
+              scheduledExecutedDays: 1,
+              unscheduledExecutionDays: 0,
+              scheduledDays: 5,
+              skippedDays: 0,
+              completedDays: 1,
+              zeroDurationRecordedDays: 0,
+              incompleteSessionDays: 0,
+              overtimeDays: 1,
+              overtimeMinutes: 15,
+              overlappingSessionsDetected: 0,
+              observedCalendarDays: 7,
+              isPartialPeriod: false,
+              includesCurrentDay: true,
+              averages: {
+                executionDay: { numeratorMinutes: 45, denominatorDays: 1, averageMinutes: 45, dailyInvestmentRatioPct: 3.125 },
+                scheduledDay: { numeratorMinutes: 45, denominatorDays: 5, averageMinutes: 9, dailyInvestmentRatioPct: 0.625 },
+                calendarDay: { numeratorMinutes: 45, denominatorDays: 7, averageMinutes: 45 / 7, dailyInvestmentRatioPct: (45 / 7 / 1440) * 100 },
+              },
+            },
+            points: [],
+          },
+          previous: null,
+          comparison: null,
+          weeklyChange: null,
+          monthlyChange: null,
+          trendBuckets: [],
+        };
+      case 'core_routines_comparison':
+        return {
+          startDate: '2026-01-05',
+          endDate: '2026-01-11',
+          observedEndDate: '2026-01-11',
+          observedCalendarDays: 7,
+          isPartialPeriod: false,
+          includesCurrentDay: true,
+          items: [],
+        };
       case 'core_time_totals':
         return { plannedMinutes: 30, actualMinutes: 90, byTask: [] };
       case 'core_running_task_id':
@@ -83,6 +140,8 @@ Object.assign(globalThis, {
 
 const {
   getCoreReview,
+  getCoreRoutineAnalytics,
+  getCoreRoutinesComparison,
   getCoreStatistics,
   getCoreTimeTotals,
   getRunningTaskIdWithCore,
@@ -265,6 +324,43 @@ describe('desktop core adapter', () => {
       startYmd: '2026-01-05',
       endYmd: '2026-01-11',
       nowMillis: Date.parse('2026-01-11T10:00:00.000Z'),
+    });
+  });
+
+  test('routes routine analytics and cross-routine comparison through the core adapter', async () => {
+    const analytics = await getCoreRoutineAnalytics({
+      tasks: [task],
+      completions: [],
+      plans: [],
+      timeEntries: [],
+      routineId: task.id,
+      periodKind: 'week',
+      anchorDateYmd: '2026-01-11',
+      todayYmd: '2026-01-11',
+      nowIso: '2026-01-11T10:00:00.000Z',
+      includePreviousPeriod: true,
+    });
+    const comparison = await getCoreRoutinesComparison({
+      tasks: [task],
+      completions: [],
+      plans: [],
+      timeEntries: [],
+      startYmd: '2026-01-05',
+      endYmd: '2026-01-11',
+      todayYmd: '2026-01-11',
+      nowIso: '2026-01-11T10:00:00.000Z',
+    });
+
+    expect(analytics.routineId).toBe('task-1');
+    expect(comparison.observedCalendarDays).toBe(7);
+    expect(calls.map((c) => c.command)).toEqual([
+      'core_routine_analytics',
+      'core_routines_comparison',
+    ]);
+    expect(calls[0]?.request).toMatchObject({
+      routineId: 'task-1',
+      periodKind: 'week',
+      includePreviousPeriod: true,
     });
   });
 });

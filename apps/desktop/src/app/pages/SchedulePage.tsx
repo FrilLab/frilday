@@ -22,6 +22,7 @@ import {
 } from '../../infrastructure/tauri/core';
 import {
   buildWeekDates,
+  isValidYmd,
   startOfWeekMonday,
   toYmd,
 } from '../../shared/utils/date';
@@ -40,6 +41,7 @@ type PlanMutation = (input: {
   date: string;
   planId?: string;
   durationMinutes: number | null;
+  clearToNoTarget?: boolean;
 }) => boolean | void;
 
 type PlanDateMutation = (input: {
@@ -76,13 +78,52 @@ function formatDuration(
 }
 
 function normalizeWeekStart(ymd: string): string {
-  return toYmd(startOfWeekMonday(new Date(`${ymd}T00:00:00`)));
+  return toYmd(startOfWeekMonday(new Date(`${ymd}T12:00:00`)));
 }
 
-function shiftWeekStart(weekStartYmd: string, deltaDays: number): string {
-  const date = new Date(`${weekStartYmd}T00:00:00`);
+function shiftDateYmd(ymd: string, deltaDays: number): string {
+  const [y, m, d] = ymd.split('-').map(Number);
+  const date = new Date(y, m - 1, d, 12);
   date.setDate(date.getDate() + deltaDays);
-  return normalizeWeekStart(toYmd(date));
+  return toYmd(date);
+}
+
+function shiftMonthYmd(ymd: string, deltaMonths: number): string {
+  const [y, m, d] = ymd.split('-').map(Number);
+  const targetMonthIndex = m - 1 + deltaMonths;
+  const firstOfTarget = new Date(y, targetMonthIndex, 1, 12);
+  const lastDay = new Date(
+    firstOfTarget.getFullYear(),
+    firstOfTarget.getMonth() + 1,
+    0,
+    12,
+  ).getDate();
+  return toYmd(
+    new Date(
+      firstOfTarget.getFullYear(),
+      firstOfTarget.getMonth(),
+      Math.min(d, lastDay),
+      12,
+    ),
+  );
+}
+
+function formatMonthLabel(ymd: string, locale: string): string {
+  const [y, m, d] = ymd.split('-').map(Number);
+  return new Intl.DateTimeFormat(locale, {
+    year: 'numeric',
+    month: 'long',
+  }).format(new Date(y, m - 1, d, 12));
+}
+
+function formatFullDayLabel(ymd: string, locale: string): string {
+  const [y, m, d] = ymd.split('-').map(Number);
+  return new Intl.DateTimeFormat(locale, {
+    weekday: 'long',
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  }).format(new Date(y, m - 1, d, 12));
 }
 
 function mutationSucceeded(result: boolean | void): boolean {
@@ -111,8 +152,11 @@ function PlanDetailDialog(props: {
     onMovePlan,
   } = props;
 
+  const [noTarget, setNoTarget] = useState(
+    item ? item.plan.plannedDurationMinutes == null : false,
+  );
   const [draft, setDraft] = useState(
-    item ? String(item.plan.plannedDurationMinutes) : '',
+    item ? String(item.plan.plannedDurationMinutes ?? 30) : '',
   );
   const [moveDraft, setMoveDraft] = useState(item ? item.dateYmd : '');
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -130,6 +174,25 @@ function PlanDetailDialog(props: {
     Boolean(onSetPlanDuration || onSkipPlan || onRestorePlan || onMovePlan);
 
   const saveDuration = () => {
+    if (noTarget) {
+      setValidationError(null);
+      if (
+        onSetPlanDuration &&
+        mutationSucceeded(
+          onSetPlanDuration({
+            taskId: item.task.id,
+            date: item.dateYmd,
+            planId: item.plan.id,
+            durationMinutes: null,
+            clearToNoTarget: true,
+          }),
+        )
+      ) {
+        onClose();
+      }
+      return;
+    }
+
     const durationMinutes = Number(draft.trim());
     if (
       !Number.isInteger(durationMinutes) ||
@@ -290,35 +353,50 @@ function PlanDetailDialog(props: {
                   </p>
                 )}
 
-                <div className="flex flex-wrap items-end gap-2">
-                  <label className="flex flex-col gap-1 text-xs font-medium text-[var(--text-secondary)]">
-                    {t('task.planned')}
-                    <div className="flex items-center gap-1.5">
-                      <Input
-                        type="number"
-                        min={1}
-                        max={720}
-                        value={draft}
-                        onChange={(event) => {
-                          setDraft(event.target.value);
-                          setValidationError(null);
-                        }}
-                        className="w-24 text-right tabular-nums"
-                        aria-label={t('schedule.plannedDurationFor', {
-                          task: item.task.title,
-                        })}
-                      />
-                      <span className="text-xs text-[var(--text-muted)]">
-                        {t('time.minuteShort')}
-                      </span>
-                    </div>
-                  </label>
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-end gap-2">
+                    <label className="flex flex-col gap-1 text-xs font-medium text-[var(--text-secondary)]">
+                      {t('task.planned')}
+                      <div className="flex items-center gap-1.5">
+                        <Input
+                          type="number"
+                          min={1}
+                          max={720}
+                          disabled={noTarget}
+                          value={draft}
+                          onChange={(event) => {
+                            setDraft(event.target.value);
+                            setValidationError(null);
+                          }}
+                          className="w-24 text-right tabular-nums"
+                          aria-label={t('schedule.plannedDurationFor', {
+                            task: item.task.title,
+                          })}
+                        />
+                        <span className="text-xs text-[var(--text-muted)]">
+                          {t('time.minuteShort')}
+                        </span>
+                      </div>
+                    </label>
 
-                  {onSetPlanDuration && (
-                    <Button variant="primary" size="sm" onClick={saveDuration}>
-                      {t('common.save')}
-                    </Button>
-                  )}
+                    {onSetPlanDuration && (
+                      <Button variant="primary" size="sm" onClick={saveDuration}>
+                        {t('common.save')}
+                      </Button>
+                    )}
+                  </div>
+
+                  <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+                    <input
+                      type="checkbox"
+                      checked={noTarget}
+                      onChange={(event) => {
+                        setNoTarget(event.target.checked);
+                        setValidationError(null);
+                      }}
+                    />
+                    {t('task.noTargetDuration')}
+                  </label>
                 </div>
 
                 {validationError && (
@@ -376,13 +454,14 @@ function PlanDetailDialog(props: {
   );
 }
 
-function WeeklySummaryStrip(props: {
+function WeeklyDateSelector(props: {
   days: WeeklyDayBudget[];
+  selectedDateYmd: string;
   todayYmd: string;
-  onSelectDay: (dateYmd: string) => void;
+  onSelectDate: (dateYmd: string) => void;
   t: (key: string, params?: Record<string, string | number>) => string;
 }) {
-  const { days, todayYmd, onSelectDay, t } = props;
+  const { days, selectedDateYmd, todayYmd, onSelectDate, t } = props;
   const peakDayMinutes = Math.max(0, ...days.map((day) => day.plannedMinutes));
   const maxDailyMinutes = Math.max(1, peakDayMinutes);
   const weekTotal = totalPlannedMinutes(days);
@@ -394,172 +473,112 @@ function WeeklySummaryStrip(props: {
   );
   const plannedDayCount = days.filter((day) => day.plannedMinutes > 0).length;
 
+  const handleKeyDown = (event: React.KeyboardEvent, index: number) => {
+    if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      const next = days[(index + 1) % days.length];
+      if (next) onSelectDate(next.dateYmd);
+    } else if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      const prev = days[(index - 1 + days.length) % days.length];
+      if (prev) onSelectDate(prev.dateYmd);
+    }
+  };
+
   return (
-    <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-4 py-2">
-      <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5">
-        <span className="tabular-nums text-base font-semibold text-[var(--text-primary)]">
-          {formatDuration(weekTotal, t)}
-        </span>
-        <span className="tabular-nums text-xs text-[var(--text-secondary)]">
-          {t('schedule.weekSummary', {
-            days: plannedDayCount,
-            plans: activePlanCount,
-          })}
-        </span>
-        <span className="hidden tabular-nums text-xs text-[var(--text-muted)] md:inline">
-          ·{' '}
-          {t('schedule.capacity', {
-            duration: formatDuration(dailyCapacityMinutes, t),
-          })}
-        </span>
-      </div>
+    <div className="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-4 py-2.5">
+      <div className="mx-auto w-full max-w-4xl">
+        <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-baseline gap-2">
+            <span className="tabular-nums font-semibold text-[var(--text-primary)]">
+              {formatDuration(weekTotal, t)}
+            </span>
+            <span className="tabular-nums text-[var(--text-secondary)]">
+              {t('schedule.weekSummary', {
+                days: plannedDayCount,
+                plans: activePlanCount,
+              })}
+            </span>
+          </div>
+          <span className="tabular-nums text-[var(--text-muted)]">
+            {t('schedule.capacity', {
+              duration: formatDuration(dailyCapacityMinutes, t),
+            })}
+          </span>
+        </div>
 
-      <div
-        className="grid w-full grid-cols-7 gap-1 sm:w-auto sm:min-w-[300px] lg:min-w-[360px]"
-        aria-label={t('schedule.dailyLoad')}>
-        {days.map((day) => {
-          const height =
-            day.plannedMinutes === 0
-              ? 0
-              : Math.max(18, Math.round((day.plannedMinutes / maxDailyMinutes) * 100));
-          const isToday = day.dateYmd === todayYmd;
+        <div
+          role="tablist"
+          aria-label={t('schedule.weekDays')}
+          className="grid grid-cols-7 gap-1 sm:gap-1.5">
+          {days.map((day, index) => {
+            const isSelected = day.dateYmd === selectedDateYmd;
+            const isToday = day.dateYmd === todayYmd;
+            const dayNum = Number(day.dateYmd.slice(8, 10));
+            const loadRatio =
+              day.plannedMinutes === 0
+                ? 0
+                : Math.max(
+                    16,
+                    Math.round((day.plannedMinutes / maxDailyMinutes) * 100),
+                  );
 
-          return (
-            <button
-              key={day.dateYmd}
-              type="button"
-              onClick={() => onSelectDay(day.dateYmd)}
-              title={`${t(`time.day.${day.day}`)} ${day.dateYmd}: ${formatDuration(day.plannedMinutes, t)}`}
-              className={clsx(
-                'flex flex-col items-center rounded px-1 py-0.5 transition-colors hover:bg-[var(--surface-hover)]',
-                isToday && 'bg-[var(--surface-active)]',
-              )}>
-              <div className="flex h-5 w-full items-end justify-center">
-                <div
-                  className={clsx(
-                    'w-3.5 rounded-t-[2px] transition-[height]',
-                    day.overloaded
-                      ? 'bg-[var(--status-warning-bar)]'
-                      : 'bg-[var(--accent-progress)]',
-                  )}
-                  style={{ height: `${height}%` }}
-                  aria-hidden="true"
-                />
-              </div>
-              <span
+            return (
+              <button
+                key={day.dateYmd}
+                type="button"
+                role="tab"
+                data-schedule-day={day.day}
+                data-schedule-date={day.dateYmd}
+                aria-selected={isSelected}
+                aria-label={`${t(`time.day.${day.day}`)} ${day.dateYmd}, ${formatDuration(day.plannedMinutes, t)}`}
+                onClick={() => onSelectDate(day.dateYmd)}
+                onKeyDown={(event) => handleKeyDown(event, index)}
                 className={clsx(
-                  'mt-0.5 text-[10px] leading-tight',
-                  isToday
-                    ? 'font-semibold text-[var(--text-primary)]'
-                    : 'text-[var(--text-muted)]',
+                  'flex flex-col items-center rounded-md border px-1 py-2 transition-colors motion-reduce:transition-none sm:px-2',
+                  isSelected
+                    ? 'border-[var(--border-strong)] bg-[var(--surface-base)] text-[var(--text-primary)]'
+                    : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]',
                 )}>
-                {t(`time.day.${day.day}`)}
-              </span>
-            </button>
-          );
-        })}
+                <span className="text-[11px] font-medium leading-none">
+                  {t(`time.day.${day.day}`)}
+                </span>
+                <span
+                  className={clsx(
+                    'mt-1 flex size-6 items-center justify-center rounded-full tabular-nums text-xs font-semibold leading-none',
+                    isToday && isSelected
+                      ? 'bg-[var(--action-primary-bg)] text-[var(--action-primary-fg)]'
+                      : isToday
+                        ? 'border border-[var(--border-strong)] text-[var(--text-primary)]'
+                        : 'text-[var(--text-primary)]',
+                  )}>
+                  {dayNum}
+                </span>
+                <span className="mt-1 hidden tabular-nums text-[10px] leading-none text-[var(--text-muted)] sm:inline">
+                  {day.plannedMinutes > 0
+                    ? formatDuration(day.plannedMinutes, t)
+                    : '—'}
+                </span>
+                <div className="mt-1.5 h-1 w-full max-w-10 overflow-hidden rounded-full bg-[var(--accent-track)]">
+                  {loadRatio > 0 && (
+                    <div
+                      className={clsx(
+                        'h-full rounded-full transition-[width] motion-reduce:transition-none',
+                        day.overloaded
+                          ? 'bg-[var(--status-warning-bar)]'
+                          : 'bg-[var(--accent-progress)]',
+                      )}
+                      style={{ width: `${loadRatio}%` }}
+                      aria-hidden="true"
+                    />
+                  )}
+                </div>
+              </button>
+            );
+          })}
+        </div>
       </div>
     </div>
-  );
-}
-
-function AddPlanButton(props: {
-  dateYmd: string;
-  onAdd: (dateYmd: string) => void;
-  t: (key: string, params?: Record<string, string | number>) => string;
-}) {
-  const label = `${props.t('plan.oneOff.add')} — ${props.dateYmd}`;
-  return (
-    <Button
-      variant="ghost"
-      size="icon"
-      className="size-6"
-      title={label}
-      aria-label={label}
-      onClick={() => props.onAdd(props.dateYmd)}>
-      <Plus size={13} aria-hidden="true" />
-    </Button>
-  );
-}
-
-function CalendarPlanCard(props: {
-  item: WeeklyPlanItem;
-  onSelect: (item: WeeklyPlanItem) => void;
-  t: (key: string, params?: Record<string, string | number>) => string;
-}) {
-  const { item, onSelect, t } = props;
-  const isSkipped = !item.plan.executable || item.plan.status === 'skipped';
-  const isMoved = item.plan.status === 'moved';
-  const hasOverride = item.plan.durationOverrideMinutes != null && !isSkipped;
-
-  return (
-    <button
-      type="button"
-      onClick={() => onSelect(item)}
-      title={`${item.task.title} · ${formatDuration(item.plan.plannedDurationMinutes, t)}`}
-      className={clsx(
-        'w-full rounded-md border px-2 py-1.5 text-left transition-colors',
-        isSkipped
-          ? 'border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] opacity-80'
-          : 'border-[var(--border-subtle)] bg-[var(--surface-base)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-subtle)]',
-      )}>
-      {item.plan.scheduledMinute != null && (
-        <div className="tabular-nums text-[11px] text-[var(--text-secondary)]">
-          {formatTimeOfDay(item.plan.scheduledMinute)}
-        </div>
-      )}
-      <div className="line-clamp-2 text-xs font-medium leading-snug text-[var(--text-primary)]">
-        {item.task.title}
-      </div>
-
-      <div className="mt-1 flex flex-wrap items-center justify-between gap-1">
-        <span
-          className={clsx(
-            'tabular-nums text-[11px] font-medium',
-            isSkipped
-              ? 'text-[var(--text-muted)] line-through'
-              : 'text-[var(--text-secondary)]',
-          )}>
-          {formatDuration(item.plan.plannedDurationMinutes, t)}
-        </span>
-
-        <div className="flex items-center gap-1">
-          {item.completed && (
-            <span
-              className="inline-flex size-4 items-center justify-center rounded-full bg-[var(--surface-active)] text-[var(--text-primary)]"
-              title={t('schedule.completed')}
-              aria-label={t('schedule.completed')}>
-              <Check size={10} aria-hidden="true" />
-            </span>
-          )}
-          {isSkipped && (
-            <span className="text-[10px] font-medium text-[var(--status-warning-fg)]">
-              {t('schedule.skipped')}
-            </span>
-          )}
-          {isMoved && (
-            <span className="text-[10px] font-medium text-[var(--status-info-fg)]">
-              {t('schedule.moved')}
-            </span>
-          )}
-          {hasOverride && (
-            <span
-              className="size-1.5 rounded-full bg-[var(--accent-progress)]"
-              title={t('schedule.override')}
-            />
-          )}
-        </div>
-      </div>
-
-      {item.plan.source?.kind === 'externalCalendar' && (
-        <div className="mt-1">
-          <PlanSourceBadge
-            source={item.plan.source}
-            unavailable={!item.plan.executable}
-          />
-        </div>
-      )}
-    </button>
   );
 }
 
@@ -581,12 +600,11 @@ export function SchedulePage(props: {
   focusPlan?: SchedulePlanFocus | null;
   onPlanFocusHandled?: () => void;
 }) {
-  const { t } = useContext(LocaleContext);
+  const { locale, t } = useContext(LocaleContext);
   const {
     tasks,
     completions,
     plans,
-    weekStartYmd,
     todayYmd,
     getMemoText,
     onOpenTask,
@@ -601,45 +619,19 @@ export function SchedulePage(props: {
     onPlanFocusHandled,
   } = props;
 
-  const currentWeekStartYmd = useMemo(
-    () => normalizeWeekStart(weekStartYmd),
-    [weekStartYmd],
-  );
-  const [selectedWeek, setSelectedWeek] = useState<{
-    baseWeekStartYmd: string;
-    weekStartYmd: string;
-  } | null>(() =>
-    focusPlan
-      ? {
-          baseWeekStartYmd: normalizeWeekStart(weekStartYmd),
-          weekStartYmd: normalizeWeekStart(focusPlan.dateYmd),
-        }
-      : null,
+  // Defaults to the current local date (or deep-linked focusPlan date).
+  const [selectedDateYmd, setSelectedDateYmd] = useState<string>(
+    () => focusPlan?.dateYmd ?? todayYmd,
   );
   const [activeItemKey, setActiveItemKey] = useState<string | null>(null);
 
-  const displayWeekStartYmd =
-    selectedWeek?.baseWeekStartYmd === currentWeekStartYmd
-      ? selectedWeek.weekStartYmd
-      : currentWeekStartYmd;
-
-  const shiftDisplayedWeek = (deltaDays: number) => {
-    setSelectedWeek((previous) => {
-      const currentDisplay =
-        previous?.baseWeekStartYmd === currentWeekStartYmd
-          ? previous.weekStartYmd
-          : currentWeekStartYmd;
-      return {
-        baseWeekStartYmd: currentWeekStartYmd,
-        weekStartYmd: shiftWeekStart(currentDisplay, deltaDays),
-      };
-    });
-  };
+  const effectiveSelectedDateYmd = focusPlan?.dateYmd ?? selectedDateYmd;
 
   const normalizedWeekStartYmd = useMemo(
-    () => normalizeWeekStart(displayWeekStartYmd),
-    [displayWeekStartYmd],
+    () => normalizeWeekStart(effectiveSelectedDateYmd),
+    [effectiveSelectedDateYmd],
   );
+
   const [scheduleSlotsState, setScheduleSlotsState] = useState<{
     weekStartYmd: string;
     slots: CoreScheduleSlot[];
@@ -710,7 +702,23 @@ export function SchedulePage(props: {
       dailyCapacityMinutes,
     ],
   );
-  const weekEndYmd = weekDates[6] ?? normalizedWeekStartYmd;
+
+  const selectedDay =
+    days.find((day) => day.dateYmd === effectiveSelectedDateYmd) ?? days[0];
+
+  const selectDate = (nextDateYmd: string) => {
+    if (!isValidYmd(nextDateYmd)) return;
+    if (focusPlan) onPlanFocusHandled?.();
+    setSelectedDateYmd(nextDateYmd);
+  };
+
+  const shiftWeek = (deltaDays: number) => {
+    selectDate(shiftDateYmd(effectiveSelectedDateYmd, deltaDays));
+  };
+
+  const shiftMonth = (deltaMonths: number) => {
+    selectDate(shiftMonthYmd(effectiveSelectedDateYmd, deltaMonths));
+  };
 
   const focusedItem = useMemo(() => {
     if (!focusPlan || !scheduleSlotsLoaded) return null;
@@ -738,6 +746,7 @@ export function SchedulePage(props: {
     }
     return null;
   }, [activeItemKey, days, focusedItem]);
+
   const activeItemKeyForDialog = focusedItem
     ? `${focusedItem.task.id}:${focusedItem.plan.id}:${focusedItem.dateYmd}`
     : activeItemKey;
@@ -760,41 +769,56 @@ export function SchedulePage(props: {
     setActiveItemKey(`${item.task.id}:${item.plan.id}:${item.dateYmd}`);
   };
 
-  const scrollToAgendaDay = (dateYmd: string) => {
-    const el = document.getElementById(`agenda-day-${dateYmd}`);
-    el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  };
+  const selectedDayIsToday = selectedDay?.dateYmd === todayYmd;
+  const canAddOnSelectedDay =
+    selectedDay != null && canAdjustPlanDate(selectedDay.dateYmd, todayYmd);
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-      {/* Header Bar */}
-      <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-4">
-        <div className="flex min-w-0 items-baseline gap-2.5">
+      {/* Header Bar: Month/date navigation + Week navigation */}
+      <header className="flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-4 py-2">
+        <div className="flex min-w-0 items-center gap-2">
           <h1 className="truncate text-sm font-semibold text-[var(--text-primary)]">
             {t('common.schedule')}
           </h1>
-          <span className="truncate tabular-nums text-xs text-[var(--text-muted)]">
-            {t('schedule.weekRange', {
-              start: normalizedWeekStartYmd,
-              end: weekEndYmd,
-            })}
-          </span>
+          <span className="hidden h-3.5 w-px bg-[var(--border-default)] sm:block" aria-hidden="true" />
+          <div className="flex items-center gap-1">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-7"
+              onClick={() => shiftMonth(-1)}
+              aria-label={t('schedule.prevMonth')}
+              title={t('schedule.prevMonth')}>
+              <ChevronLeft size={14} aria-hidden="true" />
+            </Button>
+            <span className="min-w-0 truncate text-xs font-medium text-[var(--text-secondary)]">
+              {formatMonthLabel(effectiveSelectedDateYmd, locale)}
+            </span>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-7"
+              onClick={() => shiftMonth(1)}
+              aria-label={t('schedule.nextMonth')}
+              title={t('schedule.nextMonth')}>
+              <ChevronRight size={14} aria-hidden="true" />
+            </Button>
+          </div>
+          <input
+            type="date"
+            value={effectiveSelectedDateYmd}
+            onChange={(event) => selectDate(event.target.value)}
+            aria-label={t('schedule.jumpToDate')}
+            className="hidden h-7 rounded-md border border-[var(--border-default)] bg-[var(--surface-base)] px-2 tabular-nums text-xs text-[var(--text-primary)] sm:block"
+          />
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
           <Button
-            variant="primary"
-            size="xs"
-            className="mr-1"
-            aria-label={t('plan.oneOff.add')}
-            onClick={() => onAddPlan(todayYmd)}>
-            <Plus size={13} aria-hidden="true" />
-            <span className="hidden min-[640px]:inline">{t('plan.oneOff.add')}</span>
-          </Button>
-          <Button
             variant="secondary"
             size="xs"
-            onClick={() => shiftDisplayedWeek(-7)}
+            onClick={() => shiftWeek(-7)}
             aria-label={t('schedule.prevWeek')}>
             <ChevronLeft size={13} aria-hidden="true" />
             <span className="hidden sm:inline">{t('schedule.prevWeek')}</span>
@@ -802,13 +826,13 @@ export function SchedulePage(props: {
           <Button
             variant="secondary"
             size="xs"
-            onClick={() => setSelectedWeek(null)}>
+            onClick={() => selectDate(todayYmd)}>
             {t('schedule.thisWeek')}
           </Button>
           <Button
             variant="secondary"
             size="xs"
-            onClick={() => shiftDisplayedWeek(7)}
+            onClick={() => shiftWeek(7)}
             aria-label={t('schedule.nextWeek')}>
             <span className="hidden sm:inline">{t('schedule.nextWeek')}</span>
             <ChevronRight size={13} aria-hidden="true" />
@@ -816,232 +840,170 @@ export function SchedulePage(props: {
         </div>
       </header>
 
-      {/* Compact Weekly Summary */}
-      <WeeklySummaryStrip
+      {/* Compact, persistent weekly date selector (Mon–Sun) */}
+      <WeeklyDateSelector
         days={days}
+        selectedDateYmd={effectiveSelectedDateYmd}
         todayYmd={todayYmd}
-        onSelectDay={scrollToAgendaDay}
+        onSelectDate={selectDate}
         t={t}
       />
 
-      {/* Wide desktop: 7-column weekly calendar */}
-      <div className="hidden min-h-0 min-w-0 flex-1 grid-cols-7 divide-x divide-[var(--border-subtle)] overflow-hidden lg:grid">
-        {days.map((day) => {
-          const isToday = day.dateYmd === todayYmd;
-          const shortDate = day.dateYmd.slice(5);
-
-          return (
-            <section
-              key={day.dateYmd}
-              aria-label={`${t(`time.day.${day.day}`)} ${day.dateYmd}`}
-              className="flex min-h-0 min-w-0 flex-col overflow-hidden">
-              <div
-                className={clsx(
-                  'shrink-0 border-b border-[var(--border-subtle)] px-2.5 py-2',
-                  isToday
-                    ? 'bg-[var(--surface-active)]'
-                    : 'bg-[var(--surface-subtle)]',
-                )}>
-                <div className="flex items-center justify-between gap-1">
-                  <div className="flex min-w-0 items-baseline gap-1.5">
-                    <span className="text-xs font-semibold text-[var(--text-primary)]">
-                      {t(`time.day.${day.day}`)}
-                    </span>
-                    <time
-                      dateTime={day.dateYmd}
-                      className="tabular-nums text-[11px] text-[var(--text-muted)]">
-                      {shortDate}
-                    </time>
-                  </div>
-                  {day.overloaded && (
-                    <span
-                      title={t('schedule.highLoad', {
-                        planned: formatDuration(day.plannedMinutes, t),
-                        capacity: formatDuration(day.capacityMinutes, t),
-                      })}
-                      aria-label={t('schedule.highLoad', {
-                        planned: formatDuration(day.plannedMinutes, t),
-                        capacity: formatDuration(day.capacityMinutes, t),
-                      })}
-                      className="inline-flex shrink-0 text-[var(--status-warning-fg)]">
-                      <AlertTriangle size={13} aria-hidden="true" />
-                    </span>
-                  )}
-                </div>
-
-                <div className="mt-0.5 flex h-6 items-center justify-between gap-1">
-                  <span className="tabular-nums text-xs font-medium text-[var(--text-secondary)]">
-                    {formatDuration(day.plannedMinutes, t)}
-                  </span>
-                  {canAdjustPlanDate(day.dateYmd, todayYmd) && (
-                    <AddPlanButton dateYmd={day.dateYmd} onAdd={onAddPlan} t={t} />
-                  )}
-                </div>
-              </div>
-
-              <div className="scroll-region min-h-0 flex-1 space-y-1.5 overflow-y-auto p-1.5">
-                {day.plans.length === 0 ? (
-                  <p className="px-1 py-4 text-center text-[11px] text-[var(--text-muted)]">
-                    —
-                  </p>
-                ) : (
-                  day.plans.map((item) => (
-                    <CalendarPlanCard
-                      key={`${item.task.id}:${item.plan.id}:${item.dateYmd}`}
-                      item={item}
-                      onSelect={openPlanItem}
-                      t={t}
-                    />
-                  ))
+      {/* Selected Day's Detailed Schedule Only */}
+      {selectedDay && (
+        <section
+          role="tabpanel"
+          aria-label={`${t(`time.day.${selectedDay.day}`)} ${selectedDay.dateYmd}`}
+          className="scroll-region min-h-0 flex-1 overflow-y-auto">
+          <div className="mx-auto w-full max-w-4xl px-4 py-4 sm:px-6">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-3">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <h2 className="text-base font-semibold text-[var(--text-primary)]">
+                  {formatFullDayLabel(selectedDay.dateYmd, locale)}
+                </h2>
+                {selectedDayIsToday && (
+                  <Badge tone="info">{t('common.today')}</Badge>
+                )}
+                {selectedDay.overloaded && (
+                  <Badge tone="warning">
+                    <AlertTriangle size={11} aria-hidden="true" />
+                    {formatDuration(selectedDay.plannedMinutes, t)} /{' '}
+                    {formatDuration(selectedDay.capacityMinutes, t)}
+                  </Badge>
                 )}
               </div>
-            </section>
-          );
-        })}
-      </div>
 
-      {/* Narrow window: single-column Agenda layout */}
-      <div className="scroll-region min-h-0 min-w-0 flex-1 overflow-y-auto divide-y divide-[var(--border-subtle)] lg:hidden">
-        {days.map((day) => {
-          const isToday = day.dateYmd === todayYmd;
-
-          return (
-            <section
-              key={day.dateYmd}
-              id={`agenda-day-${day.dateYmd}`}
-              aria-label={`${t(`time.day.${day.day}`)} ${day.dateYmd}`}>
-              <div
-                className={clsx(
-                  'sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-4 py-1.5',
-                  isToday
-                    ? 'bg-[var(--surface-active)]'
-                    : 'bg-[var(--surface-subtle)]',
-                )}>
-                <div className="flex min-w-0 items-center gap-2">
-                  <span className="text-xs font-semibold text-[var(--text-primary)]">
-                    {t(`time.day.${day.day}`)}
-                  </span>
-                  <time
-                    dateTime={day.dateYmd}
-                    className="tabular-nums text-xs text-[var(--text-muted)]">
-                    {day.dateYmd}
-                  </time>
-                  {isToday && <Badge tone="info">{t('common.today')}</Badge>}
-                  {day.overloaded && (
-                    <Badge tone="warning">
-                      <AlertTriangle size={11} aria-hidden="true" />
-                      {formatDuration(day.plannedMinutes, t)} /{' '}
-                      {formatDuration(day.capacityMinutes, t)}
-                    </Badge>
-                  )}
-                </div>
-
-                <div className="flex shrink-0 items-center gap-1">
-                  <span className="tabular-nums text-xs font-medium text-[var(--text-secondary)]">
-                    {formatDuration(day.plannedMinutes, t)}
-                  </span>
-                  {canAdjustPlanDate(day.dateYmd, todayYmd) && (
-                    <AddPlanButton dateYmd={day.dateYmd} onAdd={onAddPlan} t={t} />
-                  )}
-                </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <span className="tabular-nums text-xs font-medium text-[var(--text-secondary)]">
+                  {formatDuration(selectedDay.plannedMinutes, t)}
+                </span>
+                <input
+                  type="date"
+                  value={effectiveSelectedDateYmd}
+                  onChange={(event) => selectDate(event.target.value)}
+                  aria-label={t('schedule.jumpToDate')}
+                  className="h-7 rounded-md border border-[var(--border-default)] bg-[var(--surface-base)] px-2 tabular-nums text-xs text-[var(--text-primary)] sm:hidden"
+                />
+                {canAddOnSelectedDay && (
+                  <Button
+                    variant="primary"
+                    size="xs"
+                    onClick={() => onAddPlan(selectedDay.dateYmd)}>
+                    <Plus size={13} aria-hidden="true" />
+                    {t('plan.oneOff.add')}
+                  </Button>
+                )}
               </div>
+            </div>
 
-              {day.plans.length === 0 ? (
-                <div className="px-4 py-2.5 text-xs text-[var(--text-muted)]">
+            {selectedDay.plans.length === 0 ? (
+              <div className="flex flex-col items-center justify-center gap-2 py-12 text-center">
+                <p className="text-sm text-[var(--text-muted)]">
                   {t('schedule.noPlansForDay')}
-                </div>
-              ) : (
-                <div className="divide-y divide-[var(--border-subtle)]">
-                  {day.plans.map((item) => {
-                    const isSkipped =
-                      !item.plan.executable || item.plan.status === 'skipped';
-                    const isMoved = item.plan.status === 'moved';
-                    const imported = isExternalTask(item.task);
-                    const canAdjust =
-                      !imported && canAdjustPlanDate(item.dateYmd, todayYmd);
+                </p>
+                {canAddOnSelectedDay && (
+                  <Button
+                    variant="secondary"
+                    size="xs"
+                    onClick={() => onAddPlan(selectedDay.dateYmd)}>
+                    <Plus size={13} aria-hidden="true" />
+                    {t('plan.oneOff.add')}
+                  </Button>
+                )}
+              </div>
+            ) : (
+              <div className="divide-y divide-[var(--border-subtle)]">
+                {selectedDay.plans.map((item) => {
+                  const isSkipped =
+                    !item.plan.executable || item.plan.status === 'skipped';
+                  const isMoved = item.plan.status === 'moved';
+                  const imported = isExternalTask(item.task);
+                  const canAdjust =
+                    !imported && canAdjustPlanDate(item.dateYmd, todayYmd);
 
-                    return (
-                      <div
-                        key={`${item.task.id}:${item.plan.id}:${item.dateYmd}`}
-                        className={clsx(
-                          'flex items-center justify-between gap-3 px-4 py-2 transition-colors hover:bg-[var(--surface-subtle)]',
-                          isSkipped && 'opacity-75',
-                        )}>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                            {item.plan.scheduledMinute != null && (
-                              <span className="shrink-0 tabular-nums text-xs text-[var(--text-secondary)]">
-                                {formatTimeOfDay(item.plan.scheduledMinute)}
-                              </span>
-                            )}
-                            <span
-                              title={item.task.title}
-                              className="min-w-0 truncate text-sm font-medium text-[var(--text-primary)]">
-                              {item.task.title}
+                  return (
+                    <div
+                      key={`${item.task.id}:${item.plan.id}:${item.dateYmd}`}
+                      className={clsx(
+                        'flex items-center justify-between gap-3 py-3 transition-colors motion-reduce:transition-none hover:bg-[var(--surface-subtle)]',
+                        isSkipped && 'opacity-70',
+                      )}>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                          {item.plan.scheduledMinute != null && (
+                            <span className="shrink-0 tabular-nums text-xs font-medium text-[var(--text-secondary)]">
+                              {formatTimeOfDay(item.plan.scheduledMinute)}
                             </span>
-                            <PlanSourceBadge
-                              source={item.plan.source ?? item.task.source}
-                              unavailable={!item.plan.executable}
-                            />
-                            {isSkipped && (
-                              <Badge tone="warning">
-                                {t('schedule.skipped')}
-                              </Badge>
-                            )}
-                            {isMoved && (
-                              <Badge tone="info">{t('schedule.moved')}</Badge>
-                            )}
-                            {item.plan.durationOverrideMinutes != null &&
-                              !isSkipped && (
-                                <Badge tone="neutral">
-                                  {t('schedule.override')}
-                                </Badge>
-                              )}
-                            {item.completed && (
+                          )}
+                          <span
+                            title={item.task.title}
+                            className="min-w-0 truncate text-sm font-medium text-[var(--text-primary)]">
+                            {item.task.title}
+                          </span>
+                          <PlanSourceBadge
+                            source={item.plan.source ?? item.task.source}
+                            unavailable={!item.plan.executable}
+                          />
+                          {isSkipped && (
+                            <Badge tone="warning">
+                              {t('schedule.skipped')}
+                            </Badge>
+                          )}
+                          {isMoved && (
+                            <Badge tone="info">{t('schedule.moved')}</Badge>
+                          )}
+                          {item.plan.durationOverrideMinutes != null &&
+                            !isSkipped && (
                               <Badge tone="neutral">
-                                <Check size={11} aria-hidden="true" />
-                                {t('schedule.completed')}
+                                {t('schedule.override')}
                               </Badge>
                             )}
-                          </div>
-                          {item.memoText && (
-                            <p className="mt-0.5 truncate text-xs text-[var(--text-muted)]">
-                              {item.memoText}
-                            </p>
+                          {item.completed && (
+                            <Badge tone="neutral">
+                              <Check size={11} aria-hidden="true" />
+                              {t('schedule.completed')}
+                            </Badge>
                           )}
                         </div>
-
-                        <div className="flex shrink-0 items-center gap-2">
-                          <span
-                            className={clsx(
-                              'tabular-nums text-xs font-medium',
-                              isSkipped
-                                ? 'text-[var(--text-muted)] line-through'
-                                : 'text-[var(--text-secondary)]',
-                            )}>
-                            {formatDuration(
-                              item.plan.plannedDurationMinutes,
-                              t,
-                            )}
-                          </span>
-                          <Button
-                            variant="secondary"
-                            size="xs"
-                            onClick={() => openPlanItem(item)}>
-                            {canAdjust
-                              ? t('schedule.adjustPlan')
-                              : t('schedule.routine')}
-                          </Button>
-                        </div>
+                        {item.memoText && (
+                          <p className="mt-1 truncate text-xs text-[var(--text-muted)]">
+                            {item.memoText}
+                          </p>
+                        )}
                       </div>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
-          );
-        })}
-      </div>
+
+                      <div className="flex shrink-0 items-center gap-2.5">
+                        <span
+                          className={clsx(
+                            'tabular-nums text-xs font-medium',
+                            isSkipped
+                              ? 'text-[var(--text-muted)] line-through'
+                              : 'text-[var(--text-secondary)]',
+                          )}>
+                          {item.plan.plannedDurationMinutes != null
+                            ? formatDuration(
+                                item.plan.plannedDurationMinutes,
+                                t,
+                              )
+                            : t('task.noTargetShort')}
+                        </span>
+                        <Button
+                          variant="secondary"
+                          size="xs"
+                          onClick={() => openPlanItem(item)}>
+                          {canAdjust
+                            ? t('schedule.adjustPlan')
+                            : t('schedule.routine')}
+                        </Button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </section>
+      )}
 
       {/* Accessible Plan Adjustment Dialog */}
       <PlanDetailDialog

@@ -25,13 +25,19 @@
   --action-primary-hover: #2c2c31;
   --action-primary-fg: #ffffff;
 
-  --brand-fril: #1677b8;
-  --brand-day: #a16207;
-  --accent-progress: #1677b8;
+  --brand-fril: #1186ce;
+  --brand-day: #ffcd49;
+  --accent-progress: #1186ce;
   --accent-track: #e4e4e7;
-  --timer-goal-track: rgba(22, 119, 184, 0.16);
+  --timer-goal-track: rgba(17, 134, 206, 0.14);
   --timer-tick-major: #a1a1aa;
   --timer-tick-minor: #d4d4db;
+
+  --chart-actual: #1186ce;
+  --chart-planned: #ffcd49;
+  --chart-planned-text: #9a6700;
+  --chart-previous: #8e8e98;
+  --chart-grid: #ececef;
 
   --status-warning-fg: #9a5b04;
   --status-warning-bg: rgba(217, 119, 6, 0.1);
@@ -83,6 +89,12 @@
   --timer-goal-track: rgba(17, 134, 206, 0.22);
   --timer-tick-major: #52525e;
   --timer-tick-minor: #2f2f38;
+
+  --chart-actual: #1186ce;
+  --chart-planned: #ffcd49;
+  --chart-planned-text: #ffcd49;
+  --chart-previous: #7c7c88;
+  --chart-grid: #24242c;
 
   --status-warning-fg: #fbbf24;
   --status-warning-bg: rgba(245, 158, 11, 0.12);

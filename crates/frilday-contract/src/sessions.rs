@@ -85,7 +85,7 @@ pub struct DesktopSessionSnapshot {
     pub status: String,
     /// One of: "ready" | "running" | "paused"
     pub phase: String,
-    pub planned_minutes: u32,
+    pub planned_minutes: Option<u32>,
     pub elapsed_seconds: u64,
     pub remaining_seconds: u64,
     pub overtime_seconds: u64,
@@ -110,7 +110,7 @@ impl DesktopSessionSnapshot {
             date: None,
             status: "idle".to_owned(),
             phase: "ready".to_owned(),
-            planned_minutes: 0,
+            planned_minutes: None,
             elapsed_seconds: 0,
             remaining_seconds: 0,
             overtime_seconds: 0,
@@ -253,11 +253,12 @@ pub fn build_session_snapshot(
     let title = task
         .map(|t| t.title.clone())
         .or_else(|| plan.and_then(|p| p.title.clone()));
-    let planned_minutes = plan
-        .and_then(|p| p.duration_override_minutes)
-        .or_else(|| plan.map(|p| p.baseline_duration_minutes))
-        .or_else(|| task.map(|t| t.duration_minutes))
-        .unwrap_or(0);
+    let planned_minutes = match plan {
+        Some(plan) => plan
+            .duration_override_minutes
+            .or(plan.baseline_duration_minutes),
+        None => task.and_then(|t| t.duration_minutes),
+    };
 
     // Sum prior finished sessions for the same task on the same tracking date
     // so Main Window, Mini Timer, and System Tray agree on total elapsed time.
@@ -288,7 +289,9 @@ pub fn build_session_snapshot(
         .saturating_add(open.accumulated_millis())
         .saturating_add(active_delta_millis);
     let elapsed_seconds = total_elapsed_millis / 1000;
-    let planned_seconds = u64::from(planned_minutes).saturating_mul(60);
+    let planned_seconds = planned_minutes
+        .map(|minutes| u64::from(minutes).saturating_mul(60))
+        .unwrap_or(0);
     let target_reached = planned_seconds > 0 && elapsed_seconds >= planned_seconds;
     let remaining_seconds = if planned_seconds > 0 {
         planned_seconds.saturating_sub(elapsed_seconds)

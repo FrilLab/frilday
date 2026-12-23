@@ -138,6 +138,8 @@ fn run(state: &mut State, command: &str, payload: Value) -> Result<Value, String
         "core_toggle_completion" => core!(core_toggle_completion),
         "core_statistics" => core!(core_statistics),
         "core_review" => core!(core_review),
+        "core_routine_analytics" => core!(core_routine_analytics),
+        "core_routines_comparison" => core!(core_routines_comparison),
         "core_time_totals" => core!(core_time_totals),
         "core_running_task_id" => core!(core_running_task_id),
         "core_start_timer" => core!(core_start_timer),

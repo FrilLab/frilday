@@ -35,7 +35,7 @@ export function projectMiniTimerSnapshot(
       title: null,
       view: getActiveTimerViewModel({
         phase: 'ready',
-        plannedMinutes: 0,
+        plannedMinutes: null,
         actualElapsedSeconds: 0,
       }),
       clockMovedBackwards: false,

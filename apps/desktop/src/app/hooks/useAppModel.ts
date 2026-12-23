@@ -9,6 +9,7 @@ import type { ActiveTimerPhase } from '../../features/timer/activeTimerModel';
 import { useLocale } from '../../i18n/useLocale';
 import { getNotifier } from '../di/notifierDI';
 import { getDailyMemoText } from '../../domain/memo';
+import { buildActivitySuggestions } from '../../domain/activity/activityAutocomplete';
 import {
   standalonePlanToTask,
   isStandaloneTask,
@@ -356,7 +357,9 @@ export function useAppModel() {
         completed: visible?.completed ?? false,
         completionCount: visible?.completionCount ?? 0,
         actualMinutes: actualMinutes.get(task.id) ?? 0,
-        plannedMinutes: visible?.plan?.plannedDurationMinutes ?? 0,
+        plannedMinutes: visible?.plan
+          ? visible.plan.plannedDurationMinutes
+          : task.durationMinutes,
         scheduledMinute:
           visible?.plan?.scheduledMinute ?? task.scheduledMinute ?? null,
         planId: visible?.plan?.id ?? null,
@@ -412,11 +415,16 @@ export function useAppModel() {
       : activeTimerTask
         ? visibleToday.get(activeTimerTask.id)?.plan ?? null
         : null;
-  const activeTimerPlannedMinutes =
-    activeTimerPlan?.durationOverrideMinutes ??
-    activeTimerPlan?.baselineDurationMinutes ??
-    activeTimerTask?.durationMinutes ??
-    0;
+  const activeTimerPlannedMinutes: number | null =
+    activeTimerPlan != null
+      ? activeTimerPlan.durationOverrideMinutes ??
+        activeTimerPlan.baselineDurationMinutes
+      : activeTimerTask?.durationMinutes ?? null;
+
+  const activitySuggestions = useMemo(
+    () => buildActivitySuggestions({ tasks, plans, timeEntries }),
+    [tasks, plans, timeEntries],
+  );
 
   // A running or paused session restored from storage is derived directly from
   // openTimerEntry so it remains visible and controllable after app restart.
@@ -470,7 +478,7 @@ export function useAppModel() {
     title: string;
     description: string;
     category: Task['category'];
-    durationMinutes: number;
+    durationMinutes: number | null;
     scheduledMinute: number | null;
     startYmd: string | null;
     completionLimit: number | null;
@@ -743,6 +751,7 @@ export function useAppModel() {
     taskDayStates,
     todayTasks,
     manageTasks,
+    activitySuggestions,
     targetReachedTaskIds,
     setPlanDurationOverride,
     saveOneOffPlan,

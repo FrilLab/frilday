@@ -1,5 +1,12 @@
 import { useContext, useMemo, useState } from 'react';
-import { Clock, Keyboard, PictureInPicture2, Plus } from 'lucide-react';
+import {
+  AlarmClock,
+  BookOpen,
+  Keyboard,
+  NotebookPen,
+  PictureInPicture2,
+  Plus,
+} from 'lucide-react';
 import clsx from 'clsx';
 import { TaskList } from '../../features/task/components/TaskList';
 import { isExternalTask } from '../../domain/plan/standalonePlan';
@@ -27,9 +34,7 @@ import { ReadingSection } from '../../features/reading/components/ReadingSection
 import { JournalSection } from '../../features/journal/components/JournalSection';
 import { ReminderSection } from '../../features/reminder/components/ReminderSection';
 
-function clamp(v: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, v));
-}
+type SecondarySurface = 'reading' | 'journal' | 'reminder' | null;
 
 function formatMinutes(
   m: number,
@@ -56,7 +61,7 @@ export function TodayPage(props: {
   runningTaskId: string | null;
   openTimerTaskId: string | null;
   activeTimerTask: Task | null;
-  activeTimerPlannedMinutes: number;
+  activeTimerPlannedMinutes: number | null;
   activeTimerPhase: ActiveTimerPhase;
   getMemoText: (taskId: string, date: string) => string;
   onSaveMemo: (input: { taskId: string; date: string; text: string }) => void;
@@ -66,6 +71,7 @@ export function TodayPage(props: {
     date: string;
     planId?: string;
     durationMinutes: number | null;
+    clearToNoTarget?: boolean;
   }) => void;
   onAddPlan: () => void;
   onEditOneOff: (planId: string) => void;
@@ -84,7 +90,10 @@ export function TodayPage(props: {
 }) {
   const { t } = useContext(LocaleContext);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const [readyTaskId, setReadyTaskId] = useState<string | null>(null);
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [secondarySurface, setSecondarySurface] =
+    useState<SecondarySurface>(null);
+
   const shortcutReference = useMemo(() => {
     const platform = detectShortcutPlatform();
     return getBuiltInShortcuts(platform).map((shortcut) => ({
@@ -131,34 +140,45 @@ export function TodayPage(props: {
 
   const plannedMinutesToday = todayTimeTotals.plannedMinutes;
   const spentMinutesToday = todayTimeTotals.actualMinutes;
-  const timeProgressPct =
-    plannedMinutesToday <= 0
-      ? 0
-      : clamp((spentMinutesToday / plannedMinutesToday) * 100, 0, 100);
 
-  const nextExecutableTask =
-    todayTasks.find((task) => {
-      const state = taskDayStates.get(task.id);
-      return Boolean(state?.scheduled && !state.completed);
-    }) ?? null;
+  const defaultTask = useMemo(() => {
+    return (
+      todayTasks.find((task) => {
+        const state = taskDayStates.get(task.id);
+        return Boolean(state?.scheduled && !state.completed);
+      }) ??
+      todayTasks[0] ??
+      null
+    );
+  }, [todayTasks, taskDayStates]);
 
-  const readyTask =
-    activeTimerTask == null && readyTaskId != null
-      ? todayTasks.find((task) => task.id === readyTaskId) ?? null
+  const explicitlySelectedTask =
+    selectedTaskId != null
+      ? todayTasks.find((task) => task.id === selectedTaskId) ?? null
       : null;
 
-  const effectiveTimerTask = activeTimerTask ?? readyTask;
-  const effectiveTimerPhase: ActiveTimerPhase =
-    activeTimerTask != null ? activeTimerPhase : 'ready';
+  // Authoritative open/active session takes priority unless user explicitly selects another row.
+  const effectiveTimerTask =
+    explicitlySelectedTask ?? activeTimerTask ?? defaultTask;
+
+  const isViewingAuthoritativeTimer =
+    effectiveTimerTask != null &&
+    activeTimerTask != null &&
+    effectiveTimerTask.id === activeTimerTask.id;
+
+  const effectiveTimerPhase: ActiveTimerPhase = isViewingAuthoritativeTimer
+    ? activeTimerPhase
+    : 'ready';
+
   const effectiveTaskDayState = effectiveTimerTask
     ? taskDayStates.get(effectiveTimerTask.id)
     : undefined;
-  const effectiveTimerPlannedMinutes =
-    activeTimerTask != null
-      ? activeTimerPlannedMinutes
-      : effectiveTaskDayState?.plannedMinutes ??
-        effectiveTimerTask?.durationMinutes ??
-        0;
+
+  const effectiveTimerPlannedMinutes: number | null = isViewingAuthoritativeTimer
+    ? activeTimerPlannedMinutes
+    : effectiveTaskDayState
+      ? effectiveTaskDayState.plannedMinutes
+      : effectiveTimerTask?.durationMinutes ?? null;
 
   const effectiveTimerHasHistory =
     effectiveTimerTask != null &&
@@ -181,9 +201,25 @@ export function TodayPage(props: {
         effectiveTaskDayState?.planStatus === 'skipped',
     );
 
+  const activeSessionNotice =
+    openTimerTaskId != null &&
+    activeTimerTask != null &&
+    effectiveTimerTask != null &&
+    effectiveTimerTask.id !== openTimerTaskId
+      ? {
+          taskTitle: activeTimerTask.title,
+          paused: activeTimerPhase === 'paused',
+          onReturnToSession: () => setSelectedTaskId(null),
+        }
+      : null;
+
+  const toggleSecondary = (surface: Exclude<SecondarySurface, null>) => {
+    setSecondarySurface((current) => (current === surface ? null : surface));
+  };
+
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-      {/* Compact native desktop page header with planned-vs-actual summary */}
+      {/* Compact desktop header: date + restrained planned vs actual totals */}
       <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-4">
         <div className="flex min-w-0 items-baseline gap-2">
           <h1 className="truncate text-sm font-semibold text-[var(--text-primary)]">
@@ -198,23 +234,13 @@ export function TodayPage(props: {
 
         <div className="flex shrink-0 items-center gap-3">
           <div
-            className="flex items-center gap-2"
+            className="flex items-baseline gap-1 tabular-nums text-xs"
             title={t('time.plannedVsActual')}>
-            <span className="tabular-nums text-xs font-medium text-[var(--text-primary)]">
+            <span className="font-semibold text-[var(--text-primary)]">
               {formatMinutes(spentMinutesToday, t)}
             </span>
-            <span className="tabular-nums text-xs text-[var(--text-muted)]">
+            <span className="text-[var(--text-muted)]">
               / {formatMinutes(plannedMinutesToday, t)}
-            </span>
-            <div className="hidden h-1.5 w-16 overflow-hidden rounded-full bg-[var(--accent-track)] sm:block md:w-24">
-              <div
-                className="h-full rounded-full bg-[var(--accent-progress)] transition-[width]"
-                style={{ width: `${timeProgressPct}%` }}
-                aria-hidden="true"
-              />
-            </div>
-            <span className="hidden tabular-nums text-xs text-[var(--text-muted)] sm:inline">
-              {timeProgressPct.toFixed(0)}%
             </span>
           </div>
 
@@ -251,15 +277,11 @@ export function TodayPage(props: {
         </div>
       </header>
 
-      {/* Main workspace: splits into timer + plans when a session is active or prepared */}
-      <div
-        className={clsx(
-          'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden',
-          effectiveTimerTask &&
-            'min-[960px]:[@media(min-height:600px)]:flex-row',
-        )}>
-        {effectiveTimerTask && (
-          <div className="flex shrink-0 flex-col border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)] min-[960px]:[@media(min-height:600px)]:min-h-0 min-[960px]:[@media(min-height:600px)]:w-[46%] min-[960px]:[@media(min-height:600px)]:max-w-[520px] min-[960px]:[@media(min-height:600px)]:min-w-[340px] min-[960px]:[@media(min-height:600px)]:border-r min-[960px]:[@media(min-height:600px)]:border-b-0">
+      {/* Main workspace: Dominant Visual Timer + Compact Today task list */}
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto min-[960px]:flex-row min-[960px]:overflow-hidden">
+        {/* Dominant Visual Timer column */}
+        <div className="flex shrink-0 flex-col border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)] min-[960px]:min-h-0 min-[960px]:w-[52%] min-[960px]:max-w-[580px] min-[960px]:min-w-[380px] min-[960px]:overflow-y-auto min-[960px]:border-r min-[960px]:border-b-0">
+          {effectiveTimerTask ? (
             <ActiveTimer
               task={effectiveTimerTask}
               plannedMinutes={effectiveTimerPlannedMinutes}
@@ -267,15 +289,23 @@ export function TodayPage(props: {
               dateYmd={todayYmd}
               nowIso={nowIso}
               phase={effectiveTimerPhase}
+              activeSessionNotice={activeSessionNotice}
               onStart={() => {
-                setReadyTaskId(null);
+                if (!effectiveTaskDayState?.scheduled && openTimerTaskId !== effectiveTimerTask.id) {
+                  onError(t('note.taskNotScheduledToday'));
+                  return;
+                }
+                setSelectedTaskId(null);
                 onStartTimer(effectiveTimerTask);
               }}
               onPause={() => onPauseTimer(effectiveTimerTask)}
               onResume={() => onResumeTimer(effectiveTimerTask)}
-              onFinish={() => onFinishTimer(effectiveTimerTask)}
+              onFinish={() => {
+                setSelectedTaskId(null);
+                onFinishTimer(effectiveTimerTask);
+              }}
               onBackToPlan={() => {
-                setReadyTaskId(null);
+                setSelectedTaskId(null);
                 if (activeTimerTask != null) {
                   onBackToPlan();
                 }
@@ -287,40 +317,43 @@ export function TodayPage(props: {
                   date: todayYmd,
                   planId: effectiveTaskDayState?.planId ?? undefined,
                   durationMinutes: minutes,
+                  clearToNoTarget: minutes === null,
                 })
               }
             />
-          </div>
-        )}
-
-        <section
-          aria-label={t('task.todayTasks')}
-          className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-          <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--surface-base)] px-4">
-            <h2 className="text-xs font-semibold text-[var(--text-secondary)]">
-              {t('task.todayTasks')}
-            </h2>
-            <div className="flex items-center gap-2">
-              {effectiveTimerTask == null && nextExecutableTask != null && (
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  onClick={() => setReadyTaskId(nextExecutableTask.id)}>
-                  <Clock size={12} aria-hidden="true" />
-                  {t('timer.prepareTimer')}
-                </Button>
-              )}
-              <span className="tabular-nums text-xs text-[var(--text-muted)]">
-                {todayTasks.length} {t('task.plansToday')}
-              </span>
-              <Button variant="ghost" size="xs" onClick={onAddPlan}>
-                <Plus size={13} aria-hidden="true" />
+          ) : (
+            <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 py-12 text-center">
+              <p className="text-sm font-medium text-[var(--text-primary)]">
+                {t('task.noTasksScheduledToday')}
+              </p>
+              <Button variant="secondary" size="sm" onClick={onAddPlan}>
+                <Plus size={14} aria-hidden="true" />
                 {t('plan.oneOff.add')}
               </Button>
             </div>
+          )}
+        </div>
+
+        {/* Compact Today tasks + secondary daily life strip */}
+        <section
+          aria-label={t('task.todayTasks')}
+          className="flex min-w-0 flex-1 flex-col min-[960px]:min-h-0 min-[960px]:overflow-hidden">
+          <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--surface-base)] px-3.5">
+            <div className="flex items-baseline gap-2">
+              <h2 className="text-xs font-semibold text-[var(--text-secondary)]">
+                {t('task.todayTasks')}
+              </h2>
+              <span className="tabular-nums text-[11px] text-[var(--text-muted)]">
+                {todayTasks.length} {t('task.plansToday')}
+              </span>
+            </div>
+            <Button variant="ghost" size="xs" onClick={onAddPlan}>
+              <Plus size={13} aria-hidden="true" />
+              {t('plan.oneOff.add')}
+            </Button>
           </div>
 
-          <div className="scroll-region min-h-0 flex-1 overflow-y-auto">
+          <div className="scroll-region flex-1 min-[960px]:min-h-0 min-[960px]:overflow-y-auto">
             <TaskList
               variant="today"
               tasks={todayTasks}
@@ -331,6 +364,14 @@ export function TodayPage(props: {
               nowIso={nowIso}
               runningTaskId={runningTaskId}
               openTimerTaskId={openTimerTaskId}
+              selectedTaskId={effectiveTimerTask?.id ?? null}
+              onSelectTask={(task) => {
+                if (activeTimerTask != null && task.id === activeTimerTask.id) {
+                  setSelectedTaskId(null);
+                } else {
+                  setSelectedTaskId(task.id);
+                }
+              }}
               getMemoText={getMemoText}
               onSaveMemo={onSaveMemo}
               onToggleToday={onToggleToday}
@@ -340,7 +381,7 @@ export function TodayPage(props: {
               onRestorePlan={onRestorePlan}
               onArchive={onArchive}
               onStartTimer={(task) => {
-                setReadyTaskId(null);
+                setSelectedTaskId(null);
                 onStartTimer(task);
               }}
               onStopTimer={onStopTimer}
@@ -348,12 +389,74 @@ export function TodayPage(props: {
               onError={onError}
               taskDayStates={taskDayStates}
               targetReachedTaskIds={targetReachedTaskIds}
-              isExecutionFocused={Boolean(effectiveTimerTask)}
+              isExecutionFocused={Boolean(openTimerTaskId)}
               emptyMessage={t('task.noTasksScheduledToday')}
             />
-            <ReadingSection date={todayYmd} onError={onError} />
-            <JournalSection key={todayYmd} date={todayYmd} onError={onError} />
-            <ReminderSection date={todayYmd} onError={onError} />
+          </div>
+
+          {/* Secondary daily-life controls: accessible yet visually restrained */}
+          <div className="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--surface-subtle)]">
+            <div
+              className="flex items-center gap-1 px-3 py-1.5"
+              role="group"
+              aria-label={t('review.dailyContext')}>
+              <button
+                type="button"
+                aria-expanded={secondarySurface === 'reading'}
+                onClick={() => toggleSecondary('reading')}
+                className={clsx(
+                  'inline-flex items-center gap-1.5 rounded px-2 py-1 text-xs transition-colors motion-reduce:transition-none',
+                  secondarySurface === 'reading'
+                    ? 'bg-[var(--surface-active)] font-medium text-[var(--text-primary)]'
+                    : 'text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-secondary)]',
+                )}>
+                <BookOpen size={13} aria-hidden="true" />
+                {t('reading.title')}
+              </button>
+              <button
+                type="button"
+                aria-expanded={secondarySurface === 'journal'}
+                onClick={() => toggleSecondary('journal')}
+                className={clsx(
+                  'inline-flex items-center gap-1.5 rounded px-2 py-1 text-xs transition-colors motion-reduce:transition-none',
+                  secondarySurface === 'journal'
+                    ? 'bg-[var(--surface-active)] font-medium text-[var(--text-primary)]'
+                    : 'text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-secondary)]',
+                )}>
+                <NotebookPen size={13} aria-hidden="true" />
+                {t('journal.title')}
+              </button>
+              <button
+                type="button"
+                aria-expanded={secondarySurface === 'reminder'}
+                onClick={() => toggleSecondary('reminder')}
+                className={clsx(
+                  'inline-flex items-center gap-1.5 rounded px-2 py-1 text-xs transition-colors motion-reduce:transition-none',
+                  secondarySurface === 'reminder'
+                    ? 'bg-[var(--surface-active)] font-medium text-[var(--text-primary)]'
+                    : 'text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-secondary)]',
+                )}>
+                <AlarmClock size={13} aria-hidden="true" />
+                {t('reminder.title')}
+              </button>
+            </div>
+
+            <div
+              className={clsx(
+                'scroll-region max-h-60 overflow-y-auto bg-[var(--surface-base)]',
+                secondarySurface == null && 'hidden',
+              )}
+              hidden={secondarySurface == null}>
+              <div hidden={secondarySurface !== 'reading'}>
+                <ReadingSection date={todayYmd} onError={onError} />
+              </div>
+              <div hidden={secondarySurface !== 'journal'}>
+                <JournalSection key={todayYmd} date={todayYmd} onError={onError} />
+              </div>
+              <div hidden={secondarySurface !== 'reminder'}>
+                <ReminderSection date={todayYmd} onError={onError} />
+              </div>
+            </div>
           </div>
         </section>
       </div>

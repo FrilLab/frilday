@@ -14,6 +14,7 @@ pub mod reading;
 pub mod reminder;
 pub mod review;
 pub mod routine;
+pub mod routine_analytics;
 pub mod schedule;
 pub mod session;
 pub mod source;
@@ -46,6 +47,12 @@ pub use review::{
     review_for_week,
 };
 pub use routine::{Routine, RoutineError};
+pub use routine_analytics::{
+    AverageBasis, AverageMetric, NOMINAL_DAY_MINUTES, RoutineAnalytics, RoutineAnalyticsPeriod,
+    RoutineAnalyticsPeriodKind, RoutineAnalyticsSummary, RoutineAverages, RoutineComparisonItem,
+    RoutineDayPoint, RoutineDayStatus, RoutinePeriodDelta, RoutineTrendBucket, RoutinesComparison,
+    analyze_routine, compare_routines_for_range,
+};
 pub use schedule::{
     CustomSchedule, ScheduleError, ScheduleRule, completed_dates_between, effective_start_on,
     eligible_dates_between, is_eligible_on, visible_dates_between,
@@ -415,12 +422,12 @@ mod tests {
         );
 
         plan.set_duration_override(Some(PlannedDuration::from_minutes(45).unwrap()));
-        assert_eq!(plan.planned_duration().minutes(), 45);
+        assert_eq!(plan.planned_duration().unwrap().minutes(), 45);
         plan.move_to(moved_date);
         assert_eq!(plan.effective_date(), moved_date);
         plan.skip();
         assert!(!plan.is_executable());
-        assert_eq!(routine.planned_duration().minutes(), 30);
+        assert_eq!(routine.planned_duration().unwrap().minutes(), 30);
     }
 
     #[test]

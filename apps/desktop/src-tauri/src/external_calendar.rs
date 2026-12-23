@@ -168,12 +168,14 @@ pub fn reconcile_external_plans_in_window(
             let has_history = current.has_history(completions, sessions);
             current.mark_source_available();
             if !has_history {
-                current.refresh_external_snapshot_with_title(
-                    incoming_plan.date(),
-                    incoming_plan.baseline_duration(),
-                    incoming_plan.title().map(str::to_owned),
-                    incoming_plan.scheduled_minute(),
-                );
+                if let Some(baseline) = incoming_plan.baseline_duration() {
+                    current.refresh_external_snapshot_with_title(
+                        incoming_plan.date(),
+                        baseline,
+                        incoming_plan.title().map(str::to_owned),
+                        incoming_plan.scheduled_minute(),
+                    );
+                }
             }
         } else {
             next.push(incoming_plan);
@@ -281,12 +283,14 @@ pub fn reconcile_external_plans_with_changes(
                 let has_history = current.has_history(completions, sessions);
                 current.mark_source_available();
                 if !has_history {
-                    current.refresh_external_snapshot_with_title(
-                        incoming_plan.date(),
-                        incoming_plan.baseline_duration(),
-                        incoming_plan.title().map(str::to_owned),
-                        incoming_plan.scheduled_minute(),
-                    );
+                    if let Some(baseline) = incoming_plan.baseline_duration() {
+                        current.refresh_external_snapshot_with_title(
+                            incoming_plan.date(),
+                            baseline,
+                            incoming_plan.title().map(str::to_owned),
+                            incoming_plan.scheduled_minute(),
+                        );
+                    }
                 }
             } else {
                 next.push(incoming_plan);
@@ -487,8 +491,13 @@ fn plan_from_record(record: &PlanRecord) -> Result<Plan, String> {
         }
         other => return Err(format!("unknown Plan source kind: {other}")),
     };
-    let baseline = PlannedDuration::from_minutes(record.baseline_duration_minutes)
-        .ok_or_else(|| "external Plan duration must be positive".to_owned())?;
+    let baseline = record
+        .baseline_duration_minutes
+        .map(|minutes| {
+            PlannedDuration::from_minutes(minutes)
+                .ok_or_else(|| "external Plan duration must be positive".to_owned())
+        })
+        .transpose()?;
     let override_duration = record
         .duration_override_minutes
         .map(|minutes| {
@@ -555,7 +564,7 @@ fn plan_to_record(plan: &Plan) -> Result<PlanRecord, String> {
         routine_id: plan.routine_id().map(ToString::to_string),
         title: plan.title().map(str::to_owned),
         date: plan.date().to_string(),
-        baseline_duration_minutes: plan.baseline_duration().minutes(),
+        baseline_duration_minutes: plan.baseline_duration().map(PlannedDuration::minutes),
         duration_override_minutes: plan.duration_override().map(PlannedDuration::minutes),
         scheduled_minute: plan.scheduled_minute(),
         status: status.to_owned(),
@@ -616,7 +625,7 @@ mod tests {
             reconciled[0].date(),
             LocalDate::parse("2026-01-06").unwrap()
         );
-        assert_eq!(reconciled[0].baseline_duration().minutes(), 45);
+        assert_eq!(reconciled[0].baseline_duration().unwrap().minutes(), 45);
         assert_eq!(reconciled[0].title(), Some("Updated study"));
         assert!(reconciled[0].source().is_available());
     }
@@ -803,7 +812,7 @@ mod tests {
         assert_eq!(first, second);
         assert_eq!(second.len(), 1);
         assert_eq!(second[0].title.as_deref(), Some("Rust study"));
-        assert_eq!(second[0].baseline_duration_minutes, 90);
+        assert_eq!(second[0].baseline_duration_minutes, Some(90));
     }
 
     #[test]
@@ -844,7 +853,7 @@ mod tests {
         .unwrap();
 
         assert_eq!(reconciled[0].date, "2026-01-05");
-        assert_eq!(reconciled[0].baseline_duration_minutes, 30);
+        assert_eq!(reconciled[0].baseline_duration_minutes, Some(30));
         assert_eq!(reconciled[0].title.as_deref(), Some("Rust study"));
     }
 }

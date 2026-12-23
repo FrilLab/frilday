@@ -18,14 +18,17 @@ interface TaskListProps {
   nowIso: string;
   runningTaskId: string | null;
   openTimerTaskId: string | null;
+  selectedTaskId?: string | null;
   getMemoText?: (taskId: string, date: string) => string;
   variant: 'today' | 'manage';
+  onSelectTask?: (task: Task) => void;
   onToggleToday: (task: Task) => void;
   onSetPlanDuration?: (input: {
     taskId: string;
     date: string;
     planId?: string;
     durationMinutes: number | null;
+    clearToNoTarget?: boolean;
   }) => void;
   onSkipPlan?: (input: { taskId: string; date: string }) => void;
   onRestorePlan?: (input: {
@@ -38,12 +41,13 @@ interface TaskListProps {
   onSaveMemo?: (input: { taskId: string; date: string; text: string }) => void;
   onEditTask?: (task: Task) => void;
   onEditOneOff?: (planId: string) => void;
+  onOpenRoutineAnalytics?: (taskId: string) => void;
   onUpdateTaskMeta?: (input: {
     taskId: string;
     title: string;
     description: string;
     category: Task['category'];
-    durationMinutes: number;
+    durationMinutes: number | null;
     scheduledMinute: number | null;
     startYmd: string | null;
     completionLimit: number | null;
@@ -66,7 +70,7 @@ export function TaskList(props: TaskListProps) {
 
   if (tasks.length === 0) {
     return (
-      <div className="flex items-center justify-center px-4 py-12 text-center text-xs text-[var(--text-muted)]">
+      <div className="flex items-center justify-center px-4 py-10 text-center text-xs text-[var(--text-muted)]">
         {props.emptyMessage ?? t('task.noTasks')}
       </div>
     );
@@ -86,7 +90,9 @@ export function TaskList(props: TaskListProps) {
           nowIso={props.nowIso}
           runningTaskId={props.runningTaskId}
           openTimerTaskId={props.openTimerTaskId}
+          selectedTaskId={props.selectedTaskId}
           variant={props.variant}
+          onSelectTask={props.onSelectTask}
           onToggleToday={props.onToggleToday}
           onSetPlanDuration={props.onSetPlanDuration}
           onSkipPlan={props.onSkipPlan}
@@ -96,6 +102,7 @@ export function TaskList(props: TaskListProps) {
           onSaveMemo={props.onSaveMemo}
           onEditTask={props.onEditTask}
           onEditOneOff={props.onEditOneOff}
+          onOpenRoutineAnalytics={props.onOpenRoutineAnalytics}
           onStartTimer={props.onStartTimer}
           onStopTimer={props.onStopTimer}
           onFinishTimer={props.onFinishTimer}

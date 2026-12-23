@@ -13,7 +13,11 @@ use crate::{
 pub struct ReviewTotals {
     planned_minutes: u64,
     actual_minutes: u64,
+    targeted_actual_minutes: u64,
+    untargeted_actual_minutes: u64,
     planned_occurrences: u64,
+    targeted_planned_occurrences: u64,
+    open_ended_occurrences: u64,
     completed_occurrences: u64,
     unplanned_actual_minutes: u64,
 }
@@ -27,19 +31,47 @@ impl ReviewTotals {
         self.actual_minutes
     }
 
+    /// Actual tracked minutes attributable to executable Plans that had an
+    /// explicit planned target duration.
+    pub const fn targeted_actual_minutes(self) -> u64 {
+        self.targeted_actual_minutes
+    }
+
+    /// Actual tracked minutes attributable to executable open-ended Plans
+    /// (activities explicitly marked with no target duration).
+    pub const fn untargeted_actual_minutes(self) -> u64 {
+        self.untargeted_actual_minutes
+    }
+
     pub fn variance_minutes(self) -> i128 {
         i128::from(self.actual_minutes) - i128::from(self.planned_minutes)
     }
 
+    /// Plan-fulfillment variance comparing only targeted actual time against
+    /// planned target time, excluding open-ended (no-target) activities.
+    pub fn targeted_variance_minutes(self) -> Option<i128> {
+        (self.planned_minutes > 0)
+            .then(|| i128::from(self.targeted_actual_minutes) - i128::from(self.planned_minutes))
+    }
+
     /// Returns `None` when there is no positive planned duration. Otherwise
-    /// the ratio is the uncapped `actual / planned` value, so overtime is
-    /// represented as a value greater than `1.0`.
+    /// compares targeted actual minutes against planned minutes so open-ended
+    /// activities never inflate target attainment.
     pub fn execution_ratio(self) -> Option<f64> {
-        (self.planned_minutes > 0).then(|| self.actual_minutes as f64 / self.planned_minutes as f64)
+        (self.planned_minutes > 0)
+            .then(|| self.targeted_actual_minutes as f64 / self.planned_minutes as f64)
     }
 
     pub const fn planned_occurrences(self) -> u64 {
         self.planned_occurrences
+    }
+
+    pub const fn targeted_planned_occurrences(self) -> u64 {
+        self.targeted_planned_occurrences
+    }
+
+    pub const fn open_ended_occurrences(self) -> u64 {
+        self.open_ended_occurrences
     }
 
     pub const fn completed_occurrences(self) -> u64 {
@@ -51,21 +83,43 @@ impl ReviewTotals {
     }
 
     fn add_plan(&mut self, plan: &Plan, completed: bool) {
-        self.planned_minutes = self
-            .planned_minutes
-            .saturating_add(u64::from(plan.planned_duration().minutes()));
+        if let Some(duration) = plan.planned_duration() {
+            self.planned_minutes = self
+                .planned_minutes
+                .saturating_add(u64::from(duration.minutes()));
+            self.targeted_planned_occurrences = self.targeted_planned_occurrences.saturating_add(1);
+        } else {
+            self.open_ended_occurrences = self.open_ended_occurrences.saturating_add(1);
+        }
         self.planned_occurrences = self.planned_occurrences.saturating_add(1);
         if completed {
             self.completed_occurrences = self.completed_occurrences.saturating_add(1);
         }
     }
 
-    fn add_actual(&mut self, minutes: u64, unplanned: bool) {
+    fn add_actual(&mut self, minutes: u64, kind: ActualSessionKind) {
         self.actual_minutes = self.actual_minutes.saturating_add(minutes);
-        if unplanned {
-            self.unplanned_actual_minutes = self.unplanned_actual_minutes.saturating_add(minutes);
+        match kind {
+            ActualSessionKind::Targeted => {
+                self.targeted_actual_minutes = self.targeted_actual_minutes.saturating_add(minutes);
+            }
+            ActualSessionKind::OpenEnded => {
+                self.untargeted_actual_minutes =
+                    self.untargeted_actual_minutes.saturating_add(minutes);
+            }
+            ActualSessionKind::Unplanned => {
+                self.unplanned_actual_minutes =
+                    self.unplanned_actual_minutes.saturating_add(minutes);
+            }
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ActualSessionKind {
+    Targeted,
+    OpenEnded,
+    Unplanned,
 }
 
 /// Metrics for one known Routine in a review period.
@@ -294,29 +348,38 @@ pub fn review_for_range(
                         .position(|state| state.plans.iter().any(|plan| plan.id() == plan_id))
                 })
             });
-        let assigned_to_routine_plan = states.iter().any(|state| {
+        let matched_routine_plan = states.iter().find_map(|state| {
             state
                 .plans
                 .iter()
-                .any(|plan| plan.is_executable() && plan_matches_session(plan, session))
+                .find(|plan| plan.is_executable() && plan_matches_session(plan, session))
         });
-        let assigned_to_external_plan = external_plans
+        let matched_external_plan = external_plans
             .iter()
-            .any(|(plan, _)| plan_matches_session(plan, session));
-        let assigned = assigned_to_routine_plan || assigned_to_external_plan;
+            .find_map(|(plan, _)| plan_matches_session(plan, session).then_some(*plan));
+        let day_kind = match matched_routine_plan.or(matched_external_plan) {
+            Some(plan) if plan.has_target_duration() => ActualSessionKind::Targeted,
+            Some(_) => ActualSessionKind::OpenEnded,
+            None => ActualSessionKind::Unplanned,
+        };
 
-        days[day_index].totals.add_actual(actual_minutes, !assigned);
+        days[day_index].totals.add_actual(actual_minutes, day_kind);
         if let Some(routine_index) = routine_index {
-            let routine_assigned = states[routine_index]
+            let matched = states[routine_index]
                 .plans
                 .iter()
-                .any(|plan| plan.is_executable() && plan_matches_session(plan, session));
+                .find(|plan| plan.is_executable() && plan_matches_session(plan, session));
+            let routine_kind = match matched {
+                Some(plan) if plan.has_target_duration() => ActualSessionKind::Targeted,
+                Some(_) => ActualSessionKind::OpenEnded,
+                None => ActualSessionKind::Unplanned,
+            };
             states[routine_index]
                 .totals
-                .add_actual(actual_minutes, !routine_assigned);
+                .add_actual(actual_minutes, routine_kind);
             days[day_index].routines[routine_index]
                 .totals
-                .add_actual(actual_minutes, !routine_assigned);
+                .add_actual(actual_minutes, routine_kind);
         }
     }
 
@@ -352,9 +415,21 @@ impl ReviewTotals {
     fn merge(&mut self, other: Self) {
         self.planned_minutes = self.planned_minutes.saturating_add(other.planned_minutes);
         self.actual_minutes = self.actual_minutes.saturating_add(other.actual_minutes);
+        self.targeted_actual_minutes = self
+            .targeted_actual_minutes
+            .saturating_add(other.targeted_actual_minutes);
+        self.untargeted_actual_minutes = self
+            .untargeted_actual_minutes
+            .saturating_add(other.untargeted_actual_minutes);
         self.planned_occurrences = self
             .planned_occurrences
             .saturating_add(other.planned_occurrences);
+        self.targeted_planned_occurrences = self
+            .targeted_planned_occurrences
+            .saturating_add(other.targeted_planned_occurrences);
+        self.open_ended_occurrences = self
+            .open_ended_occurrences
+            .saturating_add(other.open_ended_occurrences);
         self.completed_occurrences = self
             .completed_occurrences
             .saturating_add(other.completed_occurrences);
@@ -696,5 +771,78 @@ mod tests {
         assert_eq!(review.totals(), ReviewTotals::default());
         assert_eq!(review.routines().len(), 1);
         assert_eq!(Weekday::Tue, start.weekday());
+    }
+
+    #[test]
+    fn review_distinguishes_targeted_and_open_ended_actual_time_without_inflating_attainment() {
+        let targeted = routine("routine:targeted", 60);
+        let open_ended = Routine::new(
+            RoutineId::new("routine:open").unwrap(),
+            "Free Play",
+            "",
+            None,
+            ScheduleRule::Daily,
+            Timestamp::from_unix_seconds(1_767_225_600),
+        )
+        .unwrap();
+        let monday = LocalDate::parse("2026-01-05").unwrap();
+        let open_one_off = Plan::from_persisted_with_source_and_title(
+            PlanId::new("one-off:open").unwrap(),
+            None,
+            Some("Gaming".to_owned()),
+            monday,
+            None,
+            None,
+            crate::PlanStatus::Planned,
+            crate::PlanSource::Local,
+        )
+        .unwrap();
+
+        let sessions = vec![
+            finished_session(
+                "s-targeted",
+                Some(targeted.id().clone()),
+                Some(Plan::id_for_routine(targeted.id(), monday)),
+                monday,
+                1_767_600_000,
+                30,
+            ),
+            finished_session(
+                "s-open-routine",
+                Some(open_ended.id().clone()),
+                Some(Plan::id_for_routine(open_ended.id(), monday)),
+                monday,
+                1_767_605_000,
+                45,
+            ),
+            finished_session(
+                "s-open-oneoff",
+                None,
+                Some(open_one_off.id().clone()),
+                monday,
+                1_767_610_000,
+                60,
+            ),
+        ];
+
+        let day = review_for_date(
+            &[target(&targeted, monday), target(&open_ended, monday)],
+            &[open_one_off],
+            &[],
+            &sessions,
+            monday,
+            Timestamp::from_unix_seconds(1_767_620_000),
+        );
+        let totals = day.totals();
+        assert_eq!(totals.planned_minutes(), 60);
+        assert_eq!(totals.actual_minutes(), 135); // 30 + 45 + 60
+        assert_eq!(totals.targeted_actual_minutes(), 30);
+        assert_eq!(totals.untargeted_actual_minutes(), 105);
+        assert_eq!(totals.unplanned_actual_minutes(), 0);
+        assert_eq!(totals.targeted_planned_occurrences(), 1);
+        assert_eq!(totals.open_ended_occurrences(), 2);
+        // Fulfillment ratio compares ONLY targeted actual (30) vs planned (60) = 0.5, NOT 135/60!
+        assert_eq!(totals.execution_ratio(), Some(0.5));
+        assert_eq!(totals.targeted_variance_minutes(), Some(-30));
     }
 }

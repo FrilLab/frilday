@@ -48,7 +48,7 @@ export function createTaskEntity(args: {
   description?: string; // (role: persistent description, type: string | undefined)
   category: Category; // (role: schedule category, type: Category)
   customDays?: DayOfWeek[]; // (role: custom days, type: DayOfWeek[] | undefined)
-  durationMinutes: number; // (role: planned minutes, type: number)
+  durationMinutes: number | null; // (role: planned minutes or null when open-ended, type: number | null)
   scheduledMinute?: number | null; // (role: default time of day, type: minutes after midnight | null)
   startYmd?: string | null; // (role: first eligible date YYYY-MM-DD, type: string | null | undefined)
   completionLimit?: number | null; // (role: completion limit, type: number | null | undefined)
@@ -75,13 +75,19 @@ export function createTaskEntity(args: {
     throw new Error('Created date must be a valid timestamp.');
   }
 
-  const durationMinutes = Number(args.durationMinutes);
-  if (
-    !Number.isInteger(durationMinutes) ||
-    durationMinutes < 1 ||
-    durationMinutes > 720
-  ) {
-    throw new Error('Default planned duration must be a whole number from 1 to 720 minutes.');
+  let durationMinutes: number | null = null;
+  if (args.durationMinutes !== null) {
+    const parsedDuration = Number(args.durationMinutes);
+    if (
+      !Number.isInteger(parsedDuration) ||
+      parsedDuration < 1 ||
+      parsedDuration > 720
+    ) {
+      throw new Error(
+        'Default planned duration must be a whole number from 1 to 720 minutes.',
+      );
+    }
+    durationMinutes = parsedDuration;
   }
 
   const scheduledMinute = args.scheduledMinute ?? null;
