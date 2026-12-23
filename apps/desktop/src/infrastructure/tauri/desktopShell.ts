@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { TimeEntry } from '../../shared/types';
+import { hasBackend, invokeBackend } from '../backend';
 import { isTauri } from './runtime';
 
 export const EVENT_SESSION_STATE_CHANGED = 'frilday://session-state-changed';
@@ -245,10 +246,10 @@ export async function startDesktopSession(input: {
   dateYmd: string;
   startedAt: string;
 }): Promise<DesktopSessionMutationOutput> {
-  if (!isTauri()) {
-    throw new Error('Desktop session authority requires the Tauri runtime.');
+  if (!hasBackend()) {
+    throw new Error('Timer changes need FrilDay storage, which is unavailable in this runtime.');
   }
-  return invoke<DesktopSessionMutationOutput>('desktop_session_start', {
+  return invokeBackend<DesktopSessionMutationOutput>('desktop_session_start', {
     request: {
       sessionId: input.sessionId,
       taskId: input.taskId,
@@ -264,10 +265,10 @@ export async function pauseDesktopSession(input?: {
   dateYmd?: string;
   timestampIso?: string;
 }): Promise<DesktopSessionMutationOutput> {
-  if (!isTauri()) {
-    throw new Error('Desktop session authority requires the Tauri runtime.');
+  if (!hasBackend()) {
+    throw new Error('Timer changes need FrilDay storage, which is unavailable in this runtime.');
   }
-  return invoke<DesktopSessionMutationOutput>('desktop_session_pause', {
+  return invokeBackend<DesktopSessionMutationOutput>('desktop_session_pause', {
     request: {
       taskId: input?.taskId ?? null,
       dateYmd: input?.dateYmd ?? null,
@@ -281,10 +282,10 @@ export async function resumeDesktopSession(input?: {
   dateYmd?: string;
   timestampIso?: string;
 }): Promise<DesktopSessionMutationOutput> {
-  if (!isTauri()) {
-    throw new Error('Desktop session authority requires the Tauri runtime.');
+  if (!hasBackend()) {
+    throw new Error('Timer changes need FrilDay storage, which is unavailable in this runtime.');
   }
-  return invoke<DesktopSessionMutationOutput>('desktop_session_resume', {
+  return invokeBackend<DesktopSessionMutationOutput>('desktop_session_resume', {
     request: {
       taskId: input?.taskId ?? null,
       dateYmd: input?.dateYmd ?? null,
@@ -298,10 +299,10 @@ export async function finishDesktopSession(input?: {
   dateYmd?: string;
   timestampIso?: string;
 }): Promise<DesktopSessionMutationOutput> {
-  if (!isTauri()) {
-    throw new Error('Desktop session authority requires the Tauri runtime.');
+  if (!hasBackend()) {
+    throw new Error('Timer changes need FrilDay storage, which is unavailable in this runtime.');
   }
-  return invoke<DesktopSessionMutationOutput>('desktop_session_finish', {
+  return invokeBackend<DesktopSessionMutationOutput>('desktop_session_finish', {
     request: {
       taskId: input?.taskId ?? null,
       dateYmd: input?.dateYmd ?? null,

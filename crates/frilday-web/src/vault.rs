@@ -9,6 +9,7 @@ use frilday_contract::{
     backup::{self, EXPORTED_SETTING_KEYS},
     commands,
     records::*,
+    sessions::{self, SessionAction},
 };
 use frilday_core::{
     JournalEntryId, LocalDate, ReadingAcknowledgement, ReadingItemId, ReminderDueState, ReminderId,
@@ -165,12 +166,47 @@ fn run(state: &mut State, command: &str, payload: Value) -> Result<Value, String
         }
         "list_reminders_for_date" => reminders(state, &payload, false),
         "reconcile_today_reminders" => reminders(state, &payload, true),
+        "desktop_session_start" => {
+            let request = arg(&payload, "request")?;
+            apply_session(state, |data| sessions::start(data, &request))
+        }
+        "desktop_session_pause" => control_session(state, SessionAction::Pause, &payload),
+        "desktop_session_resume" => control_session(state, SessionAction::Resume, &payload),
+        "desktop_session_finish" => control_session(state, SessionAction::Finish, &payload),
         "claim_timer_target_notification" => {
             let session_id: String = arg(&payload, "sessionId")?;
             out(state.timer_target_notifications.insert(session_id))
         }
         _ => mutate(state, command, &payload).map(|()| Value::Null),
     }
+}
+
+fn control_session(
+    state: &mut State,
+    action: SessionAction,
+    payload: &Value,
+) -> Result<Value, String> {
+    let request: sessions::DesktopSessionControlRequest = arg(payload, "request")?;
+    let now = request
+        .timestamp_iso
+        .clone()
+        .ok_or("The time of the change is missing")?;
+    apply_session(state, |data| {
+        sessions::control(data, action, &request, &now)
+    })
+}
+
+/// Timer changes start from the stored Sessions, never from a list a window
+/// sends, so a window that fell behind cannot undo newer time.
+fn apply_session(
+    state: &mut State,
+    change: impl FnOnce(AppData) -> Result<sessions::DesktopSessionMutationOutput, String>,
+) -> Result<Value, String> {
+    let output = change(sorted(state.data.clone()))?;
+    if output.changed {
+        state.data.time_entries.clone_from(&output.time_entries);
+    }
+    out(output)
 }
 
 fn mutate(state: &mut State, command: &str, payload: &Value) -> Result<(), String> {
@@ -249,23 +285,6 @@ fn mutate(state: &mut State, command: &str, payload: &Value) -> Result<(), Strin
                 });
             }
         }
-        "save_time_entries" => {
-            let entries: Vec<TimeEntryRecord> = arg(payload, "entries")?;
-            for entry in entries {
-                parse_date(&entry.date)?;
-                let id = entry.id.clone();
-                upsert(&mut data.time_entries, entry, |item| item.id == id);
-            }
-            if data
-                .time_entries
-                .iter()
-                .filter(|entry| entry.ended_at.is_none())
-                .count()
-                > 1
-            {
-                return Err("Another session is already in progress".to_owned());
-            }
-        }
         "save_task_daily_memo" => {
             let memo: TaskDailyMemoRecord = arg(payload, "memo")?;
             parse_date(&memo.date)?;
@@ -305,10 +324,17 @@ fn mutate(state: &mut State, command: &str, payload: &Value) -> Result<(), Strin
         }
         "save_reminder_schedule" => {
             let schedule: ReminderScheduleRecord = arg(payload, "schedule")?;
+            let date: String = arg(payload, "date")?;
+            let current_minute: u16 = arg(payload, "currentMinuteOfDay")?;
+            parse_date(&date)?;
             save_reminder_schedule(data, &schedule)?;
+            // While its time is still ahead today, an earlier outcome today
+            // must not silence it. Other days keep their history.
+            let reopened = schedule.is_enabled && schedule.minute_of_day > current_minute;
             data.reminder_occurrences.retain(|item| {
                 item.schedule_id != schedule.id
-                    || !matches!(item.status.as_str(), "scheduled" | "claimed")
+                    || !(matches!(item.status.as_str(), "scheduled" | "claimed")
+                        || reopened && item.date == date)
             });
         }
         "cancel_reminder_schedule" => cancel_reminder(data, arg(payload, "request")?)?,
@@ -725,15 +751,18 @@ mod tests {
         })
     }
 
-    fn entry(id: &str, ended: Option<&str>, paused: Option<&str>) -> Value {
-        json!({
-            "id": id, "taskId": "one-off:1", "planId": "one-off:1", "date": "2026-12-24",
-            "startedAt": "2026-12-24T10:00:00.000Z", "endedAt": ended, "pausedAt": paused,
-            "activeStartedAt": if ended.is_none() && paused.is_none() {
-                Some("2026-12-24T10:00:00.000Z")
-            } else { None },
-            "accumulatedMillis": 0, "minutes": 0
-        })
+    fn start(id: &str, time: &str) -> Value {
+        json!({ "request": {
+            "sessionId": id, "taskId": "one-off:1", "planId": "one-off:1",
+            "dateYmd": "2026-12-24", "startedAt": format!("2026-12-24T{time}:00.000Z")
+        }})
+    }
+
+    fn at(time: &str) -> Value {
+        json!({ "request": {
+            "taskId": "one-off:1", "dateYmd": "2026-12-24",
+            "timestampIso": format!("2026-12-24T{time}:00.000Z")
+        }})
     }
 
     #[test]
@@ -755,29 +784,47 @@ mod tests {
     #[test]
     fn a_failed_command_changes_nothing() {
         let mut vault = Vault::open(None).unwrap();
-        let both = json!({ "entries": [entry("a", None, None), entry("b", None, None)] });
-        assert!(call(&mut vault, "save_time_entries", both).is_err());
-        assert!(!vault.is_dirty());
         let mut untitled = plan();
         untitled["title"] = Value::Null;
         assert!(call(&mut vault, "save_plan", json!({ "plan": untitled })).is_err());
         assert!(call(&mut vault, "desktop_session_start", json!({})).is_err());
+        assert!(call(&mut vault, "save_time_entries", json!({ "entries": [] })).is_err());
+        assert!(!vault.is_dirty());
         let data = call(&mut vault, "load_app_data", json!({})).unwrap();
         assert_eq!(data["timeEntries"], json!([]));
         assert_eq!(data["plans"], json!([]));
     }
 
     #[test]
+    fn a_window_that_fell_behind_cannot_reopen_a_finished_session() {
+        let mut vault = Vault::open(None).unwrap();
+        call(&mut vault, "save_plan", json!({ "plan": plan() })).unwrap();
+        let started = call(&mut vault, "desktop_session_start", start("a", "10:00")).unwrap();
+        assert_eq!(started["snapshot"]["status"], "running");
+        let again = call(&mut vault, "desktop_session_start", start("b", "10:01")).unwrap();
+        assert_eq!(again["changed"], false);
+        call(&mut vault, "desktop_session_pause", at("10:10")).unwrap();
+        call(&mut vault, "desktop_session_resume", at("10:30")).unwrap();
+        let finished = call(&mut vault, "desktop_session_finish", at("10:40")).unwrap();
+        assert_eq!(finished["timeEntries"][0]["minutes"], 20);
+        vault.snapshot().unwrap();
+
+        // Another window still shows it running.
+        for command in ["pause", "resume", "finish"] {
+            let command = format!("desktop_session_{command}");
+            let late = call(&mut vault, &command, at("10:50")).unwrap();
+            assert_eq!(late["changed"], false);
+            assert_eq!(late["timeEntries"], finished["timeEntries"]);
+        }
+        assert!(!vault.is_dirty());
+    }
+
+    #[test]
     fn backup_moves_between_vaults_and_respects_the_active_timer() {
         let mut source = Vault::open(None).unwrap();
         call(&mut source, "save_plan", json!({ "plan": plan() })).unwrap();
-        let done = entry("a", Some("2026-12-24T11:00:00.000Z"), None);
-        call(
-            &mut source,
-            "save_time_entries",
-            json!({ "entries": [done] }),
-        )
-        .unwrap();
+        call(&mut source, "desktop_session_start", start("a", "10:00")).unwrap();
+        call(&mut source, "desktop_session_finish", at("11:00")).unwrap();
         let locale = json!({ "request": { "key": "locale", "value": "ko" } });
         call(&mut source, "set_setting", locale).unwrap();
         let theme = json!({ "request": { "key": "settings.appearance.theme", "value": "dark" } });
@@ -792,22 +839,11 @@ mod tests {
         assert!(!contents.contains("appearance"));
 
         let mut target = Vault::open(None).unwrap();
-        let paused = entry("b", None, Some("2026-12-24T10:05:00.000Z"));
-        call(
-            &mut target,
-            "save_time_entries",
-            json!({ "entries": [paused] }),
-        )
-        .unwrap();
+        call(&mut target, "desktop_session_start", start("b", "10:00")).unwrap();
+        call(&mut target, "desktop_session_pause", at("10:05")).unwrap();
         let restore = json!({ "contents": contents });
         assert!(call(&mut target, "restore_readable_backup", restore.clone()).is_err());
-        let ended = entry("b", Some("2026-12-24T10:05:00.000Z"), None);
-        call(
-            &mut target,
-            "save_time_entries",
-            json!({ "entries": [ended] }),
-        )
-        .unwrap();
+        call(&mut target, "desktop_session_finish", at("10:05")).unwrap();
         call(&mut target, "restore_readable_backup", restore).unwrap();
         assert_eq!(
             call(&mut target, "load_app_data", json!({})).unwrap(),
@@ -820,7 +856,7 @@ mod tests {
     #[test]
     fn a_due_reminder_is_claimed_once_and_a_late_one_is_missed() {
         let mut vault = Vault::open(None).unwrap();
-        let schedule = json!({ "schedule": {
+        let schedule = json!({ "date": "2026-12-24", "currentMinuteOfDay": 500, "schedule": {
             "id": "plan-reminder:one-off:1", "targetKind": "plan", "targetId": "one-off:1",
             "label": null, "startDate": "2026-12-24", "minuteOfDay": 540, "ruleKind": "once",
             "daysOfWeek": [], "isEnabled": true, "createdAtMillis": 0, "updatedAtMillis": 0
@@ -837,6 +873,17 @@ mod tests {
         );
         let again = call(&mut vault, "reconcile_today_reminders", at(541)).unwrap();
         assert_eq!(again[0]["shouldNotify"], false);
+
+        // Turned off and back on before its time, it is due again.
+        let mut toggled = Vault::open(None).unwrap();
+        call(&mut toggled, "save_reminder_schedule", schedule.clone()).unwrap();
+        call(&mut toggled, "reconcile_today_reminders", at(510)).unwrap();
+        let off = json!({ "request": {
+            "scheduleId": "plan-reminder:one-off:1", "date": "2026-12-24" } });
+        call(&mut toggled, "cancel_reminder_schedule", off).unwrap();
+        call(&mut toggled, "save_reminder_schedule", schedule.clone()).unwrap();
+        let due = call(&mut toggled, "reconcile_today_reminders", at(540)).unwrap();
+        assert_eq!(due[0]["shouldNotify"], true);
 
         let mut late = Vault::open(None).unwrap();
         call(&mut late, "save_reminder_schedule", schedule).unwrap();

@@ -260,7 +260,9 @@ Restore replaces, never merges:
 command names as the desktop adapter over an in-memory state. JavaScript stores
 that state in IndexedDB before a command resolves, so a change is never shown as
 saved when it is not. Tabs coordinate through a revision checked inside the
-write transaction. The service worker installs each build as a complete set and
+write transaction. Timer actions name an activity and a time; the shared contract
+applies them to the stored Session, as on desktop, so a window that fell behind
+cannot overwrite newer time. The service worker installs each build as a complete set and
 switches only when the person asks. See [the iPhone guide](IPHONE.md).
 
 ## Accountless device trust and recovery (approved direction, not implemented)
