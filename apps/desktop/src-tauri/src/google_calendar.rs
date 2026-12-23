@@ -439,6 +439,23 @@ async fn save_config(
     })
 }
 
+/// Drop incremental positions after stored Plans were replaced, so the next
+/// import rescans instead of assuming earlier events are still present. The
+/// account connection and calendar selection stay as they are.
+pub(crate) async fn forget_sync_positions(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+) -> Result<(), String> {
+    sqlx::query(
+        "UPDATE settings_kv SET value = json_remove(value, '$.syncStates')
+         WHERE key = ? AND json_valid(value)",
+    )
+    .bind(GOOGLE_CALENDAR_CONFIG_KEY)
+    .execute(&mut **transaction)
+    .await
+    .map(|_| ())
+    .map_err(|error| format!("Failed to reset calendar import state: {error}"))
+}
+
 fn view_state(
     config: GoogleCalendarConfig,
     token: Option<&StoredGoogleToken>,

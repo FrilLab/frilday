@@ -38,6 +38,7 @@ import {
   type DesktopCapabilities,
 } from '../../infrastructure/tauri/desktopShell';
 import { platformRuntime } from '../../infrastructure/platform';
+import { BackupSettings } from '../../features/backup/BackupSettings';
 import { Badge, Button, Input, Select } from '../../shared/ui';
 import {
   detectShortcutPlatform,
@@ -978,6 +979,10 @@ export function SettingsPage(props: {
                 </p>
               )}
             </div>
+          </SettingsSection>
+
+          <SettingsSection title={t('settings.sections.data')}>
+            <BackupSettings available={platformRuntime.isNativeDesktop()} />
           </SettingsSection>
 
           <SettingsSection title={t('settings.sections.desktop')}>

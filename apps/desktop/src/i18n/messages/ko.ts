@@ -494,9 +494,32 @@ export const ko = {
   },
 
   settings: {
+    backup: {
+      title: '백업 및 복원',
+      desc: '루틴, 계획, 측정 시간, 읽기, 저널, 알림을 파일 하나로 저장합니다.',
+      readableWarning: '파일은 암호화되지 않습니다. 파일을 여는 사람은 누구나 저널과 메모를 읽을 수 있습니다.',
+      export: '내보내기',
+      restore: '복원…',
+      exported: '저장 위치: {location}',
+      confirmTitle: '이 백업으로 모두 교체할까요?',
+      confirmBody: '{date} 백업입니다. 이 기기의 현재 FrilDay 데이터는 병합되지 않고 모두 교체됩니다. 교체 전에 현재 데이터의 사본을 보관합니다.',
+      confirmAction: '데이터 교체',
+      unresolved: '이미 삭제된 항목을 가리키는 기록이 {count}개 있습니다. 그대로 보존합니다.',
+      counts: {
+        routines: '루틴',
+        plans: '계획',
+        sessions: '세션',
+        completions: '완료',
+        notes: '메모',
+        readingItems: '읽기',
+        journalEntries: '저널',
+        reminders: '알림',
+      },
+    },
     sections: {
       appearance: '화면 및 언어',
       planning: '계획',
+      data: '데이터',
       desktop: '데스크톱',
       integrations: '연동',
     },

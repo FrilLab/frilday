@@ -28,6 +28,20 @@ export type PersistedAppData = {
   reminderOccurrences: ReminderOccurrence[];
 };
 
+export type BackupSummary = {
+  exportedAtMillis: number;
+  routines: number;
+  plans: number;
+  sessions: number;
+  completions: number;
+  notes: number;
+  readingItems: number;
+  readingAcknowledgements: number;
+  journalEntries: number;
+  reminders: number;
+  unresolvedReferences: number;
+};
+
 type LegacyMigrationOutput = {
   imported: boolean;
   skippedExistingData: boolean;
@@ -228,7 +242,28 @@ async function setMigrationMarker(key: string, value: string): Promise<void> {
   });
 }
 
+async function exportReadableBackup(
+  fileName: string,
+  nowMillis: number,
+): Promise<{ path: string; summary: BackupSummary }> {
+  return invokePersistence('export_readable_backup', { fileName, nowMillis });
+}
+
+async function previewReadableBackup(contents: string): Promise<BackupSummary> {
+  return invokePersistence('preview_readable_backup', { contents });
+}
+
+async function restoreReadableBackup(
+  contents: string,
+  nowMillis: number,
+): Promise<{ safetyCopyPath: string }> {
+  return invokePersistence('restore_readable_backup', { contents, nowMillis });
+}
+
 export const appDb = {
+  exportReadableBackup,
+  previewReadableBackup,
+  restoreReadableBackup,
   init,
   load,
   importLegacy,

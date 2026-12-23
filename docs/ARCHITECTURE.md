@@ -229,6 +229,28 @@ See [ROADMAP.md](ROADMAP.md) for dependencies and validation gates and
 - Review: use existing core aggregates; daily records join by stable IDs/date
   without duplicating Session duration or creating opaque productivity scores.
 
+
+## Shared contract and readable backup
+
+`crates/frilday-contract` owns serialized record shapes, command logic over
+`frilday-core` and the readable backup format. It has no SQLite, Tauri or
+browser dependency. Clients supply storage and transport.
+
+A readable backup is versioned JSON holding every user-owned collection and the
+`locale`, timer notification and daily capacity settings. It is not encrypted;
+the UI says so before export. It never contains credentials, calendar connection
+state, device metadata or notification handles. It is separate from, and never a
+fallback for, the encrypted backup that waits for the key design review.
+
+Restore replaces, never merges:
+
+1. Validate format, version, every record, identities and uniqueness. References
+   to deleted records are legitimate history, so they are kept and reported.
+2. Refuse while any Session is unfinished. Exports refuse a running Session.
+3. Write a copy of the current database beside it and read that copy back.
+4. Replace all collections in one transaction and verify the counts. Any failure
+   rolls back. Calendar sync positions reset so the next import rescans.
+
 ## Accountless device trust and recovery (approved direction, not implemented)
 
 The local application does not require registration or an online identity.
