@@ -15,6 +15,8 @@ import { TaskForm } from '../src/features/task/components/TaskForm';
 import { OneOffPlanDialog } from '../src/features/plan/components/OneOffPlanDialog';
 import { TaskListItem } from '../src/features/task/components/TaskListItem';
 import { RoutineTrendChart } from '../src/features/review/components/RoutineTrendChart';
+import { useFrilDayStore } from '../src/app/store/useFrilDayStore';
+import { createRoutinePlan } from '../src/domain/plan/plan';
 import { LocaleContext } from '../src/i18n/context';
 import { translate } from '../src/i18n/translate';
 import type { Task, TimeEntry } from '../src/shared/types';
@@ -428,5 +430,51 @@ describe('flexible activities (optional planned duration)', () => {
         'review.excludedFromTarget',
       );
     }
+  });
+
+  test('rejects linking a routine onto a date that already has a moved plan destination', async () => {
+    const routine: Task = {
+      id: 'routine-focus',
+      title: 'Deep Focus',
+      description: '',
+      category: 'weekday',
+      daysOfWeek: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'],
+      durationMinutes: 30,
+      scheduledMinute: null,
+      startYmd: null,
+      completionLimit: null,
+      occurrenceLimit: null,
+      isActive: true,
+      createdAt: '2026-12-01T08:00:00.000Z',
+    };
+    const movedPlan = createRoutinePlan({
+      routineId: routine.id,
+      date: '2026-12-28',
+      baselineDurationMinutes: 30,
+      status: 'moved',
+      movedToYmd: '2026-12-27',
+    });
+
+    useFrilDayStore.setState({
+      tasks: [routine],
+      plans: [movedPlan],
+      completions: [],
+      timeEntries: [],
+      errorMsg: '',
+    });
+
+    const saved = await useFrilDayStore.getState().saveOneOffPlan({
+      linkedRoutineId: routine.id,
+      title: routine.title,
+      date: '2026-12-27',
+      durationMinutes: 90,
+      scheduledMinute: null,
+      remind: false,
+    });
+
+    expect(saved).toBe(false);
+    expect(useFrilDayStore.getState().plans).toHaveLength(1);
+    expect(useFrilDayStore.getState().plans[0]?.id).toBe(movedPlan.id);
+    expect(useFrilDayStore.getState().errorMsg).toContain('already has a plan');
   });
 });

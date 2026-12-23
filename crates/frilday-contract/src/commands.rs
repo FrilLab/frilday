@@ -949,7 +949,11 @@ fn routine_period_output(period: &RoutineAnalyticsPeriod) -> RoutineAnalyticsPer
         end_date: period.end_date().to_string(),
         observed_end_date: period.observed_end_date().map(|date| date.to_string()),
         summary: routine_summary_output(period.summary()),
-        points: period.points().iter().map(routine_day_point_output).collect(),
+        points: period
+            .points()
+            .iter()
+            .map(routine_day_point_output)
+            .collect(),
     }
 }
 
@@ -964,7 +968,9 @@ fn routine_analytics_to_output(analytics: &RoutineAnalytics) -> RoutineAnalytics
         routine_id: analytics.routine_id().to_string(),
         period_kind: period_kind.to_owned(),
         as_of_date: analytics.as_of_date().to_string(),
-        first_execution_date: analytics.first_execution_date().map(|date| date.to_string()),
+        first_execution_date: analytics
+            .first_execution_date()
+            .map(|date| date.to_string()),
         current: routine_period_output(analytics.current()),
         previous: analytics.previous().map(routine_period_output),
         comparison: analytics.comparison().map(routine_period_delta_output),

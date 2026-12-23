@@ -4197,7 +4197,11 @@ mod tests {
             assert_eq!(loaded.tasks.len(), 2);
             let legacy = loaded.tasks.iter().find(|t| t.id == "legacy-1").unwrap();
             assert_eq!(legacy.duration_minutes, Some(30));
-            let open = loaded.tasks.iter().find(|t| t.id == "open-routine").unwrap();
+            let open = loaded
+                .tasks
+                .iter()
+                .find(|t| t.id == "open-routine")
+                .unwrap();
             assert_eq!(open.duration_minutes, None);
             assert_eq!(loaded.plans.len(), 1);
             assert_eq!(loaded.plans[0].baseline_duration_minutes, None);

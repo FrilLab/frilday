@@ -746,7 +746,13 @@ pub fn analyze_routine(
                 let prev_start = start
                     .checked_add_days(-7)
                     .expect("previous week start stays in LocalDate range");
-                let prev_end = equivalent_previous_end(start, end, prev_start, prev_start.checked_add_days(6).expect("prev week end"), as_of_date);
+                let prev_end = equivalent_previous_end(
+                    start,
+                    end,
+                    prev_start,
+                    prev_start.checked_add_days(6).expect("prev week end"),
+                    as_of_date,
+                );
                 evaluate_period(
                     target,
                     persisted_plans,
@@ -1021,7 +1027,8 @@ fn compute_weekly_change(
     );
     let prev_start = week_start.checked_add_days(-7).ok()?;
     let prev_full_end = prev_start.checked_add_days(6).ok()?;
-    let prev_end = equivalent_previous_end(week_start, week_end, prev_start, prev_full_end, as_of_date);
+    let prev_end =
+        equivalent_previous_end(week_start, week_end, prev_start, prev_full_end, as_of_date);
     let prev = evaluate_period(
         target,
         persisted_plans,
@@ -1060,7 +1067,13 @@ fn compute_monthly_change(
     let prev_anchor = month_start.checked_add_months(-1).ok()?;
     let prev_start = prev_anchor.first_of_month();
     let prev_full_end = prev_anchor.last_of_month();
-    let prev_end = equivalent_previous_end(month_start, month_end, prev_start, prev_full_end, as_of_date);
+    let prev_end = equivalent_previous_end(
+        month_start,
+        month_end,
+        prev_start,
+        prev_full_end,
+        as_of_date,
+    );
     let prev = evaluate_period(
         target,
         persisted_plans,
@@ -1324,7 +1337,8 @@ fn evaluate_period(
         };
         let target_achieved = !is_future
             && is_scheduled_slot
-            && planned_minutes.is_some_and(|target_mins| target_mins > 0 && actual_minutes >= target_mins);
+            && planned_minutes
+                .is_some_and(|target_mins| target_mins > 0 && actual_minutes >= target_mins);
 
         let status = if is_future {
             RoutineDayStatus::Future
@@ -1347,8 +1361,8 @@ fn evaluate_period(
         };
 
         if !is_future {
-            overlapping_sessions_detected = overlapping_sessions_detected
-                .saturating_add(agg.overlapping_sessions_detected);
+            overlapping_sessions_detected =
+                overlapping_sessions_detected.saturating_add(agg.overlapping_sessions_detected);
             total_actual_minutes = total_actual_minutes.saturating_add(actual_minutes);
             scheduled_actual_minutes =
                 scheduled_actual_minutes.saturating_add(day_scheduled_actual);
@@ -1423,8 +1437,8 @@ fn evaluate_period(
     }
 
     let total_planned_opt = (targeted_scheduled_days > 0).then_some(total_planned_minutes);
-    let variance_minutes = total_planned_opt
-        .map(|planned| i128::from(targeted_actual_minutes) - i128::from(planned));
+    let variance_minutes =
+        total_planned_opt.map(|planned| i128::from(targeted_actual_minutes) - i128::from(planned));
     let time_attainment_ratio = total_planned_opt
         .filter(|&planned| planned > 0)
         .map(|planned| targeted_actual_minutes as f64 / planned as f64);
@@ -1620,10 +1634,38 @@ mod tests {
         let created = d("2026-01-01");
         // Full week: Mon 2026-01-05 .. Sun 2026-01-11
         let sessions = vec![
-            finished_session("s1", routine.id(), None, d("2026-01-05"), 1_767_600_000, 30 * 60),
-            finished_session("s2", routine.id(), None, d("2026-01-06"), 1_767_686_400, 60 * 60),
-            finished_session("s3", routine.id(), None, d("2026-01-08"), 1_767_859_200, 45 * 60),
-            finished_session("s4", routine.id(), None, d("2026-01-10"), 1_768_032_000, 15 * 60),
+            finished_session(
+                "s1",
+                routine.id(),
+                None,
+                d("2026-01-05"),
+                1_767_600_000,
+                30 * 60,
+            ),
+            finished_session(
+                "s2",
+                routine.id(),
+                None,
+                d("2026-01-06"),
+                1_767_686_400,
+                60 * 60,
+            ),
+            finished_session(
+                "s3",
+                routine.id(),
+                None,
+                d("2026-01-08"),
+                1_767_859_200,
+                45 * 60,
+            ),
+            finished_session(
+                "s4",
+                routine.id(),
+                None,
+                d("2026-01-10"),
+                1_768_032_000,
+                15 * 60,
+            ),
         ];
         // Total = 150m across 4 execution days, 7 scheduled days, 7 calendar days.
         let analytics = analyze_routine(
@@ -1683,12 +1725,33 @@ mod tests {
         let created = d("2026-01-01");
         let sessions = vec![
             // Mon (scheduled): 60m
-            finished_session("s-mon", routine.id(), None, d("2026-01-05"), 1_767_600_000, 60 * 60),
+            finished_session(
+                "s-mon",
+                routine.id(),
+                None,
+                d("2026-01-05"),
+                1_767_600_000,
+                60 * 60,
+            ),
             // Wed (scheduled): 30m
-            finished_session("s-wed", routine.id(), None, d("2026-01-07"), 1_767_772_800, 30 * 60),
+            finished_session(
+                "s-wed",
+                routine.id(),
+                None,
+                d("2026-01-07"),
+                1_767_772_800,
+                30 * 60,
+            ),
             // Fri (scheduled): missed (0m)
             // Sat (NOT scheduled): 45m unscheduled execution
-            finished_session("s-sat", routine.id(), None, d("2026-01-10"), 1_768_032_000, 45 * 60),
+            finished_session(
+                "s-sat",
+                routine.id(),
+                None,
+                d("2026-01-10"),
+                1_768_032_000,
+                45 * 60,
+            ),
         ];
 
         let analytics = analyze_routine(
@@ -1741,11 +1804,39 @@ mod tests {
         let created = d("2026-01-01");
         let sessions = vec![
             // Mon: two sequential non-overlapping sessions: 20m + 40m = 60m on 1 day
-            finished_session("m1", routine.id(), None, d("2026-01-05"), 1_767_600_000, 20 * 60),
-            finished_session("m2", routine.id(), None, d("2026-01-05"), 1_767_603_600, 40 * 60),
+            finished_session(
+                "m1",
+                routine.id(),
+                None,
+                d("2026-01-05"),
+                1_767_600_000,
+                20 * 60,
+            ),
+            finished_session(
+                "m2",
+                routine.id(),
+                None,
+                d("2026-01-05"),
+                1_767_603_600,
+                40 * 60,
+            ),
             // Tue: two overlapping sessions: [10:00..10:30] and [10:15..10:45] -> union 45m, 1 overlap
-            finished_session("t1", routine.id(), None, d("2026-01-06"), 1_767_686_400, 30 * 60),
-            finished_session("t2", routine.id(), None, d("2026-01-06"), 1_767_687_300, 30 * 60),
+            finished_session(
+                "t1",
+                routine.id(),
+                None,
+                d("2026-01-06"),
+                1_767_686_400,
+                30 * 60,
+            ),
+            finished_session(
+                "t2",
+                routine.id(),
+                None,
+                d("2026-01-06"),
+                1_767_687_300,
+                30 * 60,
+            ),
         ];
 
         let analytics = analyze_routine(
@@ -1792,7 +1883,10 @@ mod tests {
         moved_wed.move_to(d("2026-01-08"));
 
         // Mark Fri completed WITHOUT tracking any time (completion != execution).
-        let completions = vec![Completion::for_routine(routine.id().clone(), d("2026-01-09"))];
+        let completions = vec![Completion::for_routine(
+            routine.id().clone(),
+            d("2026-01-09"),
+        )];
         // Track 30m on Thu (the moved destination) and 10m on skipped Mon (unscheduled).
         let sessions = vec![
             finished_session(
@@ -1860,8 +1954,22 @@ mod tests {
         wed_plan.set_duration_override(Some(PlannedDuration::from_minutes(45).unwrap()));
 
         let sessions = vec![
-            finished_session("h1", routine.id(), Some(mon_plan.id().clone()), d("2026-01-05"), 1_767_600_000, 30 * 60),
-            finished_session("h2", routine.id(), Some(wed_plan.id().clone()), d("2026-01-07"), 1_767_772_800, 40 * 60),
+            finished_session(
+                "h1",
+                routine.id(),
+                Some(mon_plan.id().clone()),
+                d("2026-01-05"),
+                1_767_600_000,
+                30 * 60,
+            ),
+            finished_session(
+                "h2",
+                routine.id(),
+                Some(wed_plan.id().clone()),
+                d("2026-01-07"),
+                1_767_772_800,
+                40 * 60,
+            ),
         ];
 
         // Later: same stable RoutineId with renamed title, 90m default goal, weekend schedule, and archived!
@@ -1894,7 +2002,10 @@ mod tests {
         assert_eq!(points[5].planned_minutes(), None);
         assert_eq!(points[6].planned_minutes(), None);
         assert_eq!(analytics.current().summary().scheduled_days(), 2);
-        assert_eq!(analytics.current().summary().total_planned_minutes(), Some(75));
+        assert_eq!(
+            analytics.current().summary().total_planned_minutes(),
+            Some(75)
+        );
     }
 
     #[test]
@@ -1905,10 +2016,38 @@ mod tests {
         // Previous week starts Mon 2026-01-05; equivalent span is Mon..Wed (2026-01-05..07).
         // Put a big session on previous Fri 2026-01-09 to prove equivalent-period clipping excludes it!
         let sessions = vec![
-            finished_session("p-mon", routine.id(), None, d("2026-01-05"), 1_767_600_000, 20 * 60),
-            finished_session("p-fri", routine.id(), None, d("2026-01-09"), 1_767_945_600, 120 * 60),
-            finished_session("c-mon", routine.id(), None, d("2026-01-12"), 1_768_204_800, 30 * 60),
-            finished_session("c-wed", routine.id(), None, d("2026-01-14"), 1_768_377_600, 30 * 60),
+            finished_session(
+                "p-mon",
+                routine.id(),
+                None,
+                d("2026-01-05"),
+                1_767_600_000,
+                20 * 60,
+            ),
+            finished_session(
+                "p-fri",
+                routine.id(),
+                None,
+                d("2026-01-09"),
+                1_767_945_600,
+                120 * 60,
+            ),
+            finished_session(
+                "c-mon",
+                routine.id(),
+                None,
+                d("2026-01-12"),
+                1_768_204_800,
+                30 * 60,
+            ),
+            finished_session(
+                "c-wed",
+                routine.id(),
+                None,
+                d("2026-01-14"),
+                1_768_377_600,
+                30 * 60,
+            ),
         ];
 
         let analytics = analyze_routine(
@@ -1952,7 +2091,14 @@ mod tests {
         // Mon: finished session with 20 seconds -> 0m recorded
         // Tue: open running session (incomplete)
         let sessions = vec![
-            finished_session("s-zero", routine.id(), None, d("2026-01-05"), 1_767_600_000, 20),
+            finished_session(
+                "s-zero",
+                routine.id(),
+                None,
+                d("2026-01-05"),
+                1_767_600_000,
+                20,
+            ),
             Session::start(
                 SessionId::new("s-open").unwrap(),
                 Some(routine.id().clone()),
@@ -1981,7 +2127,10 @@ mod tests {
         let points = analytics.current().points();
         assert_eq!(points[0].status(), RoutineDayStatus::ZeroDurationRecorded);
         assert_eq!(points[1].status(), RoutineDayStatus::IncompleteSession);
-        assert_eq!(analytics.current().summary().zero_duration_recorded_days(), 1);
+        assert_eq!(
+            analytics.current().summary().zero_duration_recorded_days(),
+            1
+        );
         assert_eq!(analytics.current().summary().incomplete_session_days(), 1);
 
         // Zero denominators: routine with no recorded executions in Lifetime returns None averages.
@@ -2000,22 +2149,69 @@ mod tests {
             false,
         );
         assert_eq!(empty.first_execution_date(), None);
-        assert_eq!(empty.current().summary().averages().execution_day().average_minutes(), None);
-        assert_eq!(empty.current().summary().averages().scheduled_day().average_minutes(), None);
-        assert_eq!(empty.current().summary().averages().calendar_day().average_minutes(), None);
-        assert_eq!(empty.current().summary().averages().calendar_day().daily_investment_ratio_pct(), None);
+        assert_eq!(
+            empty
+                .current()
+                .summary()
+                .averages()
+                .execution_day()
+                .average_minutes(),
+            None
+        );
+        assert_eq!(
+            empty
+                .current()
+                .summary()
+                .averages()
+                .scheduled_day()
+                .average_minutes(),
+            None
+        );
+        assert_eq!(
+            empty
+                .current()
+                .summary()
+                .averages()
+                .calendar_day()
+                .average_minutes(),
+            None
+        );
+        assert_eq!(
+            empty
+                .current()
+                .summary()
+                .averages()
+                .calendar_day()
+                .daily_investment_ratio_pct(),
+            None
+        );
     }
 
     #[test]
-    fn lifetime_starts_at_first_execution_and_preserves_elapsed_duration_across_dst_and_date_boundaries() {
+    fn lifetime_starts_at_first_execution_and_preserves_elapsed_duration_across_dst_and_date_boundaries()
+     {
         let routine = make_routine("r-life", "Study", 60, ScheduleRule::Daily);
         let created = d("2025-11-01");
         // First execution is NOT until 2026-03-08 (US DST spring-forward date; 23h local day).
         // Elapsed duration is still 90 exact UTC minutes; ratio still uses nominal 1440m day!
         // Also an overnight session started 2026-03-09 23:30 UTC lasting 60m stays on 2026-03-09.
         let sessions = vec![
-            finished_session("dst-1", routine.id(), None, d("2026-03-08"), 1_772_953_200, 90 * 60),
-            finished_session("overnight", routine.id(), None, d("2026-03-09"), 1_773_099_000, 60 * 60),
+            finished_session(
+                "dst-1",
+                routine.id(),
+                None,
+                d("2026-03-08"),
+                1_772_953_200,
+                90 * 60,
+            ),
+            finished_session(
+                "overnight",
+                routine.id(),
+                None,
+                d("2026-03-09"),
+                1_773_099_000,
+                60 * 60,
+            ),
         ];
 
         let analytics = analyze_routine(
@@ -2039,9 +2235,22 @@ mod tests {
         assert_eq!(analytics.current().summary().observed_calendar_days(), 3); // 08, 09, 10 (not Nov..Mar!)
         assert_eq!(analytics.current().summary().total_actual_minutes(), 150);
         // Calendar average: 150 / 3 = 50.0m; nominal 1440m ratio = 50 / 1440 * 100
-        approx_eq(analytics.current().summary().averages().calendar_day().average_minutes(), 50.0);
         approx_eq(
-            analytics.current().summary().averages().calendar_day().daily_investment_ratio_pct(),
+            analytics
+                .current()
+                .summary()
+                .averages()
+                .calendar_day()
+                .average_minutes(),
+            50.0,
+        );
+        approx_eq(
+            analytics
+                .current()
+                .summary()
+                .averages()
+                .calendar_day()
+                .daily_investment_ratio_pct(),
             (50.0 / 1440.0) * 100.0,
         );
         assert!(!analytics.trend_buckets().is_empty());
@@ -2058,13 +2267,33 @@ mod tests {
         );
         let created = d("2026-01-01");
         let sessions = vec![
-            finished_session("s1", daily.id(), None, d("2026-01-05"), 1_767_600_000, 35 * 60),
-            finished_session("s2", mwf.id(), None, d("2026-01-05"), 1_767_610_000, 60 * 60),
+            finished_session(
+                "s1",
+                daily.id(),
+                None,
+                d("2026-01-05"),
+                1_767_600_000,
+                35 * 60,
+            ),
+            finished_session(
+                "s2",
+                mwf.id(),
+                None,
+                d("2026-01-05"),
+                1_767_610_000,
+                60 * 60,
+            ),
         ];
         let comparison = compare_routines_for_range(
             &[
-                RoutinePlanTarget { routine: &daily, created_local_date: created },
-                RoutinePlanTarget { routine: &mwf, created_local_date: created },
+                RoutinePlanTarget {
+                    routine: &daily,
+                    created_local_date: created,
+                },
+                RoutinePlanTarget {
+                    routine: &mwf,
+                    created_local_date: created,
+                },
             ],
             &[],
             &[],
@@ -2078,12 +2307,48 @@ mod tests {
         assert_eq!(comparison.observed_calendar_days(), 7);
         assert_eq!(comparison.items().len(), 2);
         // Both share 7 calendar days while preserving each routine's own scheduled denominator (7 vs 3).
-        assert_eq!(comparison.items()[0].averages().calendar_day().denominator_days(), 7);
-        assert_eq!(comparison.items()[1].averages().calendar_day().denominator_days(), 7);
-        assert_eq!(comparison.items()[0].averages().scheduled_day().denominator_days(), 7);
-        assert_eq!(comparison.items()[1].averages().scheduled_day().denominator_days(), 3);
-        approx_eq(comparison.items()[0].averages().calendar_day().average_minutes(), 5.0);
-        approx_eq(comparison.items()[1].averages().scheduled_day().average_minutes(), 20.0);
+        assert_eq!(
+            comparison.items()[0]
+                .averages()
+                .calendar_day()
+                .denominator_days(),
+            7
+        );
+        assert_eq!(
+            comparison.items()[1]
+                .averages()
+                .calendar_day()
+                .denominator_days(),
+            7
+        );
+        assert_eq!(
+            comparison.items()[0]
+                .averages()
+                .scheduled_day()
+                .denominator_days(),
+            7
+        );
+        assert_eq!(
+            comparison.items()[1]
+                .averages()
+                .scheduled_day()
+                .denominator_days(),
+            3
+        );
+        approx_eq(
+            comparison.items()[0]
+                .averages()
+                .calendar_day()
+                .average_minutes(),
+            5.0,
+        );
+        approx_eq(
+            comparison.items()[1]
+                .averages()
+                .scheduled_day()
+                .average_minutes(),
+            20.0,
+        );
     }
 
     #[test]
@@ -2091,16 +2356,54 @@ mod tests {
         let routine = make_routine("r-long", "Reading", 30, ScheduleRule::Daily);
         let created = d("2025-01-01");
         let sessions = vec![
-            finished_session("s-feb-1", routine.id(), None, d("2026-02-01"), 1_769_904_000, 30 * 60),
-            finished_session("s-feb-28", routine.id(), None, d("2026-02-28"), 1_772_236_800, 30 * 60),
-            finished_session("s-mar-1", routine.id(), None, d("2026-03-01"), 1_772_323_200, 45 * 60),
-            finished_session("s-mar-31", routine.id(), None, d("2026-03-31"), 1_774_915_200, 45 * 60),
-            finished_session("s-oct-1", routine.id(), None, d("2026-10-01"), 1_790_812_800, 60 * 60),
+            finished_session(
+                "s-feb-1",
+                routine.id(),
+                None,
+                d("2026-02-01"),
+                1_769_904_000,
+                30 * 60,
+            ),
+            finished_session(
+                "s-feb-28",
+                routine.id(),
+                None,
+                d("2026-02-28"),
+                1_772_236_800,
+                30 * 60,
+            ),
+            finished_session(
+                "s-mar-1",
+                routine.id(),
+                None,
+                d("2026-03-01"),
+                1_772_323_200,
+                45 * 60,
+            ),
+            finished_session(
+                "s-mar-31",
+                routine.id(),
+                None,
+                d("2026-03-31"),
+                1_774_915_200,
+                45 * 60,
+            ),
+            finished_session(
+                "s-oct-1",
+                routine.id(),
+                None,
+                d("2026-10-01"),
+                1_790_812_800,
+                60 * 60,
+            ),
         ];
 
         // Full March compared against February (28 days).
         let march = analyze_routine(
-            RoutinePlanTarget { routine: &routine, created_local_date: created },
+            RoutinePlanTarget {
+                routine: &routine,
+                created_local_date: created,
+            },
             &[],
             &[],
             &sessions,
@@ -2118,7 +2421,10 @@ mod tests {
 
         // Long-term lifetime spanning >180 days (Feb 1 -> Oct 1 = 243 days) produces monthly buckets.
         let lifetime = analyze_routine(
-            RoutinePlanTarget { routine: &routine, created_local_date: created },
+            RoutinePlanTarget {
+                routine: &routine,
+                created_local_date: created,
+            },
             &[],
             &[],
             &sessions,
@@ -2147,8 +2453,22 @@ mod tests {
         .unwrap();
         let created = d("2026-01-01");
         let sessions = vec![
-            finished_session("s1", routine.id(), None, d("2026-01-05"), 1_767_600_000, 90 * 60),
-            finished_session("s2", routine.id(), None, d("2026-01-07"), 1_767_772_800, 30 * 60),
+            finished_session(
+                "s1",
+                routine.id(),
+                None,
+                d("2026-01-05"),
+                1_767_600_000,
+                90 * 60,
+            ),
+            finished_session(
+                "s2",
+                routine.id(),
+                None,
+                d("2026-01-07"),
+                1_767_772_800,
+                30 * 60,
+            ),
         ];
 
         // Open-ended running session must NEVER trigger target-reached notifications.

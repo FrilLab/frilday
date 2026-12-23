@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { LocaleContext } from '../src/i18n/context';
 import { translate } from '../src/i18n/translate';
 import { TaskListItem } from '../src/features/task/components/TaskListItem';
+import { TodayPage } from '../src/app/pages/TodayPage';
 import { SchedulePage } from '../src/app/pages/SchedulePage';
 import { TimeInvestmentRing } from '../src/features/review/components/TimeInvestmentRing';
 import { RoutineTrendChart } from '../src/features/review/components/RoutineTrendChart';
@@ -231,5 +232,64 @@ describe('Routine analytics visualizations', () => {
       }),
     );
     expect(withPrev).toContain('stroke-dasharray="4 4"');
+  });
+});
+
+describe('Today secondary surface draft preservation', () => {
+  test('keeps JournalSection mounted inside a hidden container when collapsed so quick memo drafts are never discarded', () => {
+    const html = withLocale(
+      'en',
+      createElement(TodayPage, {
+        todayYmd: '2026-12-23',
+        todayDow: 'Wed',
+        todayTasks: [sampleTask],
+        todayStats: { scheduledCount: 1, completedCount: 0, rate: 0 },
+        todayTimeTotals: { plannedMinutes: 30, actualMinutes: 0, byTask: [] },
+        taskDayStates: new Map([
+          [
+            sampleTask.id,
+            {
+              scheduled: true,
+              completed: false,
+              completionCount: 0,
+              actualMinutes: 0,
+              plannedMinutes: 30,
+              scheduledMinute: 540,
+              planId: null,
+              planStatus: null,
+              planHasOverride: false,
+            },
+          ],
+        ]),
+        completions: [],
+        timeEntries: [],
+        nowIso: '2026-12-23T09:00:00.000Z',
+        runningTaskId: null,
+        openTimerTaskId: null,
+        activeTimerTask: null,
+        activeTimerPlannedMinutes: null,
+        activeTimerPhase: 'ready',
+        getMemoText: () => '',
+        onSaveMemo: noop,
+        onToggleToday: noop,
+        onSetPlanDuration: noop,
+        onAddPlan: noop,
+        onEditOneOff: noop,
+        onSkipPlan: noop,
+        onRestorePlan: noop,
+        onArchive: noop,
+        onStartTimer: noop,
+        onStopTimer: noop,
+        onFinishTimer: noop,
+        targetReachedTaskIds: new Set(),
+        onPauseTimer: noop,
+        onResumeTimer: noop,
+        onBackToPlan: noop,
+        onError: noop,
+      }),
+    );
+
+    expect(html).toContain('Quick journal memo');
+    expect(html).toContain('hidden');
   });
 });

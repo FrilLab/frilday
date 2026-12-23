@@ -101,8 +101,7 @@ impl ReviewTotals {
         self.actual_minutes = self.actual_minutes.saturating_add(minutes);
         match kind {
             ActualSessionKind::Targeted => {
-                self.targeted_actual_minutes =
-                    self.targeted_actual_minutes.saturating_add(minutes);
+                self.targeted_actual_minutes = self.targeted_actual_minutes.saturating_add(minutes);
             }
             ActualSessionKind::OpenEnded => {
                 self.untargeted_actual_minutes =

@@ -20,18 +20,20 @@ export type SaveOneOffPlan = (
     linkedRoutineId?: string | null;
     remind: boolean;
   },
-) => boolean;
+) => boolean | Promise<boolean>;
 
 export function OneOffPlanDialog(props: {
   /** Existing Plan to edit, or the date a new one should start on. */
   target: { plan: Plan } | { date: string };
   suggestions?: readonly ActivitySuggestion[];
+  externalError?: string;
   onClose: () => void;
   onSave: SaveOneOffPlan;
   onDelete: (planId: string) => boolean;
 }) {
   const { t } = useContext(LocaleContext);
-  const { target, suggestions = [], onClose, onSave, onDelete } = props;
+  const { target, suggestions = [], externalError, onClose, onSave, onDelete } =
+    props;
   const plan = 'plan' in target ? target.plan : null;
   const titleRef = useRef<HTMLInputElement>(null);
 
@@ -55,6 +57,7 @@ export function OneOffPlanDialog(props: {
     String(initialDuration ?? 60),
   );
   const [remind, setRemind] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const planId = plan?.id;
@@ -77,7 +80,8 @@ export function OneOffPlanDialog(props: {
     };
   }, [planId]);
 
-  const save = () => {
+  const save = async () => {
+    if (saving) return;
     if (!title.trim()) return setError(t('task.validation.titleRequired'));
     if (!isValidYmd(date)) return setError(t('task.validation.invalidDate'));
 
@@ -90,16 +94,21 @@ export function OneOffPlanDialog(props: {
       durationMinutes = parsed;
     }
 
-    const saved = onSave({
-      planId,
-      linkedRoutineId: linkedRoutine?.id ?? null,
-      title,
-      date,
-      durationMinutes,
-      scheduledMinute: parseTimeOfDay(time),
-      remind: remind && time !== '',
-    });
-    if (saved) onClose();
+    setSaving(true);
+    try {
+      const saved = await onSave({
+        planId,
+        linkedRoutineId: linkedRoutine?.id ?? null,
+        title,
+        date,
+        durationMinutes,
+        scheduledMinute: parseTimeOfDay(time),
+        remind: remind && time !== '',
+      });
+      if (saved) onClose();
+    } finally {
+      setSaving(false);
+    }
   };
 
   const labelClass =
@@ -117,7 +126,7 @@ export function OneOffPlanDialog(props: {
         className="space-y-3.5"
         onSubmit={(event) => {
           event.preventDefault();
-          save();
+          void save();
         }}>
         <div className={labelClass}>
           <label htmlFor="one-off-plan-title">{t('task.title')}</label>
@@ -263,9 +272,9 @@ export function OneOffPlanDialog(props: {
           {t('plan.oneOff.remind')}
         </label>
 
-        {error && (
+        {(error || externalError) && (
           <p className="text-xs text-[var(--status-danger-fg)]" role="alert">
-            {error}
+            {error || externalError}
           </p>
         )}
 
@@ -283,7 +292,7 @@ export function OneOffPlanDialog(props: {
           <Button className="ml-auto" onClick={onClose}>
             {t('common.cancel')}
           </Button>
-          <Button variant="primary" type="submit">
+          <Button variant="primary" type="submit" disabled={saving}>
             {t('common.save')}
           </Button>
         </div>

@@ -130,7 +130,7 @@ interface FrilDayState {
       linkedRoutineId?: string | null;
       remind: boolean;
     },
-  ) => boolean;
+  ) => Promise<boolean>;
   deleteOneOffPlan: (planId: string) => boolean;
   skipPlan: (input: { taskId: string; date: string }) => boolean;
   restorePlan: (input: { taskId: string; date: string; planId?: string }) => boolean;
@@ -346,11 +346,15 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
   setFilter: (filter) => set({ filter }),
   clearError: () => set({ errorMsg: '' }),
 
-  saveOneOffPlan: ({ planId, linkedRoutineId, remind, ...input }) => {
+  saveOneOffPlan: async ({ planId, linkedRoutineId, remind, ...input }) => {
     if (!planId && linkedRoutineId) {
       const routine = get().tasks.find((task) => task.id === linkedRoutineId);
       if (!routine) {
         set({ errorMsg: 'Routine not found.' });
+        return false;
+      }
+      if (!routine.isActive) {
+        set({ errorMsg: 'Archived routines cannot be scheduled.' });
         return false;
       }
       if (!isValidYmd(input.date)) {
@@ -373,6 +377,58 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
       const id = routinePlanId(linkedRoutineId, input.date);
       if (hasPlanHistory(get(), id, linkedRoutineId, input.date)) {
         set({ errorMsg: 'Historical plans cannot be changed.' });
+        return false;
+      }
+
+      const conflictingPersisted = get().plans.find(
+        (plan) =>
+          plan.routineId === linkedRoutineId &&
+          (plan.date === input.date || plan.movedToYmd === input.date),
+      );
+      if (conflictingPersisted) {
+        set({
+          errorMsg:
+            'This routine already has a plan on this date. Adjust the existing plan or use Title only.',
+        });
+        return false;
+      }
+
+      let hasVirtualOccurrence = false;
+      try {
+        hasVirtualOccurrence = await hasVirtualPlanOnDateWithCore({
+          tasks: get().tasks,
+          completions: get().completions,
+          taskId: linkedRoutineId,
+          dateYmd: input.date,
+        });
+      } catch (error) {
+        set({
+          errorMsg: `Failed to validate the selected date. ${formatError(error)}`,
+        });
+        return false;
+      }
+
+      if (hasVirtualOccurrence) {
+        set({
+          errorMsg:
+            'This routine is already scheduled on this date. Adjust the existing plan or use Title only.',
+        });
+        return false;
+      }
+
+      // Re-check persisted conflicts after the async core call so concurrent edits
+      // cannot introduce duplicate effective-date plans.
+      if (
+        get().plans.some(
+          (plan) =>
+            plan.routineId === linkedRoutineId &&
+            (plan.date === input.date || plan.movedToYmd === input.date),
+        )
+      ) {
+        set({
+          errorMsg:
+            'This routine already has a plan on this date. Adjust the existing plan or use Title only.',
+        });
         return false;
       }
 

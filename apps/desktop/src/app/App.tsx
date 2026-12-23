@@ -170,7 +170,11 @@ export default function App() {
         <OneOffPlanDialog
           target={planDialog}
           suggestions={m.activitySuggestions}
-          onClose={() => setPlanDialog(null)}
+          externalError={m.errorMsg}
+          onClose={() => {
+            m.clearError();
+            setPlanDialog(null);
+          }}
           onSave={m.saveOneOffPlan}
           onDelete={m.deleteOneOffPlan}
         />

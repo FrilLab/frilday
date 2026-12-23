@@ -441,19 +441,22 @@ export function TodayPage(props: {
               </button>
             </div>
 
-            {secondarySurface != null && (
-              <div className="scroll-region max-h-60 overflow-y-auto bg-[var(--surface-base)]">
-                {secondarySurface === 'reading' && (
-                  <ReadingSection date={todayYmd} onError={onError} />
-                )}
-                {secondarySurface === 'journal' && (
-                  <JournalSection key={todayYmd} date={todayYmd} onError={onError} />
-                )}
-                {secondarySurface === 'reminder' && (
-                  <ReminderSection date={todayYmd} onError={onError} />
-                )}
+            <div
+              className={clsx(
+                'scroll-region max-h-60 overflow-y-auto bg-[var(--surface-base)]',
+                secondarySurface == null && 'hidden',
+              )}
+              hidden={secondarySurface == null}>
+              <div hidden={secondarySurface !== 'reading'}>
+                <ReadingSection date={todayYmd} onError={onError} />
               </div>
-            )}
+              <div hidden={secondarySurface !== 'journal'}>
+                <JournalSection key={todayYmd} date={todayYmd} onError={onError} />
+              </div>
+              <div hidden={secondarySurface !== 'reminder'}>
+                <ReminderSection date={todayYmd} onError={onError} />
+              </div>
+            </div>
           </div>
         </section>
       </div>
