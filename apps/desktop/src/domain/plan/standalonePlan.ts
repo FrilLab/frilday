@@ -1,12 +1,32 @@
 import type { DayOfWeek, Plan, Task } from '../../shared/types';
 import { dayOfWeek } from '../../shared/utils/date';
+import { localPlanSource } from './plan';
+
+/** A Plan without a Routine: a FrilDay one-off or an imported event. */
+export function isStandalonePlan(plan: Plan): boolean {
+  return plan.routineId == null;
+}
 
 export function isExternalPlan(plan: Plan): boolean {
-  return plan.source?.kind === 'externalCalendar' && plan.routineId == null;
+  return plan.source?.kind === 'externalCalendar' && isStandalonePlan(plan);
+}
+
+/** A user-owned date-specific Plan that is not derived from a Routine. */
+export function isOneOffPlan(plan: Plan): boolean {
+  return isStandalonePlan(plan) && !isExternalPlan(plan);
 }
 
 export function isExternalTask(task: Task): boolean {
   return task.source?.kind === 'externalCalendar';
+}
+
+/** Only synthetic standalone tasks carry a source marker. */
+export function isStandaloneTask(task: Task): boolean {
+  return task.source != null;
+}
+
+export function isOneOffTask(task: Task): boolean {
+  return task.source?.kind === 'local';
 }
 
 export function effectivePlanDate(plan: Plan): string {
@@ -15,20 +35,20 @@ export function effectivePlanDate(plan: Plan): string {
 
 export function planIsExecutable(plan: Plan): boolean {
   return (
-    isExternalPlan(plan) &&
+    isStandalonePlan(plan) &&
     plan.status !== 'skipped' &&
-    plan.source?.availability === 'present'
+    (plan.source?.availability ?? 'present') === 'present'
   );
 }
 
-export function externalPlanToTask(
+/** Project a standalone Plan into the task-shaped view used by timer surfaces. */
+export function standalonePlanToTask(
   plan: Plan,
   fallbackTitle = 'Imported calendar event',
 ): Task | null {
-  if (!isExternalPlan(plan)) return null;
+  if (!isStandalonePlan(plan)) return null;
 
   const date = effectivePlanDate(plan);
-  const source = plan.source!;
   const durationMinutes =
     plan.durationOverrideMinutes ?? plan.baselineDurationMinutes;
   const localDate = new Date(`${date}T00:00:00`);
@@ -41,11 +61,12 @@ export function externalPlanToTask(
     category: 'custom',
     daysOfWeek: [weekday],
     durationMinutes,
+    scheduledMinute: plan.scheduledMinute ?? null,
     startYmd: date,
     completionLimit: null,
     occurrenceLimit: null,
     isActive: planIsExecutable(plan),
     createdAt: `${date}T00:00:00.000Z`,
-    source,
+    source: plan.source ?? localPlanSource,
   };
 }

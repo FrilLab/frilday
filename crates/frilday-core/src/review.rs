@@ -1,6 +1,6 @@
 use crate::{
     Completion, LocalDate, Plan, RoutineId, RoutinePlanTarget, Session, Timestamp,
-    planning::{resolve_external_plans, resolve_plans},
+    planning::{resolve_plans, resolve_standalone_plans},
 };
 
 /// The transparent planned-versus-actual metrics used by Review.
@@ -220,7 +220,7 @@ pub fn review_for_range(
             totals: ReviewTotals::default(),
         })
         .collect::<Vec<_>>();
-    let external_plans = resolve_external_plans(persisted_plans, start, end);
+    let external_plans = resolve_standalone_plans(persisted_plans, start, end);
     let external_plans = external_plans
         .iter()
         .filter_map(|plan| {

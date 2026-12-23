@@ -71,15 +71,25 @@ pub fn target_reached_sessions_at_with_plans(
         let Some(routine_id) = session.routine_id().cloned() else {
             continue;
         };
-        let Some(routine) = routines.iter().find(|routine| routine.id() == &routine_id) else {
+        let plan = session
+            .plan_id()
+            .and_then(|plan_id| plans.iter().find(|plan| plan.id() == plan_id));
+        let routine = routines.iter().find(|routine| routine.id() == &routine_id);
+        // One-off and imported Plans have no Routine, so they supply the title
+        // and target themselves.
+        let Some(title) = routine
+            .map(Routine::title)
+            .or_else(|| plan.and_then(Plan::title))
+        else {
+            continue;
+        };
+        let Some(planned_minutes) = plan
+            .map(|plan| plan.planned_duration().minutes())
+            .or_else(|| routine.map(|routine| routine.planned_duration().minutes()))
+        else {
             continue;
         };
         let session_date = session.date();
-        let planned_minutes = session
-            .plan_id()
-            .and_then(|plan_id| plans.iter().find(|plan| plan.id() == plan_id))
-            .map(|plan| plan.planned_duration().minutes())
-            .unwrap_or_else(|| routine.planned_duration().minutes());
 
         let completed_minutes = ledger
             .sessions()
@@ -103,7 +113,7 @@ pub fn target_reached_sessions_at_with_plans(
         reached.push(TargetReachedSession {
             session_id: session.id().clone(),
             routine_id,
-            title: routine.title().to_owned(),
+            title: title.to_owned(),
             actual_minutes: completed_minutes.saturating_add(running_minutes),
             planned_minutes,
         });

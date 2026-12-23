@@ -22,6 +22,8 @@ pub struct TaskRecord {
     pub category: String,
     pub days_of_week: Vec<String>,
     pub duration_minutes: u32,
+    #[serde(default)]
+    pub scheduled_minute: Option<u16>,
     pub start_ymd: Option<String>,
     // The SQLite columns keep their legacy names for on-disk compatibility;
     // the adapter exposes the explicit routine meanings to React.
@@ -74,6 +76,8 @@ pub struct PlanRecord {
     pub date: String,
     pub baseline_duration_minutes: u32,
     pub duration_override_minutes: Option<u32>,
+    #[serde(default)]
+    pub scheduled_minute: Option<u16>,
     pub status: String,
     pub moved_to_ymd: Option<String>,
     #[serde(default)]
@@ -301,6 +305,7 @@ struct TaskRow {
     category: String,
     days_of_week: String,
     duration_minutes: i64,
+    scheduled_minute: Option<i64>,
     start_ymd: Option<String>,
     auto_archive_after: Option<i64>,
     repeat_count: Option<i64>,
@@ -323,6 +328,7 @@ struct PlanRow {
     date: String,
     baseline_duration_minutes: i64,
     duration_override_minutes: Option<i64>,
+    scheduled_minute: Option<i64>,
     status: String,
     moved_to_ymd: Option<String>,
     source_kind: String,
@@ -437,6 +443,7 @@ pub async fn initialize_schema(pool: &SqlitePool) -> Result<(), String> {
             category TEXT NOT NULL,
             days_of_week TEXT NOT NULL,
             duration_minutes INTEGER NOT NULL,
+            scheduled_minute INTEGER,
             start_ymd TEXT,
             auto_archive_after INTEGER,
             repeat_count INTEGER,
@@ -456,6 +463,7 @@ pub async fn initialize_schema(pool: &SqlitePool) -> Result<(), String> {
             date TEXT NOT NULL,
             baseline_duration_minutes INTEGER NOT NULL,
             duration_override_minutes INTEGER,
+            scheduled_minute INTEGER,
             status TEXT NOT NULL,
             moved_to_ymd TEXT,
             source_kind TEXT NOT NULL DEFAULT 'local',
@@ -569,6 +577,21 @@ pub async fn initialize_schema(pool: &SqlitePool) -> Result<(), String> {
             .map_err(|error| format!("Failed to migrate completion schema: {error}"))?;
     }
 
+    let task_columns: Vec<String> =
+        sqlx::query_scalar("SELECT name FROM pragma_table_info('tasks')")
+            .fetch_all(pool)
+            .await
+            .map_err(|error| format!("Failed to inspect task schema: {error}"))?;
+    if !task_columns
+        .iter()
+        .any(|column| column == "scheduled_minute")
+    {
+        sqlx::query("ALTER TABLE tasks ADD COLUMN scheduled_minute INTEGER")
+            .execute(pool)
+            .await
+            .map_err(|error| format!("Failed to migrate task schema: {error}"))?;
+    }
+
     let plan_columns: Vec<String> =
         sqlx::query_scalar("SELECT name FROM pragma_table_info('plans')")
             .fetch_all(pool)
@@ -576,6 +599,10 @@ pub async fn initialize_schema(pool: &SqlitePool) -> Result<(), String> {
             .map_err(|error| format!("Failed to inspect Plan schema: {error}"))?;
     for (name, statement) in [
         ("title", "ALTER TABLE plans ADD COLUMN title TEXT"),
+        (
+            "scheduled_minute",
+            "ALTER TABLE plans ADD COLUMN scheduled_minute INTEGER",
+        ),
         (
             "source_kind",
             "ALTER TABLE plans ADD COLUMN source_kind TEXT NOT NULL DEFAULT 'local'",
@@ -731,7 +758,7 @@ pub async fn initialize_app_database(database: State<'_, SqlitePool>) -> Result<
 pub async fn load_app_data_from_pool(pool: &SqlitePool) -> Result<AppData, String> {
     let task_rows = sqlx::query_as::<_, TaskRow>(
         "SELECT id, title, description, category, days_of_week, duration_minutes,
-                start_ymd, auto_archive_after, repeat_count, is_active, created_at
+                scheduled_minute, start_ymd, auto_archive_after, repeat_count, is_active, created_at
          FROM tasks ORDER BY created_at DESC",
     )
     .fetch_all(pool)
@@ -828,7 +855,7 @@ pub async fn load_app_data_from_pool(pool: &SqlitePool) -> Result<AppData, Strin
             .collect(),
         plans: sqlx::query_as::<_, PlanRow>(
             "SELECT id, routine_id, title, date, baseline_duration_minutes,
-                    duration_override_minutes, status, moved_to_ymd,
+                    duration_override_minutes, scheduled_minute, status, moved_to_ymd,
                     source_kind, source_provider_id, source_calendar_id,
                     source_event_id, source_occurrence_id, source_availability
              FROM plans ORDER BY date ASC, id ASC",
@@ -873,6 +900,17 @@ pub async fn load_app_data_from_pool(pool: &SqlitePool) -> Result<AppData, Strin
     })
 }
 
+fn scheduled_minute_from_row(value: Option<i64>) -> Result<Option<u16>, String> {
+    value
+        .map(|minute| {
+            u16::try_from(minute)
+                .ok()
+                .filter(|minute| *minute < 24 * 60)
+                .ok_or_else(|| "Scheduled time is outside the supported range".to_owned())
+        })
+        .transpose()
+}
+
 fn task_from_row(row: TaskRow) -> Result<TaskRecord, String> {
     let days_of_week = serde_json::from_str(&row.days_of_week)
         .map_err(|error| format!("Failed to decode task schedule: {error}"))?;
@@ -884,6 +922,7 @@ fn task_from_row(row: TaskRow) -> Result<TaskRecord, String> {
         days_of_week,
         duration_minutes: u32::try_from(row.duration_minutes)
             .map_err(|_| "Task duration is outside the supported range".to_owned())?,
+        scheduled_minute: scheduled_minute_from_row(row.scheduled_minute)?,
         start_ymd: row.start_ymd,
         completion_limit: row
             .auto_archive_after
@@ -1252,6 +1291,7 @@ fn plan_from_row(row: PlanRow) -> Result<PlanRecord, String> {
             .map(u32::try_from)
             .transpose()
             .map_err(|_| "Plan duration override is invalid".to_owned())?,
+        scheduled_minute: scheduled_minute_from_row(row.scheduled_minute)?,
         status: row.status,
         moved_to_ymd: row.moved_to_ymd,
         source: PlanSourceRecord {
@@ -1400,14 +1440,16 @@ async fn insert_task(
     sqlx::query(
         "INSERT INTO tasks (
             id, title, description, category, days_of_week, duration_minutes,
-            start_ymd, auto_archive_after, repeat_count, is_active, created_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            scheduled_minute, start_ymd, auto_archive_after, repeat_count,
+            is_active, created_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
             title = excluded.title,
             description = excluded.description,
             category = excluded.category,
             days_of_week = excluded.days_of_week,
             duration_minutes = excluded.duration_minutes,
+            scheduled_minute = excluded.scheduled_minute,
             start_ymd = excluded.start_ymd,
             auto_archive_after = excluded.auto_archive_after,
             repeat_count = excluded.repeat_count,
@@ -1420,6 +1462,7 @@ async fn insert_task(
     .bind(&task.category)
     .bind(days_of_week)
     .bind(i64::from(task.duration_minutes))
+    .bind(task.scheduled_minute.map(i64::from))
     .bind(&task.start_ymd)
     .bind(task.completion_limit.map(i64::from))
     .bind(task.occurrence_limit.map(i64::from))
@@ -1440,8 +1483,9 @@ async fn insert_task_if_absent(
     sqlx::query(
         "INSERT INTO tasks (
             id, title, description, category, days_of_week, duration_minutes,
-            start_ymd, auto_archive_after, repeat_count, is_active, created_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            scheduled_minute, start_ymd, auto_archive_after, repeat_count,
+            is_active, created_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO NOTHING",
     )
     .bind(&task.id)
@@ -1450,6 +1494,7 @@ async fn insert_task_if_absent(
     .bind(&task.category)
     .bind(days_of_week)
     .bind(i64::from(task.duration_minutes))
+    .bind(task.scheduled_minute.map(i64::from))
     .bind(&task.start_ymd)
     .bind(task.completion_limit.map(i64::from))
     .bind(task.occurrence_limit.map(i64::from))
@@ -1485,16 +1530,17 @@ async fn insert_plan(
     sqlx::query(
         "INSERT INTO plans (
             id, routine_id, title, date, baseline_duration_minutes,
-            duration_override_minutes, status, moved_to_ymd,
+            duration_override_minutes, scheduled_minute, status, moved_to_ymd,
             source_kind, source_provider_id, source_calendar_id,
             source_event_id, source_occurrence_id, source_availability
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
             routine_id = excluded.routine_id,
             title = excluded.title,
             date = excluded.date,
             baseline_duration_minutes = excluded.baseline_duration_minutes,
             duration_override_minutes = excluded.duration_override_minutes,
+            scheduled_minute = excluded.scheduled_minute,
             status = excluded.status,
             moved_to_ymd = excluded.moved_to_ymd,
             source_kind = excluded.source_kind,
@@ -1510,6 +1556,7 @@ async fn insert_plan(
     .bind(&plan.date)
     .bind(i64::from(plan.baseline_duration_minutes))
     .bind(plan.duration_override_minutes.map(i64::from))
+    .bind(plan.scheduled_minute.map(i64::from))
     .bind(&plan.status)
     .bind(&plan.moved_to_ymd)
     .bind(&plan.source.kind)
@@ -1531,10 +1578,10 @@ async fn insert_plan_if_absent(
     sqlx::query(
         "INSERT INTO plans (
             id, routine_id, title, date, baseline_duration_minutes,
-            duration_override_minutes, status, moved_to_ymd,
+            duration_override_minutes, scheduled_minute, status, moved_to_ymd,
             source_kind, source_provider_id, source_calendar_id,
             source_event_id, source_occurrence_id, source_availability
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT DO NOTHING",
     )
     .bind(&plan.id)
@@ -1543,6 +1590,7 @@ async fn insert_plan_if_absent(
     .bind(&plan.date)
     .bind(i64::from(plan.baseline_duration_minutes))
     .bind(plan.duration_override_minutes.map(i64::from))
+    .bind(plan.scheduled_minute.map(i64::from))
     .bind(&plan.status)
     .bind(&plan.moved_to_ymd)
     .bind(&plan.source.kind)
@@ -3010,6 +3058,7 @@ mod tests {
                 category: "weekday".to_owned(),
                 days_of_week: vec!["Mon".to_owned(), "Wed".to_owned()],
                 duration_minutes: 30,
+                scheduled_minute: None,
                 start_ymd: None,
                 completion_limit: None,
                 occurrence_limit: None,
@@ -3028,6 +3077,7 @@ mod tests {
                 date: "2026-01-05".to_owned(),
                 baseline_duration_minutes: 30,
                 duration_override_minutes: None,
+                scheduled_minute: None,
                 status: "planned".to_owned(),
                 moved_to_ymd: None,
                 source: PlanSourceRecord::default(),
@@ -3103,6 +3153,7 @@ mod tests {
                         "Fri".to_owned(),
                     ],
                     duration_minutes: 45,
+                    scheduled_minute: None,
                     start_ymd: Some("2026-01-05".to_owned()),
                     completion_limit: Some(3),
                     occurrence_limit: Some(5),
@@ -3116,6 +3167,7 @@ mod tests {
                     category: "weekend".to_owned(),
                     days_of_week: vec!["Sat".to_owned(), "Sun".to_owned()],
                     duration_minutes: 20,
+                    scheduled_minute: None,
                     start_ymd: None,
                     completion_limit: Some(2),
                     occurrence_limit: None,
@@ -3129,6 +3181,7 @@ mod tests {
                     category: "custom".to_owned(),
                     days_of_week: vec!["Tue".to_owned(), "Thu".to_owned()],
                     duration_minutes: 60,
+                    scheduled_minute: None,
                     start_ymd: Some("2026-01-06".to_owned()),
                     completion_limit: Some(4),
                     occurrence_limit: None,
@@ -4020,6 +4073,7 @@ mod tests {
                 date: "2026-01-05".to_owned(),
                 baseline_duration_minutes: 45,
                 duration_override_minutes: None,
+                scheduled_minute: None,
                 status: "planned".to_owned(),
                 moved_to_ymd: None,
                 source: PlanSourceRecord {
@@ -4037,6 +4091,60 @@ mod tests {
 
             let loaded = load_app_data_from_pool(&pool).await.unwrap();
             assert_eq!(loaded.plans, vec![plan]);
+        });
+    }
+
+    #[test]
+    fn one_off_plan_and_times_round_trip_and_survive_repeated_initialization() {
+        tauri::async_runtime::block_on(async {
+            let pool = test_pool().await;
+            let mut data = sample_data();
+            data.tasks[0].scheduled_minute = Some(19 * 60);
+            let plan = PlanRecord {
+                id: "one-off:1".to_owned(),
+                routine_id: None,
+                title: Some("Check work schedule".to_owned()),
+                date: "2026-12-24".to_owned(),
+                baseline_duration_minutes: 20,
+                duration_override_minutes: None,
+                scheduled_minute: Some(9 * 60),
+                status: "planned".to_owned(),
+                moved_to_ymd: None,
+                source: PlanSourceRecord::default(),
+            };
+            let mut transaction = pool.begin().await.unwrap();
+            insert_task(&mut transaction, &data.tasks[0]).await.unwrap();
+            insert_plan(&mut transaction, &plan).await.unwrap();
+            transaction.commit().await.unwrap();
+
+            initialize_schema(&pool).await.unwrap();
+            let loaded = load_app_data_from_pool(&pool).await.unwrap();
+            assert_eq!(loaded.tasks[0].scheduled_minute, Some(19 * 60));
+            assert_eq!(loaded.plans, vec![plan]);
+        });
+    }
+
+    #[test]
+    fn adds_time_columns_to_an_existing_database_without_changing_rows() {
+        tauri::async_runtime::block_on(async {
+            let pool = test_pool().await;
+            let data = sample_data();
+            let mut transaction = pool.begin().await.unwrap();
+            insert_task(&mut transaction, &data.tasks[0]).await.unwrap();
+            insert_plan(&mut transaction, &data.plans[0]).await.unwrap();
+            transaction.commit().await.unwrap();
+            // Recreate the shape shipped before time-of-day support.
+            for statement in [
+                "ALTER TABLE tasks DROP COLUMN scheduled_minute",
+                "ALTER TABLE plans DROP COLUMN scheduled_minute",
+            ] {
+                sqlx::query(statement).execute(&pool).await.unwrap();
+            }
+
+            initialize_schema(&pool).await.unwrap();
+            let loaded = load_app_data_from_pool(&pool).await.unwrap();
+            assert_eq!(loaded.tasks, vec![data.tasks[0].clone()]);
+            assert_eq!(loaded.plans, vec![data.plans[0].clone()]);
         });
     }
 
@@ -4091,6 +4199,7 @@ mod tests {
                     date: date.to_owned(),
                     baseline_duration_minutes: duration,
                     duration_override_minutes: None,
+                    scheduled_minute: None,
                     status: "planned".to_owned(),
                     moved_to_ymd: None,
                     source: PlanSourceRecord::default(),
@@ -4149,6 +4258,7 @@ mod tests {
                 category: "daily".to_owned(),
                 days_of_week: vec!["Mon".to_owned()],
                 duration_minutes: 10,
+                scheduled_minute: None,
                 start_ymd: None,
                 completion_limit: None,
                 occurrence_limit: None,

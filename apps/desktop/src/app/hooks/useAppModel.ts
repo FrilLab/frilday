@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrilDayStore } from '../store/useFrilDayStore';
 import { dayOfWeek, startOfWeekMonday, toYmd } from '../../shared/utils/date';
+import { compareTimeOfDay } from '../../shared/utils/timeOfDay';
 import type { Task, TaskDayState } from '../../shared/types';
 import type { Tab } from '../layout/HeaderTabs';
 import type { CreateTaskInput } from '../../features/task/components/TaskForm';
@@ -9,9 +10,9 @@ import { useLocale } from '../../i18n/useLocale';
 import { getNotifier } from '../di/notifierDI';
 import { getDailyMemoText } from '../../domain/memo';
 import {
-  externalPlanToTask,
-  isExternalTask,
-} from '../../domain/plan/externalPlan';
+  standalonePlanToTask,
+  isStandaloneTask,
+} from '../../domain/plan/standalonePlan';
 import {
   DEFAULT_DAILY_CAPACITY_MINUTES,
   MAX_DAILY_CAPACITY_MINUTES,
@@ -100,6 +101,8 @@ export function useAppModel() {
     restoreTask,
     toggleToday,
     setPlanDurationOverride,
+    saveOneOffPlan,
+    deleteOneOffPlan,
     skipPlan,
     restorePlan,
     movePlan,
@@ -153,16 +156,16 @@ export function useAppModel() {
   const todayDow = dayOfWeek(today);
   const weekStartYmd = toYmd(startOfWeekMonday(today));
 
-  const externalTasks = useMemo(
+  const standaloneTasks = useMemo(
     () =>
       plans
-        .map((plan) => externalPlanToTask(plan, t('plan.source.importedEvent')))
+        .map((plan) => standalonePlanToTask(plan, t('plan.source.importedEvent')))
         .filter((task): task is Task => task != null),
     [plans, t],
   );
   const displayTasks = useMemo(
-    () => [...tasks, ...externalTasks],
-    [externalTasks, tasks],
+    () => [...tasks, ...standaloneTasks],
+    [standaloneTasks, tasks],
   );
 
   const [runningTaskId, setRunningTaskId] = useState<string | null>(null);
@@ -301,7 +304,7 @@ export function useAppModel() {
       if (isOpenTimer) return true;
       if (!t.isActive) return false;
       const todayPlan = visibleToday.get(t.id)?.plan;
-      if (isExternalTask(t) && !todayPlan?.executable) return false;
+      if (isStandaloneTask(t) && !todayPlan?.executable) return false;
       return (
         visibleToday.get(t.id)?.visible ?? false
       ) || todayPlan?.status === 'skipped';
@@ -309,8 +312,11 @@ export function useAppModel() {
     return [...filtered].sort((a, b) => {
       const aDone = visibleToday.get(a.id)?.completed ?? false;
       const bDone = visibleToday.get(b.id)?.completed ?? false;
-      if (aDone === bDone) return 0;
-      return aDone ? 1 : -1;
+      if (aDone !== bDone) return aDone ? 1 : -1;
+      return compareTimeOfDay(
+        visibleToday.get(a.id)?.plan?.scheduledMinute ?? a.scheduledMinute,
+        visibleToday.get(b.id)?.plan?.scheduledMinute ?? b.scheduledMinute,
+      );
     });
   }, [displayTasks, openTimerTaskId, visibleToday]);
 
@@ -351,6 +357,8 @@ export function useAppModel() {
         completionCount: visible?.completionCount ?? 0,
         actualMinutes: actualMinutes.get(task.id) ?? 0,
         plannedMinutes: visible?.plan?.plannedDurationMinutes ?? 0,
+        scheduledMinute:
+          visible?.plan?.scheduledMinute ?? task.scheduledMinute ?? null,
         planId: visible?.plan?.id ?? null,
         planStatus: visible?.plan?.status ?? null,
         planHasOverride: visible?.plan?.durationOverrideMinutes != null,
@@ -463,6 +471,7 @@ export function useAppModel() {
     description: string;
     category: Task['category'];
     durationMinutes: number;
+    scheduledMinute: number | null;
     startYmd: string | null;
     completionLimit: number | null;
     occurrenceLimit: number | null;
@@ -736,6 +745,8 @@ export function useAppModel() {
     manageTasks,
     targetReachedTaskIds,
     setPlanDurationOverride,
+    saveOneOffPlan,
+    deleteOneOffPlan,
     skipPlan,
     restorePlan,
     movePlan,

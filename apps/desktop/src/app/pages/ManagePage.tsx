@@ -45,6 +45,7 @@ export function ManagePage(props: {
     description: string;
     category: Task['category'];
     durationMinutes: number;
+    scheduledMinute: number | null;
     startYmd: string | null;
     completionLimit: number | null;
     occurrenceLimit: number | null;

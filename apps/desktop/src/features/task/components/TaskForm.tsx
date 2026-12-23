@@ -9,6 +9,7 @@ import type { Category, DayOfWeek, Task } from '../types';
 import { ALL_DAYS } from '../../../domain/schedule';
 import { LocaleContext } from '../../../i18n/context';
 import { isValidYmd, toYmd } from '../../../shared/utils/date';
+import { formatTimeOfDay, parseTimeOfDay } from '../../../shared/utils/timeOfDay';
 import { Button, Input, Select, Textarea } from '../../../shared/ui';
 
 const CATEGORY_VALUES = [
@@ -66,6 +67,8 @@ function createTaskInputSchema(
           .max(720, t('task.validation.durationTooLarge')),
       ),
 
+      scheduledTime: z.string().default(''),
+
       startYmd: z.preprocess(
         toNullableYmd,
         z
@@ -111,7 +114,10 @@ function createTaskInputSchema(
 
 type CreateTaskSchema = ReturnType<typeof createTaskInputSchema>;
 type CreateTaskFormValues = z.input<CreateTaskSchema>;
-export type CreateTaskInput = z.output<CreateTaskSchema>;
+type CreateTaskFormOutput = z.output<CreateTaskSchema>;
+export type CreateTaskInput = Omit<CreateTaskFormOutput, 'scheduledTime'> & {
+  scheduledMinute: number | null;
+};
 
 export interface TaskFormProps {
   initialTask?: Task;
@@ -122,6 +128,7 @@ export interface TaskFormProps {
     description: string;
     category: Task['category'];
     durationMinutes: number;
+    scheduledMinute: number | null;
     startYmd: string | null;
     completionLimit: number | null;
     occurrenceLimit: number | null;
@@ -161,7 +168,7 @@ export function TaskForm({
     setValue,
     reset,
     formState: { errors, isSubmitting, isValid },
-  } = useForm<CreateTaskFormValues, unknown, CreateTaskInput>({
+  } = useForm<CreateTaskFormValues, unknown, CreateTaskFormOutput>({
     resolver: zodResolver(schema),
     defaultValues: initialTask
       ? {
@@ -169,6 +176,10 @@ export function TaskForm({
           description: initialTask.description ?? '',
           category: initialTask.category,
           durationMinutes: initialTask.durationMinutes,
+          scheduledTime:
+            initialTask.scheduledMinute == null
+              ? ''
+              : formatTimeOfDay(initialTask.scheduledMinute),
           startYmd: initialTask.startYmd ?? null,
           completionLimit: initialTask.completionLimit ?? null,
           occurrenceLimit: initialTask.occurrenceLimit ?? null,
@@ -179,6 +190,7 @@ export function TaskForm({
           description: '',
           category: 'weekday',
           durationMinutes: 30,
+          scheduledTime: '',
           startYmd: null,
           completionLimit: null,
           occurrenceLimit: null,
@@ -217,6 +229,7 @@ export function TaskForm({
         description: data.description,
         category: data.category,
         durationMinutes: data.durationMinutes,
+        scheduledMinute: parseTimeOfDay(data.scheduledTime),
         startYmd: data.startYmd,
         completionLimit: data.completionLimit,
         occurrenceLimit: data.occurrenceLimit,
@@ -227,14 +240,19 @@ export function TaskForm({
     }
 
     if (onCreate) {
-      const payload: CreateTaskInput =
-        data.category === 'custom' ? data : { ...data, customDays: undefined };
+      const { scheduledTime, ...fields } = data;
+      const payload: CreateTaskInput = {
+        ...fields,
+        scheduledMinute: parseTimeOfDay(scheduledTime),
+        customDays: data.category === 'custom' ? data.customDays : undefined,
+      };
       onCreate(payload);
       reset({
         title: '',
         description: '',
         category: 'weekday',
         durationMinutes: 30,
+        scheduledTime: '',
         startYmd: null,
         completionLimit: null,
         occurrenceLimit: null,
@@ -262,7 +280,7 @@ export function TaskForm({
         )}
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-3 sm:grid-cols-3">
         <div>
           <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
             {t('task.defaultDuration')}
@@ -279,6 +297,20 @@ export function TaskForm({
               {errors.durationMinutes.message}
             </p>
           )}
+        </div>
+
+        <div>
+          <label
+            htmlFor="routine-scheduled-time"
+            className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
+            {t('plan.oneOff.time')}
+          </label>
+          <Input
+            id="routine-scheduled-time"
+            type="time"
+            {...register('scheduledTime')}
+            className="tabular-nums"
+          />
         </div>
 
         <div>

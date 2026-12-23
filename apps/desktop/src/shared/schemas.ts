@@ -47,6 +47,8 @@ const OccurrenceLimitSchema = z.preprocess((value) => {
   return num;
 }, z.number().int().min(1).nullable());
 
+const MinuteOfDaySchema = z.number().int().min(0).max(1439).nullable();
+
 const YmdSchema = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -78,6 +80,7 @@ export const TaskSchema = z.object({
   category: CategorySchema,
   daysOfWeek: z.array(DayOfWeekSchema).min(1),
   durationMinutes: z.number().int().min(1).max(720),
+  scheduledMinute: MinuteOfDaySchema.optional().default(null),
   startYmd: StartYmdSchema.optional().default(null),
   completionLimit: CompletionLimitSchema.optional().default(null),
   occurrenceLimit: OccurrenceLimitSchema.optional().default(null),
@@ -153,6 +156,7 @@ export const PlanSchema = z.object({
   date: YmdSchema,
   baselineDurationMinutes: z.number().int().min(1).max(720),
   durationOverrideMinutes: z.number().int().min(1).max(720).nullable(),
+  scheduledMinute: MinuteOfDaySchema.optional().default(null),
   status: PlanStatusSchema,
   movedToYmd: YmdSchema.nullable(),
   source: PlanSourceSchema.optional().default(LocalPlanSourceDefault),

@@ -30,8 +30,8 @@ pub use ids::{IdError, JournalEntryId, PlanId, ReadingItemId, ReminderId, Routin
 pub use journal::{JournalEntry, JournalEntryInput, JournalError};
 pub use plan::{Plan, PlanError, PlanStatus};
 pub use planning::{
-    RoutinePlanTarget, has_virtual_plan_on_date, resolve_external_plans, resolve_plan,
-    resolve_plans,
+    RoutinePlanTarget, has_virtual_plan_on_date, resolve_plan, resolve_plans,
+    resolve_standalone_plans,
 };
 pub use reading::{
     ReadingAcknowledgement, ReadingDue, ReadingError, ReadingItem, ReadingItemInput,
@@ -745,6 +745,140 @@ mod tests {
         let weekly = completion_stats_for_week_with_plans(&targets, &[skipped], &[], monday);
         assert_eq!(weekly.total().scheduled_count(), 1);
         assert_eq!(weekly.total().completed_count(), 0);
+    }
+
+    fn date(value: &str) -> LocalDate {
+        LocalDate::parse(value).unwrap()
+    }
+
+    fn one_off_plan(id: &str, day: &str, minutes: u32) -> Plan {
+        Plan::from_persisted_with_source_and_title(
+            PlanId::new(id).unwrap(),
+            None,
+            Some("Check work schedule".to_owned()),
+            date(day),
+            PlannedDuration::from_minutes(minutes).unwrap(),
+            None,
+            PlanStatus::Planned,
+            PlanSource::Local,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_local_plan_needs_a_routine_or_its_own_title() {
+        let untitled = |title: Option<&str>| {
+            Plan::from_persisted_with_source_and_title(
+                PlanId::new("one-off:1").unwrap(),
+                None,
+                title.map(str::to_owned),
+                date("2026-12-24"),
+                PlannedDuration::from_minutes(20).unwrap(),
+                None,
+                PlanStatus::Planned,
+                PlanSource::Local,
+            )
+        };
+        assert_eq!(untitled(None), Err(PlanError::MissingRoutine));
+        assert_eq!(untitled(Some("  ")), Err(PlanError::MissingRoutine));
+        assert!(untitled(Some("Check work schedule")).is_ok());
+    }
+
+    #[test]
+    fn scheduled_time_is_validated_and_defaults_from_the_routine() {
+        let plan = one_off_plan("one-off:1", "2026-12-24", 20);
+        assert_eq!(
+            plan.clone().with_scheduled_minute(Some(1_440)),
+            Err(PlanError::InvalidScheduledMinute)
+        );
+        assert_eq!(
+            plan.with_scheduled_minute(Some(540))
+                .unwrap()
+                .scheduled_minute(),
+            Some(540)
+        );
+
+        let mut routine = Routine::new(
+            RoutineId::new("routine:english").unwrap(),
+            "English",
+            "",
+            PlannedDuration::from_minutes(60).unwrap(),
+            ScheduleRule::Daily,
+            Timestamp::from_unix_seconds(0),
+        )
+        .unwrap();
+        assert!(routine.set_scheduled_minute(Some(1_440)).is_err());
+        routine.set_scheduled_minute(Some(19 * 60)).unwrap();
+        let day = date("2026-12-24");
+        let target = RoutinePlanTarget {
+            routine: &routine,
+            created_local_date: day,
+        };
+        let virtual_plan = resolve_plan(target, day, &[], None).unwrap();
+        assert_eq!(virtual_plan.scheduled_minute(), Some(19 * 60));
+
+        let persisted = Plan::new(
+            Plan::id_for_routine(routine.id(), day),
+            Some(routine.id().clone()),
+            day,
+            PlannedDuration::from_minutes(30).unwrap(),
+        );
+        let inherited = resolve_plan(target, day, &[], Some(&persisted)).unwrap();
+        assert_eq!(inherited.scheduled_minute(), Some(19 * 60));
+        let own_time = persisted.with_scheduled_minute(Some(480)).unwrap();
+        let resolved = resolve_plan(target, day, &[], Some(&own_time)).unwrap();
+        assert_eq!(resolved.scheduled_minute(), Some(480));
+    }
+
+    #[test]
+    fn a_one_off_plan_is_reviewed_on_its_date_and_reports_its_target() {
+        let day = date("2026-12-24");
+        let plan = one_off_plan("one-off:1", "2026-12-24", 20);
+        let started = Timestamp::from_unix_seconds(1_000_000);
+        let now = Timestamp::from_unix_seconds(1_000_000 + 25 * 60);
+        // Timer surfaces key a standalone Session by its Plan id. Review gets
+        // the same Session without that alias.
+        let session = |routine_id: Option<RoutineId>| {
+            Session::start(
+                SessionId::new("session:one-off").unwrap(),
+                routine_id,
+                Some(plan.id().clone()),
+                day,
+                started,
+            )
+            .unwrap()
+        };
+
+        let review = review_for_date(
+            &[],
+            std::slice::from_ref(&plan),
+            &[],
+            &[session(None)],
+            day,
+            now,
+        );
+        assert_eq!(review.totals().planned_minutes(), 20);
+        assert_eq!(review.totals().actual_minutes(), 25);
+        assert_eq!(review.totals().unplanned_actual_minutes(), 0);
+        assert!(
+            resolve_standalone_plans(
+                std::slice::from_ref(&plan),
+                date("2026-12-25"),
+                date("2026-12-31")
+            )
+            .is_empty()
+        );
+
+        let reached = target_reached_sessions_at_with_plans(
+            &[session(Some(RoutineId::new(plan.id().as_str()).unwrap()))],
+            &[],
+            std::slice::from_ref(&plan),
+            now,
+        )
+        .unwrap();
+        assert_eq!(reached.len(), 1);
+        assert_eq!(reached[0].title(), "Check work schedule");
+        assert_eq!(reached[0].planned_minutes(), 20);
     }
 
     #[test]

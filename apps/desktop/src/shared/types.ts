@@ -12,6 +12,7 @@ export interface TaskBase {
   category: Category; // (role: schedule rule, type: Category)
   daysOfWeek: readonly DayOfWeek[]; // (role: schedule days, type: readonly DayOfWeek[])
   durationMinutes: number; // (role: reusable default planned duration, type: minutes)
+  scheduledMinute?: number | null; // (role: default time of day, type: minutes after local midnight)
   startYmd?: string | null; // (role: first eligible date YYYY-MM-DD, type: string | null | undefined)
   completionLimit?: number | null; // (role: completion limit, type: number | null | undefined)
   occurrenceLimit?: number | null; // (role: lifetime occurrence limit, type: number | null | undefined)
@@ -129,6 +130,9 @@ export interface Plan {
   date: string;
   baselineDurationMinutes: number;
   durationOverrideMinutes: number | null;
+  // Intended local start, in minutes after midnight. It orders the day and
+  // never starts a Session or contributes tracked time.
+  scheduledMinute?: number | null;
   status: PlanStatus;
   movedToYmd: string | null;
   // Optional keeps older in-memory records valid; persistence normalizes it
@@ -173,6 +177,7 @@ export interface TaskDayState {
   completionCount: number; // (role: all-time completion count, type: number)
   actualMinutes: number; // (role: core-derived actual minutes, type: number)
   plannedMinutes: number; // (role: effective date-specific planned minutes, type: number)
+  scheduledMinute: number | null; // (role: effective time of day, type: minutes after midnight | null)
   planId: string | null; // (role: stable date-specific plan id, type: string | null)
   planStatus: PlanStatus | null; // (role: date-specific plan state, type: PlanStatus | null)
   planHasOverride: boolean; // (role: explicit date-specific duration flag, type: boolean)

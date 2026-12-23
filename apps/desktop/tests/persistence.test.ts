@@ -128,6 +128,7 @@ const validRoutine = {
   category: 'weekday' as const,
   daysOfWeek: ['Mon'] as const,
   durationMinutes: 30,
+  scheduledMinute: null,
   startYmd: null,
   completionLimit: 2,
   occurrenceLimit: 4,

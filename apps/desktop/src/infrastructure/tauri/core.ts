@@ -14,6 +14,7 @@ type CoreTaskInput = {
   title: string;
   daysOfWeek: readonly Task['daysOfWeek'][number][];
   durationMinutes: number;
+  scheduledMinute: number | null;
   startYmd: string | null;
   completionLimit: number | null;
   occurrenceLimit: number | null;
@@ -52,6 +53,7 @@ type CorePlanInput = {
   date: string;
   baselineDurationMinutes: number;
   durationOverrideMinutes: number | null;
+  scheduledMinute: number | null;
   status: Plan['status'];
   movedToYmd: string | null;
   source: PlanSource;
@@ -158,6 +160,7 @@ function toCoreTask(task: Task): CoreTaskInput {
     title: task.title,
     daysOfWeek: [...task.daysOfWeek],
     durationMinutes: task.durationMinutes,
+    scheduledMinute: task.scheduledMinute ?? null,
     startYmd: task.startYmd ?? null,
     completionLimit: task.completionLimit ?? null,
     occurrenceLimit: task.occurrenceLimit ?? null,
@@ -212,6 +215,7 @@ function toCorePlan(plan: Plan): CorePlanInput {
     date: plan.date,
     baselineDurationMinutes: plan.baselineDurationMinutes,
     durationOverrideMinutes: plan.durationOverrideMinutes,
+    scheduledMinute: plan.scheduledMinute ?? null,
     status: plan.status,
     movedToYmd: plan.movedToYmd,
     source: plan.source ?? localPlanSource(),

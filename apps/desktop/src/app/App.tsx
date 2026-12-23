@@ -9,12 +9,13 @@ import { SchedulePage } from './pages/SchedulePage';
 import { SettingsPage } from './pages/SettingsPage';
 import { ReviewPage } from './pages/ReviewPage';
 import type { SchedulePlanFocus } from './pages/SchedulePage';
+import { OneOffPlanDialog } from '../features/plan/components/OneOffPlanDialog';
 
 import { useAppModel } from './hooks/useAppModel';
 import { useTargetReachedTick } from '../features/task/hooks/useTargetReachedTick';
 import { useReminderTick } from '../features/reminder/useReminderTick';
 
-import type { Task } from '../shared/types';
+import type { Plan, Task } from '../shared/types';
 
 import { ToastHost } from './ui/ToastHost';
 import { initNotifier } from './bootstrap/initNotifier';
@@ -41,6 +42,13 @@ export default function App() {
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [schedulePlanFocus, setSchedulePlanFocus] =
     useState<SchedulePlanFocus | null>(null);
+  const [planDialog, setPlanDialog] = useState<
+    { plan: Plan } | { date: string } | null
+  >(null);
+  const openPlanEditor = (planId: string) => {
+    const plan = m.plans.find((item) => item.id === planId);
+    if (plan) setPlanDialog({ plan });
+  };
   const clearSchedulePlanFocus = useCallback(() => {
     setSchedulePlanFocus(null);
   }, []);
@@ -99,7 +107,7 @@ export default function App() {
     onPauseTimer: m.handleStopTimer,
     onFinishTimer: m.handleFinishTimer,
     t,
-    disabled: commandPaletteOpen,
+    disabled: commandPaletteOpen || planDialog != null,
   });
 
   const scheduleWeekStartYmd = useMemo(() => {
@@ -151,6 +159,15 @@ export default function App() {
         miniTimerAvailable={platformRuntime.isNativeDesktop()}
       />
 
+      {planDialog && (
+        <OneOffPlanDialog
+          target={planDialog}
+          onClose={() => setPlanDialog(null)}
+          onSave={m.saveOneOffPlan}
+          onDelete={m.deleteOneOffPlan}
+        />
+      )}
+
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         {m.errorMsg && (
           <ErrorBanner message={m.errorMsg} onDismiss={m.clearError} />
@@ -179,6 +196,8 @@ export default function App() {
                 m.toggleToday({ taskId: task.id, today: m.today })
               }
               onSetPlanDuration={m.setPlanDurationOverride}
+              onAddPlan={() => setPlanDialog({ date: m.todayYmd })}
+              onEditOneOff={openPlanEditor}
               onSkipPlan={m.skipPlan}
               onRestorePlan={m.restorePlan}
               onArchive={m.archiveTask}
@@ -239,6 +258,8 @@ export default function App() {
               onSkipPlan={m.skipPlan}
               onRestorePlan={m.restorePlan}
               onMovePlan={m.movePlan}
+              onAddPlan={(date) => setPlanDialog({ date })}
+              onEditOneOff={openPlanEditor}
               dailyCapacityMinutes={m.dailyPlanningCapacityMinutes}
               focusPlan={schedulePlanFocus}
               onPlanFocusHandled={clearSchedulePlanFocus}

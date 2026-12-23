@@ -1,5 +1,5 @@
 import type { Tab } from '../../app/layout/HeaderTabs';
-import { isExternalTask } from '../../domain/plan/externalPlan';
+import { isExternalTask } from '../../domain/plan/standalonePlan';
 import type { ActiveTimerPhase } from '../timer/activeTimerModel';
 import type { Task, TaskDayState } from '../../shared/types';
 import {

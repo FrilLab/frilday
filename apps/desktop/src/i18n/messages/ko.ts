@@ -118,6 +118,15 @@ export const ko = {
   },
 
   plan: {
+    oneOff: {
+      add: '일정 추가',
+      edit: '일정 편집',
+      titlePlaceholder: '예: 업무 매뉴얼 공부',
+      date: '날짜',
+      time: '시작 시각 (선택)',
+      remind: '시작 시각에 알림',
+      deleteConfirm: '"{title}" 일정을 삭제할까요?',
+    },
     source: {
       googleCalendar: 'Google Calendar',
       googleCalendarUnavailable: 'Google Calendar · 사용할 수 없음',

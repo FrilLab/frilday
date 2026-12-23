@@ -37,12 +37,14 @@ interface TaskListProps {
   onRestore?: (taskId: string) => void;
   onSaveMemo?: (input: { taskId: string; date: string; text: string }) => void;
   onEditTask?: (task: Task) => void;
+  onEditOneOff?: (planId: string) => void;
   onUpdateTaskMeta?: (input: {
     taskId: string;
     title: string;
     description: string;
     category: Task['category'];
     durationMinutes: number;
+    scheduledMinute: number | null;
     startYmd: string | null;
     completionLimit: number | null;
     occurrenceLimit: number | null;
@@ -93,6 +95,7 @@ export function TaskList(props: TaskListProps) {
           onRestore={props.onRestore}
           onSaveMemo={props.onSaveMemo}
           onEditTask={props.onEditTask}
+          onEditOneOff={props.onEditOneOff}
           onStartTimer={props.onStartTimer}
           onStopTimer={props.onStopTimer}
           onFinishTimer={props.onFinishTimer}

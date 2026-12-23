@@ -24,6 +24,8 @@ pub struct NormalizedExternalEvent {
     pub title: String,
     pub date_ymd: String,
     pub planned_duration_minutes: u32,
+    /// Local start in minutes after midnight, in the event's own offset.
+    pub start_minute: Option<u16>,
 }
 
 /// A provider change can either contain the current event snapshot or a
@@ -149,7 +151,9 @@ pub fn reconcile_external_plans_in_window(
             normalize_title(&event.title),
             date,
             duration,
-        );
+        )
+        .with_scheduled_minute(event.start_minute)
+        .map_err(|error| ExternalReconciliationError::InvalidDate(error.to_string()))?;
 
         if !incoming_ids.insert(incoming_plan.id().clone()) {
             return Err(ExternalReconciliationError::DuplicateIdentity(
@@ -168,6 +172,7 @@ pub fn reconcile_external_plans_in_window(
                     incoming_plan.date(),
                     incoming_plan.baseline_duration(),
                     incoming_plan.title().map(str::to_owned),
+                    incoming_plan.scheduled_minute(),
                 );
             }
         } else {
@@ -228,12 +233,18 @@ pub fn reconcile_external_plans_with_changes(
                     .ok_or(ExternalReconciliationError::InvalidDuration)?;
                 (
                     identity.clone(),
-                    Some(Plan::from_external_with_title(
-                        identity,
-                        normalize_title(&event.title),
-                        date,
-                        duration,
-                    )),
+                    Some(
+                        Plan::from_external_with_title(
+                            identity,
+                            normalize_title(&event.title),
+                            date,
+                            duration,
+                        )
+                        .with_scheduled_minute(event.start_minute)
+                        .map_err(|error| {
+                            ExternalReconciliationError::InvalidDate(error.to_string())
+                        })?,
+                    ),
                 )
             }
             ExternalEventChange::Remove {
@@ -274,6 +285,7 @@ pub fn reconcile_external_plans_with_changes(
                         incoming_plan.date(),
                         incoming_plan.baseline_duration(),
                         incoming_plan.title().map(str::to_owned),
+                        incoming_plan.scheduled_minute(),
                     );
                 }
             } else {
@@ -511,6 +523,7 @@ fn plan_from_record(record: &PlanRecord) -> Result<Plan, String> {
         status,
         source,
     )
+    .and_then(|plan| plan.with_scheduled_minute(record.scheduled_minute))
     .map_err(|error| error.to_string())
 }
 
@@ -544,6 +557,7 @@ fn plan_to_record(plan: &Plan) -> Result<PlanRecord, String> {
         date: plan.date().to_string(),
         baseline_duration_minutes: plan.baseline_duration().minutes(),
         duration_override_minutes: plan.duration_override().map(PlannedDuration::minutes),
+        scheduled_minute: plan.scheduled_minute(),
         status: status.to_owned(),
         moved_to_ymd,
         source,
@@ -564,6 +578,7 @@ mod tests {
             title: "Rust study".to_owned(),
             date_ymd: date_ymd.to_owned(),
             planned_duration_minutes,
+            start_minute: None,
         }
     }
 

@@ -2,7 +2,7 @@ use crate::{
     completion::Completion,
     date::LocalDate,
     plan::Plan,
-    planning::{RoutinePlanTarget, resolve_external_plans, resolve_plans},
+    planning::{RoutinePlanTarget, resolve_plans, resolve_standalone_plans},
     routine::Routine,
     session::Session,
     time::{ActualDuration, PlannedDuration, Timestamp},
@@ -311,7 +311,7 @@ pub fn completion_stats_for_week_with_plans(
         }
     }
 
-    for plan in resolve_external_plans(persisted_plans, week_start, week_end) {
+    for plan in resolve_standalone_plans(persisted_plans, week_start, week_end) {
         let completed = completion_matches_plan(completions, &plan);
         if plan.counts_in_history(completed) {
             total = add_completion(total, completed);
@@ -378,7 +378,7 @@ pub fn completion_stats_between_with_plans(
         }
     }
 
-    for plan in resolve_external_plans(persisted_plans, start, end) {
+    for plan in resolve_standalone_plans(persisted_plans, start, end) {
         let completed = completion_matches_plan(completions, &plan);
         if plan.counts_in_history(completed) {
             totals = add_completion(totals, completed);

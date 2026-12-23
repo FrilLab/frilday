@@ -1,4 +1,5 @@
 import type { Completion, DayOfWeek, PlanSource, Task } from '../../shared/types';
+import { compareTimeOfDay } from '../../shared/utils/timeOfDay';
 import { WEEK_ORDER } from './scheduleView';
 
 export const DEFAULT_DAILY_CAPACITY_MINUTES = 8 * 60;
@@ -16,6 +17,7 @@ export type WeeklyPlanProjection = {
   baselineDurationMinutes: number;
   plannedDurationMinutes: number;
   durationOverrideMinutes: number | null;
+  scheduledMinute?: number | null;
   status: 'planned' | 'skipped' | 'moved';
   effectiveDate: string;
   movedToYmd: string | null;
@@ -116,6 +118,11 @@ export function buildWeeklyTimeBudget(input: {
         if (left.plan.executable !== right.plan.executable) {
           return left.plan.executable ? -1 : 1;
         }
+        const byTime = compareTimeOfDay(
+          left.plan.scheduledMinute,
+          right.plan.scheduledMinute,
+        );
+        if (byTime !== 0) return byTime;
         if (
           left.plan.plannedDurationMinutes !==
           right.plan.plannedDurationMinutes

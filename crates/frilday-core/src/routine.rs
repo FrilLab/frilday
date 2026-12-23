@@ -5,7 +5,7 @@ use crate::{
     date::LocalDate,
     ids::RoutineId,
     schedule::ScheduleRule,
-    time::{PlannedDuration, Timestamp},
+    time::{MINUTES_PER_DAY, PlannedDuration, Timestamp},
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -13,6 +13,7 @@ pub enum RoutineError {
     EmptyTitle,
     InvalidCompletionLimit,
     InvalidOccurrenceLimit,
+    InvalidScheduledMinute,
 }
 
 impl fmt::Display for RoutineError {
@@ -24,6 +25,9 @@ impl fmt::Display for RoutineError {
             }
             Self::InvalidOccurrenceLimit => {
                 formatter.write_str("the occurrence limit must be greater than zero")
+            }
+            Self::InvalidScheduledMinute => {
+                formatter.write_str("a routine time of day must be before 24:00")
             }
         }
     }
@@ -38,6 +42,7 @@ pub struct Routine {
     description: String,
     planned_duration: PlannedDuration,
     schedule: ScheduleRule,
+    scheduled_minute: Option<u16>,
     starts_on: Option<LocalDate>,
     completion_limit: Option<u32>,
     occurrence_limit: Option<u32>,
@@ -65,6 +70,7 @@ impl Routine {
             description: description.into().trim().to_owned(),
             planned_duration,
             schedule,
+            scheduled_minute: None,
             starts_on: None,
             completion_limit: None,
             occurrence_limit: None,
@@ -93,6 +99,11 @@ impl Routine {
         &self.schedule
     }
 
+    /// Default local start in minutes after midnight for derived Plans.
+    pub const fn scheduled_minute(&self) -> Option<u16> {
+        self.scheduled_minute
+    }
+
     pub const fn starts_on(&self) -> Option<LocalDate> {
         self.starts_on
     }
@@ -115,6 +126,14 @@ impl Routine {
 
     pub fn set_starts_on(&mut self, starts_on: Option<LocalDate>) {
         self.starts_on = starts_on;
+    }
+
+    pub fn set_scheduled_minute(&mut self, minute: Option<u16>) -> Result<(), RoutineError> {
+        if minute.is_some_and(|minute| minute >= MINUTES_PER_DAY) {
+            return Err(RoutineError::InvalidScheduledMinute);
+        }
+        self.scheduled_minute = minute;
+        Ok(())
     }
 
     pub fn set_completion_limit(&mut self, limit: Option<u32>) -> Result<(), RoutineError> {
