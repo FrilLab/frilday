@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ExternalLink,
+  Plus,
 } from 'lucide-react';
 import clsx from 'clsx';
 import type { Completion, Plan, Task } from '../../shared/types';
@@ -25,9 +26,14 @@ import {
   toYmd,
 } from '../../shared/utils/date';
 import { LocaleContext } from '../../i18n/context';
-import { isExternalTask } from '../../domain/plan/externalPlan';
+import {
+  isExternalTask,
+  isOneOffTask,
+  isStandaloneTask,
+} from '../../domain/plan/standalonePlan';
 import { PlanSourceBadge } from '../../features/plan/components/PlanSourceBadge';
 import { Badge, Button, Dialog, Input } from '../../shared/ui';
+import { formatTimeOfDay } from '../../shared/utils/timeOfDay';
 
 type PlanMutation = (input: {
   taskId: string;
@@ -116,9 +122,10 @@ function PlanDetailDialog(props: {
   const isSkipped = !item.plan.executable || item.plan.status === 'skipped';
   const isMoved = item.plan.status === 'moved';
   const imported = isExternalTask(item.task);
+  const standalone = isStandaloneTask(item.task);
   const canAdjustDate = canAdjustPlanDate(item.dateYmd, todayYmd);
   const editable =
-    !imported &&
+    !standalone &&
     canAdjustDate &&
     Boolean(onSetPlanDuration || onSkipPlan || onRestorePlan || onMovePlan);
 
@@ -197,7 +204,7 @@ function PlanDetailDialog(props: {
       maxWidthClassName="max-w-md"
       footer={
         <>
-          {onOpenTask && !imported && (
+          {onOpenTask && !standalone && (
             <Button
               variant="ghost"
               size="sm"
@@ -456,6 +463,25 @@ function WeeklySummaryStrip(props: {
   );
 }
 
+function AddPlanButton(props: {
+  dateYmd: string;
+  onAdd: (dateYmd: string) => void;
+  t: (key: string, params?: Record<string, string | number>) => string;
+}) {
+  const label = `${props.t('plan.oneOff.add')} — ${props.dateYmd}`;
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      className="size-6"
+      title={label}
+      aria-label={label}
+      onClick={() => props.onAdd(props.dateYmd)}>
+      <Plus size={13} aria-hidden="true" />
+    </Button>
+  );
+}
+
 function CalendarPlanCard(props: {
   item: WeeklyPlanItem;
   onSelect: (item: WeeklyPlanItem) => void;
@@ -477,6 +503,11 @@ function CalendarPlanCard(props: {
           ? 'border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] opacity-80'
           : 'border-[var(--border-subtle)] bg-[var(--surface-base)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-subtle)]',
       )}>
+      {item.plan.scheduledMinute != null && (
+        <div className="tabular-nums text-[11px] text-[var(--text-secondary)]">
+          {formatTimeOfDay(item.plan.scheduledMinute)}
+        </div>
+      )}
       <div className="line-clamp-2 text-xs font-medium leading-snug text-[var(--text-primary)]">
         {item.task.title}
       </div>
@@ -544,6 +575,8 @@ export function SchedulePage(props: {
   onSkipPlan?: PlanDateMutation;
   onRestorePlan?: PlanDateMutation;
   onMovePlan?: PlanMoveMutation;
+  onAddPlan: (dateYmd: string) => void;
+  onEditOneOff: (planId: string) => void;
   dailyCapacityMinutes?: number;
   focusPlan?: SchedulePlanFocus | null;
   onPlanFocusHandled?: () => void;
@@ -561,6 +594,8 @@ export function SchedulePage(props: {
     onSkipPlan,
     onRestorePlan,
     onMovePlan,
+    onAddPlan,
+    onEditOneOff,
     dailyCapacityMinutes,
     focusPlan,
     onPlanFocusHandled,
@@ -613,7 +648,7 @@ export function SchedulePage(props: {
   useEffect(() => {
     let current = true;
     void getVisibleScheduleSlots({
-      tasks: tasks.filter((task) => !isExternalTask(task)),
+      tasks: tasks.filter((task) => !isStandaloneTask(task)),
       completions,
       plans,
       weekStartYmd: normalizedWeekStartYmd,
@@ -714,6 +749,14 @@ export function SchedulePage(props: {
   }, [focusPlan, focusedItem, onPlanFocusHandled, scheduleSlotsLoaded]);
 
   const openPlanItem = (item: WeeklyPlanItem) => {
+    if (
+      isOneOffTask(item.task) &&
+      !item.completed &&
+      canAdjustPlanDate(item.dateYmd, todayYmd)
+    ) {
+      onEditOneOff(item.plan.id);
+      return;
+    }
     setActiveItemKey(`${item.task.id}:${item.plan.id}:${item.dateYmd}`);
   };
 
@@ -739,6 +782,14 @@ export function SchedulePage(props: {
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
+          <Button
+            variant="primary"
+            size="xs"
+            className="mr-1"
+            onClick={() => onAddPlan(todayYmd)}>
+            <Plus size={13} aria-hidden="true" />
+            {t('plan.oneOff.add')}
+          </Button>
           <Button
             variant="secondary"
             size="xs"
@@ -817,8 +868,13 @@ export function SchedulePage(props: {
                   )}
                 </div>
 
-                <div className="mt-0.5 tabular-nums text-xs font-medium text-[var(--text-secondary)]">
-                  {formatDuration(day.plannedMinutes, t)}
+                <div className="mt-0.5 flex h-6 items-center justify-between gap-1">
+                  <span className="tabular-nums text-xs font-medium text-[var(--text-secondary)]">
+                    {formatDuration(day.plannedMinutes, t)}
+                  </span>
+                  {canAdjustPlanDate(day.dateYmd, todayYmd) && (
+                    <AddPlanButton dateYmd={day.dateYmd} onAdd={onAddPlan} t={t} />
+                  )}
                 </div>
               </div>
 
@@ -879,9 +935,14 @@ export function SchedulePage(props: {
                   )}
                 </div>
 
-                <span className="shrink-0 tabular-nums text-xs font-medium text-[var(--text-secondary)]">
-                  {formatDuration(day.plannedMinutes, t)}
-                </span>
+                <div className="flex shrink-0 items-center gap-1">
+                  <span className="tabular-nums text-xs font-medium text-[var(--text-secondary)]">
+                    {formatDuration(day.plannedMinutes, t)}
+                  </span>
+                  {canAdjustPlanDate(day.dateYmd, todayYmd) && (
+                    <AddPlanButton dateYmd={day.dateYmd} onAdd={onAddPlan} t={t} />
+                  )}
+                </div>
               </div>
 
               {day.plans.length === 0 ? (
@@ -907,6 +968,11 @@ export function SchedulePage(props: {
                         )}>
                         <div className="min-w-0 flex-1">
                           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                            {item.plan.scheduledMinute != null && (
+                              <span className="shrink-0 tabular-nums text-xs text-[var(--text-secondary)]">
+                                {formatTimeOfDay(item.plan.scheduledMinute)}
+                              </span>
+                            )}
                             <span
                               title={item.task.title}
                               className="min-w-0 truncate text-sm font-medium text-[var(--text-primary)]">

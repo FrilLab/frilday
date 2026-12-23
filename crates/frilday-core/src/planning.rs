@@ -23,7 +23,7 @@ pub fn resolve_plan(
     persisted: Option<&Plan>,
 ) -> Option<Plan> {
     if let Some(plan) = persisted {
-        return Some(plan.clone());
+        return Some(plan.clone().inherit_scheduled_minute(target.routine));
     }
 
     let plan_id = Plan::id_for_routine(target.routine.id(), date);
@@ -47,6 +47,7 @@ pub fn resolve_plan(
             date,
             target.routine.planned_duration(),
         )
+        .inherit_scheduled_minute(target.routine)
     })
 }
 
@@ -119,13 +120,13 @@ pub fn resolve_plans(
         let Some(routine_id) = plan.routine_id() else {
             continue;
         };
-        if target_by_routine.contains_key(routine_id)
+        if let Some(target) = target_by_routine.get(routine_id)
             && plan.effective_date() >= start
             && plan.effective_date() <= end
         {
             resolved
                 .entry(plan.id().clone())
-                .or_insert_with(|| plan.clone());
+                .or_insert_with(|| plan.clone().inherit_scheduled_minute(target.routine));
         }
     }
 
@@ -147,14 +148,13 @@ pub fn resolve_plans(
     by_effective_date.into_values().collect()
 }
 
-/// Resolve standalone external calendar Plans in an inclusive range.
+/// Resolve Plans that have no Routine in an inclusive range: one-off local
+/// Plans and imported calendar events.
 ///
-/// External Plans do not need a Routine to retain their source identity, so
-/// they are intentionally projected separately from the Routine schedule
-/// projection above. This keeps existing Routine consumers from treating a
-/// calendar event as a recurring local task while allowing review/application
-/// code to include both Plan kinds explicitly.
-pub fn resolve_external_plans(persisted: &[Plan], start: LocalDate, end: LocalDate) -> Vec<Plan> {
+/// They are projected separately from the Routine schedule above so Routine
+/// consumers never treat a single date-specific intention as a recurring one,
+/// while review and application code can include both kinds explicitly.
+pub fn resolve_standalone_plans(persisted: &[Plan], start: LocalDate, end: LocalDate) -> Vec<Plan> {
     if end < start {
         return Vec::new();
     }
@@ -163,7 +163,6 @@ pub fn resolve_external_plans(persisted: &[Plan], start: LocalDate, end: LocalDa
         .iter()
         .filter(|plan| {
             plan.routine_id().is_none()
-                && plan.source().is_external()
                 && plan.effective_date() >= start
                 && plan.effective_date() <= end
         })

@@ -1,6 +1,7 @@
 import type { Category, DayOfWeek, Task } from '../../shared/types';
 import { FIXED_DAYS } from '../schedule';
 import { isValidYmd, toYmd } from '../../shared/utils/date';
+import { isValidMinuteOfDay } from '../../shared/utils/timeOfDay';
 
 function normalizePositiveInteger(
   value: number | string | null | undefined,
@@ -48,6 +49,7 @@ export function createTaskEntity(args: {
   category: Category; // (role: schedule category, type: Category)
   customDays?: DayOfWeek[]; // (role: custom days, type: DayOfWeek[] | undefined)
   durationMinutes: number; // (role: planned minutes, type: number)
+  scheduledMinute?: number | null; // (role: default time of day, type: minutes after midnight | null)
   startYmd?: string | null; // (role: first eligible date YYYY-MM-DD, type: string | null | undefined)
   completionLimit?: number | null; // (role: completion limit, type: number | null | undefined)
   occurrenceLimit?: number | null; // (role: lifetime occurrence limit, type: number | null | undefined)
@@ -80,6 +82,11 @@ export function createTaskEntity(args: {
     durationMinutes > 720
   ) {
     throw new Error('Default planned duration must be a whole number from 1 to 720 minutes.');
+  }
+
+  const scheduledMinute = args.scheduledMinute ?? null;
+  if (scheduledMinute != null && !isValidMinuteOfDay(scheduledMinute)) {
+    throw new Error('Enter a valid time of day.');
   }
 
   const completionLimit = normalizePositiveInteger(
@@ -115,6 +122,7 @@ export function createTaskEntity(args: {
     category: args.category,
     daysOfWeek,
     durationMinutes,
+    scheduledMinute,
     startYmd,
     completionLimit,
     occurrenceLimit,

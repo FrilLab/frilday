@@ -119,6 +119,15 @@ export const en = {
   },
 
   plan: {
+    oneOff: {
+      add: 'Add plan',
+      edit: 'Edit plan',
+      titlePlaceholder: 'e.g. Review the work manual',
+      date: 'Date',
+      time: 'Start time (optional)',
+      remind: 'Remind me at the start time',
+      deleteConfirm: 'Delete the plan "{title}"?',
+    },
     source: {
       googleCalendar: 'Google Calendar',
       googleCalendarUnavailable: 'Google Calendar · unavailable',

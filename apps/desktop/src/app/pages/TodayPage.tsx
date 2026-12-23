@@ -1,8 +1,8 @@
 import { useContext, useMemo, useState } from 'react';
-import { Clock, Keyboard, PictureInPicture2 } from 'lucide-react';
+import { Clock, Keyboard, PictureInPicture2, Plus } from 'lucide-react';
 import clsx from 'clsx';
 import { TaskList } from '../../features/task/components/TaskList';
-import { isExternalTask } from '../../domain/plan/externalPlan';
+import { isExternalTask } from '../../domain/plan/standalonePlan';
 import type {
   Task,
   Completion,
@@ -67,6 +67,8 @@ export function TodayPage(props: {
     planId?: string;
     durationMinutes: number | null;
   }) => void;
+  onAddPlan: () => void;
+  onEditOneOff: (planId: string) => void;
   onSkipPlan: (input: { taskId: string; date: string }) => void;
   onRestorePlan: (input: { taskId: string; date: string }) => void;
   onArchive: (taskId: string) => void;
@@ -111,6 +113,8 @@ export function TodayPage(props: {
     onSaveMemo,
     onToggleToday,
     onSetPlanDuration,
+    onAddPlan,
+    onEditOneOff,
     onSkipPlan,
     onRestorePlan,
     onArchive,
@@ -308,6 +312,10 @@ export function TodayPage(props: {
               <span className="tabular-nums text-xs text-[var(--text-muted)]">
                 {todayTasks.length} {t('task.plansToday')}
               </span>
+              <Button variant="ghost" size="xs" onClick={onAddPlan}>
+                <Plus size={13} aria-hidden="true" />
+                {t('plan.oneOff.add')}
+              </Button>
             </div>
           </div>
 
@@ -326,6 +334,7 @@ export function TodayPage(props: {
               onSaveMemo={onSaveMemo}
               onToggleToday={onToggleToday}
               onSetPlanDuration={onSetPlanDuration}
+              onEditOneOff={onEditOneOff}
               onSkipPlan={onSkipPlan}
               onRestorePlan={onRestorePlan}
               onArchive={onArchive}

@@ -117,6 +117,15 @@ export const ja = {
   },
 
   plan: {
+    oneOff: {
+      add: '予定を追加',
+      edit: '予定を編集',
+      titlePlaceholder: '例: 業務マニュアルの学習',
+      date: '日付',
+      time: '開始時刻 (任意)',
+      remind: '開始時刻に通知',
+      deleteConfirm: '予定「{title}」を削除しますか？',
+    },
     source: {
       googleCalendar: 'Google カレンダー',
       googleCalendarUnavailable: 'Google カレンダー · 利用不可',

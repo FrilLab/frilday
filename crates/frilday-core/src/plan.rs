@@ -7,21 +7,23 @@ use crate::{
     routine::Routine,
     session::Session,
     source::{ExternalPlanAvailability, ExternalPlanIdentity, PlanSource},
-    time::PlannedDuration,
+    time::{MINUTES_PER_DAY, PlannedDuration},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlanError {
     MissingRoutine,
     InvalidDuration,
+    InvalidScheduledMinute,
     InvalidExternalPlanId,
 }
 
 impl fmt::Display for PlanError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
-            Self::MissingRoutine => "a persisted plan must identify its routine",
+            Self::MissingRoutine => "a local plan must identify its routine or carry its own title",
             Self::InvalidDuration => "a persisted plan duration must be positive",
+            Self::InvalidScheduledMinute => "a plan time of day must be before 24:00",
             Self::InvalidExternalPlanId => {
                 "an external plan id must be derived from its source identity"
             }
@@ -48,6 +50,7 @@ pub struct Plan {
     date: LocalDate,
     planned_duration: PlannedDuration,
     duration_override: Option<PlannedDuration>,
+    scheduled_minute: Option<u16>,
     status: PlanStatus,
     source: PlanSource,
 }
@@ -66,6 +69,7 @@ impl Plan {
             date,
             planned_duration,
             duration_override: None,
+            scheduled_minute: None,
             status: PlanStatus::Planned,
             source: PlanSource::Local,
         }
@@ -102,6 +106,7 @@ impl Plan {
             date,
             planned_duration,
             duration_override: None,
+            scheduled_minute: None,
             status: PlanStatus::Planned,
             source: PlanSource::external(identity),
         }
@@ -143,6 +148,7 @@ impl Plan {
                 date,
                 routine.planned_duration(),
             )
+            .inherit_scheduled_minute(routine)
         })
     }
 
@@ -169,8 +175,8 @@ impl Plan {
 
     /// Rehydrate a local or external Plan stored by an adapter.
     ///
-    /// Local persisted Plans retain the historical requirement that they
-    /// identify a Routine. External calendar Plans may stand alone, because
+    /// A local Plan identifies its Routine or, for a one-off intention, carries
+    /// its own title. External calendar Plans may stand alone, because
     /// their source identity is their stable association and they can still
     /// be linked directly by Session and Completion records.
     pub fn from_persisted_with_source(
@@ -206,7 +212,10 @@ impl Plan {
         status: PlanStatus,
         source: PlanSource,
     ) -> Result<Self, PlanError> {
-        if source.is_local() && routine_id.is_none() {
+        let has_title = title
+            .as_deref()
+            .is_some_and(|title| !title.trim().is_empty());
+        if source.is_local() && routine_id.is_none() && !has_title {
             return Err(PlanError::MissingRoutine);
         }
         if duration_override.is_some_and(|duration| duration.minutes() == 0) {
@@ -224,6 +233,7 @@ impl Plan {
             date,
             planned_duration: baseline_duration,
             duration_override,
+            scheduled_minute: None,
             status,
             source,
         })
@@ -258,6 +268,26 @@ impl Plan {
 
     pub const fn duration_override(&self) -> Option<PlannedDuration> {
         self.duration_override
+    }
+
+    /// Intended local start in minutes after midnight. It orders a day and can
+    /// anchor a reminder; it never starts a Session or implies tracked time.
+    pub const fn scheduled_minute(&self) -> Option<u16> {
+        self.scheduled_minute
+    }
+
+    pub fn with_scheduled_minute(mut self, minute: Option<u16>) -> Result<Self, PlanError> {
+        if minute.is_some_and(|minute| minute >= MINUTES_PER_DAY) {
+            return Err(PlanError::InvalidScheduledMinute);
+        }
+        self.scheduled_minute = minute;
+        Ok(self)
+    }
+
+    /// Use the Routine's default time when this date has no time of its own.
+    pub(crate) fn inherit_scheduled_minute(mut self, routine: &Routine) -> Self {
+        self.scheduled_minute = self.scheduled_minute.or(routine.scheduled_minute());
+        self
     }
 
     pub const fn status(&self) -> PlanStatus {
@@ -327,7 +357,7 @@ impl Plan {
         date: LocalDate,
         baseline_duration: PlannedDuration,
     ) {
-        self.refresh_external_snapshot_with_title(date, baseline_duration, None);
+        self.refresh_external_snapshot_with_title(date, baseline_duration, None, None);
     }
 
     /// Update an imported snapshot, including its normalized title, when it
@@ -337,8 +367,10 @@ impl Plan {
         date: LocalDate,
         baseline_duration: PlannedDuration,
         title: Option<String>,
+        scheduled_minute: Option<u16>,
     ) {
         if self.source.is_external() {
+            self.scheduled_minute = scheduled_minute;
             self.title = title;
             self.date = date;
             self.planned_duration = baseline_duration;

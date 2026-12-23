@@ -797,6 +797,7 @@ fn normalized_event(
         title: title.to_owned(),
         date_ymd: start.date().to_string(),
         planned_duration_minutes,
+        start_minute: Some(u16::from(start.hour()) * 60 + u16::from(start.minute())),
     }))
 }
 
@@ -1716,6 +1717,7 @@ mod tests {
         assert_eq!(event.title, "Rust study");
         assert_eq!(event.date_ymd, "2026-01-05");
         assert_eq!(event.planned_duration_minutes, 90);
+        assert!(event.start_minute.is_some_and(|minute| minute < 24 * 60));
         assert_eq!(event.provider_id, GOOGLE_PROVIDER_ID);
     }
 

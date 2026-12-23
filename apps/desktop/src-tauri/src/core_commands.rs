@@ -4,7 +4,7 @@ use frilday_core::{
     actual_minutes_for_routine, aggregate_for_date, completed_dates_between,
     completion_count_for_routine, completion_stats_between_with_plans,
     completion_stats_for_week_with_plans, eligible_dates_between, pause_session_for_routine,
-    resolve_external_plans, resume_session_for_routine, review_for_range, running_routine_id,
+    resolve_standalone_plans, resume_session_for_routine, review_for_range, running_routine_id,
     start_session, stop_session_for_routine, target_reached_sessions_at_with_plans,
     toggle_routine_completion_for_plan, Completion, ExternalPlanAvailability, ExternalPlanIdentity,
     LocalDate, Plan, PlanId, PlanSource, PlanStatus, PlannedDuration, ReviewDay, ReviewPeriod,
@@ -20,6 +20,8 @@ pub struct TaskInput {
     title: String,
     days_of_week: Vec<String>,
     duration_minutes: u32,
+    #[serde(default)]
+    scheduled_minute: Option<u16>,
     start_ymd: Option<String>,
     completion_limit: Option<u32>,
     occurrence_limit: Option<u32>,
@@ -56,6 +58,8 @@ pub struct PlanInput {
     date: String,
     baseline_duration_minutes: u32,
     duration_override_minutes: Option<u32>,
+    #[serde(default)]
+    scheduled_minute: Option<u16>,
     status: String,
     moved_to_ymd: Option<String>,
     #[serde(default)]
@@ -88,6 +92,7 @@ pub struct PlanOutput {
     baseline_duration_minutes: u32,
     duration_override_minutes: Option<u32>,
     planned_duration_minutes: u32,
+    scheduled_minute: Option<u16>,
     status: String,
     moved_to_ymd: Option<String>,
     effective_date: String,
@@ -233,7 +238,7 @@ pub fn core_visible_schedule(request: ScheduleRequest) -> Result<Vec<ScheduleSlo
         })
         .collect::<Result<Vec<_>, String>>()?;
 
-    for plan in frilday_core::resolve_external_plans(&persisted_plans, start, end) {
+    for plan in frilday_core::resolve_standalone_plans(&persisted_plans, start, end) {
         let effective_date = plan.effective_date();
         let executable = plan.is_executable();
         let completed = completions
@@ -451,19 +456,19 @@ pub fn core_review(request: ReviewRequest) -> Result<ReviewOutput, String> {
         .iter()
         .map(plan_from_input)
         .collect::<Result<Vec<_>, _>>()?;
-    let external_plan_ids = persisted_plans
+    let standalone_plan_ids = persisted_plans
         .iter()
-        .filter(|plan| plan.source().is_external() && plan.routine_id().is_none())
+        .filter(|plan| plan.routine_id().is_none())
         .map(|plan| plan.id().as_str())
         .collect::<HashSet<_>>();
     let sessions = request
         .time_entries
         .iter()
         .map(|entry| {
-            // Desktop timer controls use the imported Plan id as a task key.
+            // Desktop timer controls use a standalone Plan id as a task key.
             // Strip that alias when mapping the Session into Review.
             if entry.plan_id.as_deref() == Some(entry.task_id.as_str())
-                && external_plan_ids.contains(entry.task_id.as_str())
+                && standalone_plan_ids.contains(entry.task_id.as_str())
             {
                 session_from_input_with_routine(entry, None)
             } else {
@@ -668,16 +673,16 @@ pub fn core_time_totals(request: TimeTotalsRequest) -> Result<TimeTotalsOutput, 
         });
     }
 
-    let external_plans = resolve_external_plans(&persisted_plans, date, date);
-    let mut external_plan_ids = HashSet::new();
-    for plan in external_plans {
+    let standalone_plans = resolve_standalone_plans(&persisted_plans, date, date);
+    let mut standalone_plan_ids = HashSet::new();
+    for plan in standalone_plans {
         let task_id = plan.id().to_string();
         if !selected.contains(task_id.as_str()) && plan.source().is_available() {
             continue;
         }
         // Unavailable imports are hidden from Today, but their tracked time
         // still contributes to the day's actual total.
-        external_plan_ids.insert(plan.id().clone());
+        standalone_plan_ids.insert(plan.id().clone());
         let actual_minutes = sessions
             .iter()
             .filter(|session| session.date() == date && session.plan_id() == Some(plan.id()))
@@ -696,7 +701,7 @@ pub fn core_time_totals(request: TimeTotalsRequest) -> Result<TimeTotalsOutput, 
             .is_some_and(|id| selected.contains(id.as_str()))
             || session
                 .plan_id()
-                .is_some_and(|id| external_plan_ids.contains(id))
+                .is_some_and(|id| standalone_plan_ids.contains(id))
         {
             selected_sessions.push(session);
         }
@@ -983,6 +988,9 @@ fn routine_from_task(task: &TaskInput) -> Result<Routine, String> {
         Timestamp::from_unix_millis(task.created_at_millis),
     )
     .map_err(|error| error.to_string())?;
+    routine
+        .set_scheduled_minute(task.scheduled_minute)
+        .map_err(|error| error.to_string())?;
     routine.set_starts_on(task.start_ymd.as_deref().map(parse_date).transpose()?);
     routine
         .set_completion_limit(task.completion_limit)
@@ -1127,6 +1135,7 @@ fn plan_from_input(input: &PlanInput) -> Result<Plan, String> {
         status,
         plan_source_from_input(input.source.as_ref())?,
     )
+    .and_then(|plan| plan.with_scheduled_minute(input.scheduled_minute))
     .map_err(|error| error.to_string())
 }
 
@@ -1144,6 +1153,7 @@ fn plan_to_output(plan: &Plan) -> PlanOutput {
         baseline_duration_minutes: plan.baseline_duration().minutes(),
         duration_override_minutes: plan.duration_override().map(PlannedDuration::minutes),
         planned_duration_minutes: plan.planned_duration().minutes(),
+        scheduled_minute: plan.scheduled_minute(),
         status,
         effective_date: plan.effective_date().to_string(),
         moved_to_ymd,

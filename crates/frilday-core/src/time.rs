@@ -1,5 +1,7 @@
 use std::{fmt, num::NonZeroU32};
 
+pub(crate) const MINUTES_PER_DAY: u16 = 24 * 60;
+
 /// Planned time is deliberately distinct from actual tracked time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PlannedDuration(NonZeroU32);

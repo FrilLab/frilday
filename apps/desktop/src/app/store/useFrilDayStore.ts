@@ -9,9 +9,11 @@ import type {
   TimeEntry,
 } from '../../shared/types';
 import {
+  cancelReminderSchedule,
   loadAppData,
   deletePlan,
   savePlan,
+  saveReminderSchedule,
   saveTask,
   saveTaskDailyMemo,
   saveTimeEntries,
@@ -19,6 +21,7 @@ import {
   setTaskActive,
 } from '../../infrastructure/storage';
 import { isValidYmd, toYmd } from '../../shared/utils/date';
+import { formatTimeOfDay } from '../../shared/utils/timeOfDay';
 import {
   createSerialQueue,
   type AsyncOperation,
@@ -31,10 +34,17 @@ import { getNotifier } from '../di/notifierDI';
 import { upsertDailyMemo } from '../../domain/memo';
 import { createRoutinePlan, routinePlanId } from '../../domain/plan/plan';
 import {
+  createOneOffPlan,
+  planReminderId,
+  type OneOffPlanInput,
+} from '../../domain/plan/oneOffPlan';
+import {
   effectivePlanDate,
-  externalPlanToTask,
-  isExternalPlan,
-} from '../../domain/plan/externalPlan';
+  standalonePlanToTask,
+  isOneOffPlan,
+  isStandalonePlan,
+  planIsExecutable,
+} from '../../domain/plan/standalonePlan';
 import {
   getTargetReachedWithCore,
   hasVirtualPlanOnDateWithCore,
@@ -84,6 +94,7 @@ interface FrilDayState {
     description: string;
     category: Category;
     durationMinutes: number;
+    scheduledMinute?: number | null;
     startYmd?: string | null;
     completionLimit?: number | null;
     occurrenceLimit?: number | null;
@@ -96,6 +107,7 @@ interface FrilDayState {
     description: string;
     category: Category;
     durationMinutes: number;
+    scheduledMinute?: number | null;
     startYmd?: string | null;
     completionLimit?: number | null;
     occurrenceLimit?: number | null;
@@ -111,6 +123,10 @@ interface FrilDayState {
     planId?: string;
     durationMinutes: number | null;
   }) => boolean;
+  saveOneOffPlan: (
+    input: OneOffPlanInput & { planId?: string; remind: boolean },
+  ) => boolean;
+  deleteOneOffPlan: (planId: string) => boolean;
   skipPlan: (input: { taskId: string; date: string }) => boolean;
   restorePlan: (input: { taskId: string; date: string; planId?: string }) => boolean;
   movePlan: (input: {
@@ -209,6 +225,34 @@ function persist(
   });
 }
 
+/** Keep at most one reminder per Plan, and never schedule one in the past. */
+async function syncPlanReminder(plan: Plan, remind: boolean): Promise<void> {
+  const id = planReminderId(plan.id);
+  const minute = plan.scheduledMinute ?? null;
+  const now = Date.now();
+  const startsAt =
+    minute == null
+      ? null
+      : new Date(`${plan.date}T${formatTimeOfDay(minute)}:00`).getTime();
+  if (!remind || minute == null || startsAt == null || startsAt <= now) {
+    await cancelReminderSchedule(id, plan.date);
+    return;
+  }
+  await saveReminderSchedule({
+    id,
+    targetKind: 'plan',
+    targetId: plan.id,
+    label: plan.title ?? null,
+    startDate: plan.date,
+    minuteOfDay: minute,
+    ruleKind: 'once',
+    daysOfWeek: [],
+    isEnabled: true,
+    createdAtMillis: now,
+    updatedAtMillis: now,
+  });
+}
+
 async function persistTimerEntries(
   entries: TimeEntry[],
   failureMessage: string,
@@ -297,7 +341,88 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
   setFilter: (filter) => set({ filter }),
   clearError: () => set({ errorMsg: '' }),
 
+  saveOneOffPlan: ({ planId, remind, ...input }) => {
+    const current = planId
+      ? get().plans.find((plan) => plan.id === planId && isOneOffPlan(plan))
+      : undefined;
+    if (planId && !current) {
+      set({ errorMsg: 'Plan not found.' });
+      return false;
+    }
+    if (current && hasPlanHistory(get(), current.id, current.id)) {
+      set({ errorMsg: 'Historical plans cannot be changed.' });
+      return false;
+    }
+
+    let plan: Plan;
+    try {
+      plan = createOneOffPlan(current?.id ?? `one-off:${uid()}`, input);
+    } catch (error) {
+      set({
+        errorMsg: error instanceof Error ? error.message : 'Failed to save plan.',
+      });
+      return false;
+    }
+
+    set({
+      plans: [plan, ...get().plans.filter((item) => item.id !== plan.id)],
+      errorMsg: '',
+    });
+    persist(async () => {
+      await savePlan(plan);
+      await syncPlanReminder(plan, remind);
+    }, 'Failed to save plan.');
+    return true;
+  },
+
+  deleteOneOffPlan: (planId) => {
+    const current = get().plans.find(
+      (plan) => plan.id === planId && isOneOffPlan(plan),
+    );
+    if (!current) return true;
+    if (hasPlanHistory(get(), planId, planId)) {
+      set({ errorMsg: 'Historical plans cannot be changed.' });
+      return false;
+    }
+    set({ plans: get().plans.filter((plan) => plan.id !== planId), errorMsg: '' });
+    persist(async () => {
+      await cancelReminderSchedule(planReminderId(planId), current.date);
+      await deletePlan(planId);
+    }, 'Failed to remove plan.');
+    return true;
+  },
+
   setPlanDurationOverride: ({ taskId, date, planId, durationMinutes }) => {
+    const oneOff = get().plans.find(
+      (plan) => plan.id === taskId && isOneOffPlan(plan),
+    );
+    if (oneOff) {
+      if (hasPlanHistory(get(), oneOff.id, oneOff.id)) {
+        set({ errorMsg: 'Historical plans cannot be changed.' });
+        return false;
+      }
+      try {
+        // A one-off has no Routine default to override, so its own planned
+        // duration changes directly.
+        const nextPlan = createOneOffPlan(oneOff.id, {
+          title: oneOff.title ?? '',
+          date: oneOff.date,
+          durationMinutes: durationMinutes ?? oneOff.baselineDurationMinutes,
+          scheduledMinute: oneOff.scheduledMinute ?? null,
+        });
+        set({
+          plans: [nextPlan, ...get().plans.filter((plan) => plan.id !== oneOff.id)],
+          errorMsg: '',
+        });
+        persist(() => savePlan(nextPlan), 'Failed to update plan.');
+        return true;
+      } catch (error) {
+        set({
+          errorMsg: error instanceof Error ? error.message : 'Failed to update plan.',
+        });
+        return false;
+      }
+    }
     const task = get().tasks.find((candidate) => candidate.id === taskId);
     if (!task) {
       set({ errorMsg: 'Task not found.' });
@@ -550,6 +675,7 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
     description,
     category,
     durationMinutes,
+    scheduledMinute,
     startYmd,
     completionLimit,
     occurrenceLimit,
@@ -563,6 +689,7 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
         category,
         customDays,
         durationMinutes,
+        scheduledMinute,
         startYmd,
         completionLimit,
         occurrenceLimit,
@@ -588,6 +715,7 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
     description,
     category,
     durationMinutes,
+    scheduledMinute,
     startYmd,
     completionLimit,
     occurrenceLimit,
@@ -606,6 +734,7 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
         category,
         customDays,
         durationMinutes,
+        scheduledMinute,
         startYmd,
         completionLimit,
         occurrenceLimit,
@@ -658,41 +787,41 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
     enqueueCompletionToggle(async () => {
       const date = toYmd(today);
 
-      const externalPlan = get().plans.find(
-        (plan) => plan.id === taskId && isExternalPlan(plan),
+      const standalonePlan = get().plans.find(
+        (plan) => plan.id === taskId && isStandalonePlan(plan),
       );
-      if (externalPlan) {
+      if (standalonePlan) {
         if (
-          effectivePlanDate(externalPlan) !== date ||
-          externalPlan.source?.availability !== 'present'
+          effectivePlanDate(standalonePlan) !== date ||
+          !planIsExecutable(standalonePlan)
         ) {
-          set({ errorMsg: 'This imported Plan is not available today.' });
+          set({ errorMsg: 'This Plan is not available today.' });
           return;
         }
 
         const completed = !get().completions.some(
           (completion) =>
             completion.taskId === taskId &&
-            completion.planId === externalPlan.id &&
+            completion.planId === standalonePlan.id &&
             completion.date === date,
         );
         const nextCompletions = completed
           ? [
               ...get().completions,
-              { taskId, planId: externalPlan.id, date },
+              { taskId, planId: standalonePlan.id, date },
             ]
           : get().completions.filter(
               (completion) =>
                 !(
                   completion.taskId === taskId &&
-                  completion.planId === externalPlan.id &&
+                  completion.planId === standalonePlan.id &&
                   completion.date === date
                 ),
             );
         set({ completions: nextCompletions, errorMsg: '' });
         persist(
-          () => setCompletion(taskId, date, completed, completed ? externalPlan.id : null),
-          'Failed to update imported Plan completion.',
+          () => setCompletion(taskId, date, completed, completed ? standalonePlan.id : null),
+          'Failed to update Plan completion.',
         );
         return;
       }
@@ -810,17 +939,17 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
 
       try {
         const storedTask = get().tasks.find((candidate) => candidate.id === taskId);
-        const externalPlan = get().plans.find(
-          (plan) => plan.id === taskId && isExternalPlan(plan),
+        const standalonePlan = get().plans.find(
+          (plan) => plan.id === taskId && isStandalonePlan(plan),
         );
         const task =
           storedTask ??
-          (externalPlan
-            ? externalPlanToTask(externalPlan)
+          (standalonePlan
+            ? standalonePlanToTask(standalonePlan)
             : null);
         if (!task) throw new Error('Task not found.');
-        const sourcePlanId = externalPlan
-          ? externalPlan.id
+        const sourcePlanId = standalonePlan
+          ? standalonePlan.id
           : routinePlanId(taskId, date);
         const sourcePlan = get().plans.find((plan) => plan.id === sourcePlanId);
         if (
@@ -829,7 +958,7 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
         ) {
           throw new Error('Moved plans cannot be started on their source date.');
         }
-        const movedPlan = externalPlan
+        const movedPlan = standalonePlan
           ? undefined
           : get().plans.find(
               (plan) =>
@@ -846,13 +975,13 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
             baselineDurationMinutes: task.durationMinutes,
           });
         if (
-          externalPlan &&
-          externalPlan.source?.availability !== 'present'
+          standalonePlan &&
+          !planIsExecutable(standalonePlan)
         ) {
-          throw new Error('This imported Plan is no longer available.');
+          throw new Error('This Plan is no longer available.');
         }
-        if (externalPlan && effectivePlanDate(externalPlan) !== date) {
-          throw new Error('This imported Plan is not scheduled for today.');
+        if (standalonePlan && effectivePlanDate(standalonePlan) !== date) {
+          throw new Error('This Plan is not scheduled for today.');
         }
         if (executionPlan.status === 'skipped') {
           throw new Error('Skipped plans cannot be started.');

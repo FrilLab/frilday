@@ -19,9 +19,10 @@ import {
 } from 'lucide-react';
 import clsx from 'clsx';
 import { LocaleContext } from '../../../i18n/context';
-import { isExternalTask } from '../../../domain/plan/externalPlan';
+import { isExternalTask, isOneOffTask } from '../../../domain/plan/standalonePlan';
 import { PlanSourceBadge } from '../../plan/components/PlanSourceBadge';
 import { Badge, Button, Input, Textarea } from '../../../shared/ui';
+import { formatTimeOfDay } from '../../../shared/utils/timeOfDay';
 
 interface TaskListItemProps {
   task: Task;
@@ -54,6 +55,7 @@ interface TaskListItemProps {
   onFinishTimer?: (task: Task) => void;
   onSaveMemo?: (input: { taskId: string; date: string; text: string }) => void;
   onEditTask?: (task: Task) => void;
+  onEditOneOff?: (planId: string) => void;
   onError: (msg: string) => void;
   taskDayState?: TaskDayState;
   targetReached?: boolean;
@@ -81,6 +83,7 @@ export function TaskListItem(props: TaskListItemProps) {
     onFinishTimer,
     onSaveMemo,
     onEditTask,
+    onEditOneOff,
     onError,
     taskDayState,
     targetReached = false,
@@ -92,6 +95,11 @@ export function TaskListItem(props: TaskListItemProps) {
   const skippedToday = taskDayState?.planStatus === 'skipped';
   const movedToday = taskDayState?.planStatus === 'moved';
   const imported = isExternalTask(task);
+  const oneOff = isOneOffTask(task);
+  const scheduledMinute =
+    variant === 'today'
+      ? taskDayState?.scheduledMinute ?? null
+      : task.scheduledMinute ?? null;
   const description = (task.description ?? '').trim();
   const doneCountTotal = taskDayState?.completionCount ?? 0;
   const autoArchiveProgressLabel =
@@ -185,7 +193,8 @@ export function TaskListItem(props: TaskListItemProps) {
     variant === 'today' &&
     (scheduledToday || skippedToday) &&
     Boolean(onSetPlanDuration) &&
-    !imported;
+    !imported &&
+    !oneOff;
 
   return (
     <div
@@ -212,6 +221,11 @@ export function TaskListItem(props: TaskListItemProps) {
             isExecutionFocused && running && 'basis-full xl:basis-auto',
           )}>
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            {scheduledMinute != null && (
+              <span className="shrink-0 tabular-nums text-xs text-[var(--text-secondary)]">
+                {formatTimeOfDay(scheduledMinute)}
+              </span>
+            )}
             <span
               title={task.title}
               className={clsx(
@@ -472,6 +486,18 @@ export function TaskListItem(props: TaskListItemProps) {
                   title={tr('task.todayPlan')}
                   className="px-2">
                   <SlidersHorizontal size={13} aria-hidden="true" />
+                </Button>
+              )}
+
+              {oneOff && onEditOneOff && !open && (
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  onClick={() => onEditOneOff(task.id)}
+                  aria-label={`${tr('plan.oneOff.edit')} — ${task.title}`}
+                  title={tr('plan.oneOff.edit')}
+                  className="px-2">
+                  <Pencil size={13} aria-hidden="true" />
                 </Button>
               )}
             </>
