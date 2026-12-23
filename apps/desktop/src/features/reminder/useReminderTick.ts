@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { platformNotifications } from '../../infrastructure/platform';
 import { completeReminderNotification, reconcileTodayReminders } from '../../infrastructure/storage';
 import { useLocale } from '../../i18n/useLocale';
-import { isTauri } from '../../infrastructure/tauri/runtime';
+import { hasBackend } from '../../infrastructure/backend';
 
 function localDate(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
@@ -13,7 +13,7 @@ export function useReminderTick(): void {
   const inFlight = useRef(false);
 
   useEffect(() => {
-    if (!isTauri()) return;
+    if (!hasBackend()) return;
     let active = true;
 
     const check = async () => {

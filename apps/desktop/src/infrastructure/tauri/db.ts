@@ -1,5 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
-import { isTauri } from './runtime';
+import { invokeBackend } from '../backend';
 import type {
   Completion,
   Plan,
@@ -47,15 +46,7 @@ type LegacyMigrationOutput = {
   skippedExistingData: boolean;
 };
 
-async function invokePersistence<T>(
-  command: string,
-  payload?: Record<string, unknown>,
-): Promise<T> {
-  if (!isTauri()) {
-    throw new Error('Desktop persistence is unavailable in web runtime.');
-  }
-  return invoke<T>(command, payload);
-}
+const invokePersistence = invokeBackend;
 
 async function init(): Promise<void> {
   await invokePersistence<void>('initialize_app_database');
@@ -245,7 +236,7 @@ async function setMigrationMarker(key: string, value: string): Promise<void> {
 async function exportReadableBackup(
   fileName: string,
   nowMillis: number,
-): Promise<{ path: string; summary: BackupSummary }> {
+): Promise<{ path?: string; contents?: string; summary: BackupSummary }> {
   return invokePersistence('export_readable_backup', { fileName, nowMillis });
 }
 
@@ -256,7 +247,7 @@ async function previewReadableBackup(contents: string): Promise<BackupSummary> {
 async function restoreReadableBackup(
   contents: string,
   nowMillis: number,
-): Promise<{ safetyCopyPath: string }> {
+): Promise<void> {
   return invokePersistence('restore_readable_backup', { contents, nowMillis });
 }
 

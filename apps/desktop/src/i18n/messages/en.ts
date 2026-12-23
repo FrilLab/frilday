@@ -1,4 +1,29 @@
 export const en = {
+  web: {
+    storage: {
+      title: 'Data on this device',
+      desc: 'Everything stays in this browser. The system can delete it if storage runs low or the site data is cleared, so export a backup regularly.',
+      install: 'In Safari, tap Share, then Add to Home Screen. The installed app keeps its own data.',
+      alarms: 'Reminders and timer alerts appear only while FrilDay is open. Tracked time stays correct either way.',
+      protect: 'Protect data',
+      protected: 'Protected',
+    },
+    undo: {
+      desc: 'The data from before the last restore is still on this device.',
+      action: 'Bring it back',
+    },
+    update: {
+      ready: 'A new version is ready.',
+      action: 'Update',
+    },
+  },
+  toast: {
+    routineCreated: 'Routine created: {title}',
+    routineRestored: 'Routine restored',
+    timerPaused: 'Timer paused',
+    timerResumed: 'Timer resumed',
+    timerFinished: 'Timer finished',
+  },
   common: {
     today: 'Today',
     primaryNavigation: 'Primary navigation',

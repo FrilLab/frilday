@@ -58,6 +58,15 @@ export async function sendTimerDoneNotification(payload: {
   if (typeof window === 'undefined' || !('Notification' in window)) return false;
   if (Notification.permission !== 'granted') return false;
 
+  // An installed iPhone app may only notify through its service worker.
+  const registration = await navigator.serviceWorker?.getRegistration();
+  if (registration) {
+    await registration.showNotification(payload.title, {
+      body: payload.body,
+      icon: './icon-192.png',
+    });
+    return true;
+  }
   new Notification(payload.title, { body: payload.body });
   return true;
 }

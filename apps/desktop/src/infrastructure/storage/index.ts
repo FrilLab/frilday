@@ -21,6 +21,7 @@ import {
   appDb,
   type PersistedAppData,
 } from '../tauri/db';
+import { hasBackend } from '../backend';
 import { isTauri } from '../tauri/runtime';
 
 // These keys are persisted data identifiers. Keep them stable unless an
@@ -191,7 +192,7 @@ async function ensureLegacyMigration(): Promise<void> {
 }
 
 export async function loadAppData(): Promise<PersistedAppData> {
-  if (!isTauri()) {
+  if (!hasBackend()) {
     return {
       tasks: [],
       completions: [],
@@ -227,14 +228,14 @@ export async function loadAppData(): Promise<PersistedAppData> {
 }
 
 export async function getReadingDue(date: string): Promise<ReadingDue[]> {
-  if (!isTauri()) return [];
+  if (!hasBackend()) return [];
   await appDb.init();
   await ensureLegacyMigration();
   return appDb.getReadingDue(date);
 }
 
 export async function saveReadingItem(item: ReadingItem): Promise<void> {
-  if (!isTauri()) return;
+  if (!hasBackend()) return;
   await ensureLegacyMigration();
   await appDb.saveReadingItem(item);
 }
@@ -244,13 +245,13 @@ export async function archiveReadingItem(
   isArchived: boolean,
   updatedAtMillis: number,
 ): Promise<void> {
-  if (!isTauri()) return;
+  if (!hasBackend()) return;
   await ensureLegacyMigration();
   await appDb.archiveReadingItem(itemId, isArchived, updatedAtMillis);
 }
 
 export async function reorderReadingItems(itemIds: string[]): Promise<void> {
-  if (!isTauri()) return;
+  if (!hasBackend()) return;
   await ensureLegacyMigration();
   await appDb.reorderReadingItems(itemIds);
 }
@@ -261,31 +262,31 @@ export async function setReadingAcknowledgement(
   isRead: boolean,
   readAtMillis: number,
 ): Promise<void> {
-  if (!isTauri()) return;
+  if (!hasBackend()) return;
   await ensureLegacyMigration();
   await appDb.setReadingAcknowledgement(itemId, date, isRead, readAtMillis);
 }
 
 export async function saveJournalEntry(entry: JournalEntry): Promise<void> {
-  if (!isTauri()) return;
+  if (!hasBackend()) return;
   await ensureLegacyMigration();
   await appDb.saveJournalEntry(entry);
 }
 
 export async function deleteJournalEntry(entryId: string): Promise<void> {
-  if (!isTauri()) return;
+  if (!hasBackend()) return;
   await ensureLegacyMigration();
   await appDb.deleteJournalEntry(entryId);
 }
 
 export async function saveReminderSchedule(schedule: ReminderSchedule): Promise<void> {
-  if (!isTauri()) return;
+  if (!hasBackend()) return;
   await ensureLegacyMigration();
   await appDb.saveReminderSchedule(schedule);
 }
 
 export async function cancelReminderSchedule(scheduleId: string, date: string): Promise<void> {
-  if (!isTauri()) return;
+  if (!hasBackend()) return;
   await ensureLegacyMigration();
   await appDb.cancelReminderSchedule(scheduleId, date);
 }
@@ -295,7 +296,7 @@ export async function snoozeReminderOccurrence(
   date: string,
   snoozedUntilMillis: number,
 ): Promise<void> {
-  if (!isTauri()) return;
+  if (!hasBackend()) return;
   await ensureLegacyMigration();
   await appDb.snoozeReminderOccurrence(scheduleId, date, snoozedUntilMillis);
 }
@@ -307,13 +308,13 @@ export async function completeReminderNotification(
   delayed: boolean,
   nowMillis: number,
 ): Promise<void> {
-  if (!isTauri()) return;
+  if (!hasBackend()) return;
   await ensureLegacyMigration();
   await appDb.completeReminderNotification(scheduleId, date, permissionGranted, delayed, nowMillis);
 }
 
 export async function claimTimerTargetNotification(sessionId: string, nowMillis: number): Promise<boolean> {
-  if (!isTauri()) return false;
+  if (!hasBackend()) return false;
   await appDb.init();
   return appDb.claimTimerTargetNotification(sessionId, nowMillis);
 }
@@ -323,7 +324,7 @@ export async function reconcileTodayReminders(
   nowMillis: number,
   currentMinuteOfDay: number,
 ): Promise<ReminderView[]> {
-  if (!isTauri()) return [];
+  if (!hasBackend()) return [];
   await appDb.init();
   await ensureLegacyMigration();
   return appDb.reconcileTodayReminders(date, nowMillis, currentMinuteOfDay);
@@ -334,14 +335,14 @@ export async function listRemindersForDate(
   nowMillis: number,
   currentMinuteOfDay: number,
 ): Promise<ReminderView[]> {
-  if (!isTauri()) return [];
+  if (!hasBackend()) return [];
   await appDb.init();
   await ensureLegacyMigration();
   return appDb.listRemindersForDate(date, nowMillis, currentMinuteOfDay);
 }
 
 export async function saveTask(task: Task): Promise<void> {
-  if (!isTauri()) return;
+  if (!hasBackend()) return;
   await ensureLegacyMigration();
   await appDb.saveTask(task);
 }
@@ -350,13 +351,13 @@ export async function setTaskActive(
   taskId: string,
   isActive: boolean,
 ): Promise<void> {
-  if (!isTauri()) return;
+  if (!hasBackend()) return;
   await ensureLegacyMigration();
   await appDb.setTaskActive(taskId, isActive);
 }
 
 export async function deleteTask(taskId: string): Promise<void> {
-  if (!isTauri()) return;
+  if (!hasBackend()) return;
   await ensureLegacyMigration();
   await appDb.deleteTask(taskId);
 }
@@ -367,31 +368,31 @@ export async function setCompletion(
   completed: boolean,
   planId?: string | null,
 ): Promise<void> {
-  if (!isTauri()) return;
+  if (!hasBackend()) return;
   await ensureLegacyMigration();
   await appDb.setCompletion(taskId, date, completed, planId);
 }
 
 export async function savePlan(plan: Plan): Promise<void> {
-  if (!isTauri()) return;
+  if (!hasBackend()) return;
   await ensureLegacyMigration();
   await appDb.savePlan(plan);
 }
 
 export async function deletePlan(planId: string): Promise<void> {
-  if (!isTauri()) return;
+  if (!hasBackend()) return;
   await ensureLegacyMigration();
   await appDb.deletePlan(planId);
 }
 
 export async function saveTimeEntries(entries: TimeEntry[]): Promise<void> {
-  if (!isTauri()) return;
+  if (!hasBackend()) return;
   await ensureLegacyMigration();
   await appDb.saveTimeEntries(entries);
 }
 
 export async function saveTaskDailyMemo(memo: TaskDailyMemo): Promise<void> {
-  if (!isTauri()) return;
+  if (!hasBackend()) return;
   await ensureLegacyMigration();
   await appDb.saveTaskDailyMemo(memo);
 }

@@ -1,3 +1,4 @@
+import { hasBackend, isWebClient } from '../backend';
 import { appDb } from '../tauri/db';
 import { isTauri } from '../tauri/runtime';
 import { getSetting, setSetting } from '../tauri/store';
@@ -28,6 +29,7 @@ export const platformRuntime = {
   isNativeDesktop(): boolean {
     return isTauri();
   },
+  isWebClient,
 };
 
 export const platformSettings = {
@@ -42,7 +44,7 @@ export const platformNotifications = {
 };
 
 export async function initializePlatform(): Promise<string | null> {
-  if (!platformRuntime.isNativeDesktop()) {
+  if (!hasBackend()) {
     return null;
   }
 

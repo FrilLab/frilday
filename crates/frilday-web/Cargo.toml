@@ -1,0 +1,19 @@
+[package]
+name = "frilday-web"
+version = "0.1.0"
+edition = "2021"
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "WebAssembly bridge for the installable FrilDay iPhone client"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+frilday-contract = { path = "../frilday-contract" }
+frilday-core = { path = "../frilday-core" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+wasm-bindgen = "0.2.127"

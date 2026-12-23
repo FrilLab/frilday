@@ -39,6 +39,7 @@ import {
 } from '../../infrastructure/tauri/desktopShell';
 import { platformRuntime } from '../../infrastructure/platform';
 import { BackupSettings } from '../../features/backup/BackupSettings';
+import { WebDeviceSettings } from '../../features/web/WebDeviceSettings';
 import { Badge, Button, Input, Select } from '../../shared/ui';
 import {
   detectShortcutPlatform,
@@ -839,6 +840,8 @@ export function SettingsPage(props: {
 }) {
   const { locale, setLocale, t } = useContext(LocaleContext);
   const { theme, setTheme } = useContext(ThemeContext);
+  const isNative = platformRuntime.isNativeDesktop();
+  const isWeb = platformRuntime.isWebClient();
   const capacityInputRef = useRef<HTMLInputElement>(null);
   const [capacityError, setCapacityError] = useState<string | null>(null);
 
@@ -982,16 +985,21 @@ export function SettingsPage(props: {
           </SettingsSection>
 
           <SettingsSection title={t('settings.sections.data')}>
-            <BackupSettings available={platformRuntime.isNativeDesktop()} />
+            <BackupSettings available={isNative || isWeb} />
+            {isWeb && <WebDeviceSettings />}
           </SettingsSection>
 
-          <SettingsSection title={t('settings.sections.desktop')}>
-            <DesktopTraySettings />
-          </SettingsSection>
+          {!isWeb && (
+            <>
+              <SettingsSection title={t('settings.sections.desktop')}>
+                <DesktopTraySettings />
+              </SettingsSection>
 
-          <SettingsSection title={t('settings.sections.integrations')}>
-            <GoogleCalendarSettings />
-          </SettingsSection>
+              <SettingsSection title={t('settings.sections.integrations')}>
+                <GoogleCalendarSettings />
+              </SettingsSection>
+            </>
+          )}
         </div>
       </div>
     </div>

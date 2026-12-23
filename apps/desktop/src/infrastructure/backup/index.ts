@@ -1,10 +1,11 @@
 import { appDb, type BackupSummary } from '../tauri/db';
+import { handOffFile } from '../web/device';
 
 export type { BackupSummary };
 
 const MAX_BACKUP_BYTES = 64 * 1024 * 1024;
 
-export type BackupExport = { location: string; summary: BackupSummary };
+export type BackupExport = { location: string; summary: BackupSummary } | null;
 
 /** Local wall-clock name, so files sort by when the person made them. */
 export function backupFileName(now: Date): string {
@@ -14,9 +15,14 @@ export function backupFileName(now: Date): string {
   return `frilday-backup-${date}-${time}.json`;
 }
 
+/** Returns null when the person closes the share sheet without saving. */
 export async function exportBackup(now = new Date()): Promise<BackupExport> {
-  const output = await appDb.exportReadableBackup(backupFileName(now), now.getTime());
-  return { location: output.path, summary: output.summary };
+  const fileName = backupFileName(now);
+  const output = await appDb.exportReadableBackup(fileName, now.getTime());
+  if (output.contents != null && !(await handOffFile(fileName, output.contents))) {
+    return null;
+  }
+  return { location: output.path ?? fileName, summary: output.summary };
 }
 
 export async function readBackupFile(file: File): Promise<string> {
@@ -28,6 +34,6 @@ export function previewBackup(contents: string): Promise<BackupSummary> {
   return appDb.previewReadableBackup(contents);
 }
 
-export function restoreBackup(contents: string): Promise<{ safetyCopyPath: string }> {
+export function restoreBackup(contents: string): Promise<void> {
   return appDb.restoreReadableBackup(contents, Date.now());
 }

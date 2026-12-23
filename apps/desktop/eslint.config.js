@@ -8,6 +8,9 @@ import { defineConfig, globalIgnores } from 'eslint/config'
 export default defineConfig([
   globalIgnores([
     'dist',
+    'dist-web',
+    'web/wasm',
+    'web/sw.js',
     'node_modules',
     'src-tauri/target',
     'src-tauri/gen',

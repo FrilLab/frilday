@@ -50,6 +50,7 @@ class RootErrorBoundary extends Component<
 function BootstrapApp() {
   const isMiniTimer = isMiniTimerSurface();
   const [boot, setBoot] = useState<BootState>({ ready: isMiniTimer });
+  const [startError, setStartError] = useState<string | null>(null);
 
   useEffect(() => {
     if (isMiniTimer) {
@@ -59,6 +60,17 @@ function BootstrapApp() {
     let alive = true;
 
     void (async () => {
+      // Constant in each build, so the desktop bundle contains no web client.
+      if (import.meta.env.VITE_FRILDAY_TARGET === 'web') {
+        try {
+          const { startWebClient } = await import('./infrastructure/web/start');
+          await startWebClient();
+        } catch (error) {
+          console.error('Web client failed to start', error);
+          if (alive) setStartError(error instanceof Error ? error.message : String(error));
+          return;
+        }
+      }
       const platformError = await initializePlatform();
       if (platformError) {
         useFrilDayStore.setState({ errorMsg: platformError });
@@ -89,6 +101,21 @@ function BootstrapApp() {
       alive = false;
     };
   }, [isMiniTimer]);
+
+  if (startError) {
+    return (
+      <div className="flex h-screen w-screen flex-col items-center justify-center gap-3 bg-[var(--surface-base)] px-6 text-center text-sm text-[var(--text-primary)]">
+        <p role="alert">FrilDay could not open its data on this device.</p>
+        <p className="text-xs text-[var(--text-secondary)]">{startError}</p>
+        <button
+          type="button"
+          className="min-h-11 rounded-md border border-[var(--border-default)] px-4"
+          onClick={() => window.location.reload()}>
+          Try again
+        </button>
+      </div>
+    );
+  }
 
   if (!boot.ready) {
     return (

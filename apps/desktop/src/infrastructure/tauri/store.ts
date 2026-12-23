@@ -1,3 +1,4 @@
+import { hasBackend } from '../backend';
 import { appDb } from './db';
 import { isTauri } from './runtime';
 
@@ -81,7 +82,7 @@ async function migrateLegacySettingsIfNeeded(): Promise<void> {
 }
 
 export async function getSetting<T>(key: string, fallback: T): Promise<T> {
-  if (!isTauri()) {
+  if (!hasBackend()) {
     return fallback;
   }
 
@@ -95,7 +96,7 @@ export async function getSetting<T>(key: string, fallback: T): Promise<T> {
 }
 
 export async function setSetting(key: string, value: unknown): Promise<void> {
-  if (!isTauri()) {
+  if (!hasBackend()) {
     return;
   }
 

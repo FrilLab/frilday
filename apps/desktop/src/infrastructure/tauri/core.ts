@@ -1,5 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
-import { isTauri } from './runtime';
+import { invokeBackend } from '../backend';
 import { toYmd } from '../../shared/utils/date';
 import type {
   Completion,
@@ -237,10 +236,7 @@ async function invokeCore<T>(
   command: string,
   request: Record<string, unknown>,
 ): Promise<T> {
-  if (!isTauri()) {
-    throw new Error('FrilDay core is available in the Tauri desktop runtime.');
-  }
-  return invoke<T>(command, { request });
+  return invokeBackend<T>(command, { request });
 }
 
 export async function getVisibleScheduleSlots(input: {

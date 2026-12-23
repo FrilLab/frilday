@@ -251,6 +251,15 @@ Restore replaces, never merges:
 4. Replace all collections in one transaction and verify the counts. Any failure
    rolls back. Calendar sync positions reset so the next import rescans.
 
+## Interim iPhone PWA
+
+`crates/frilday-web` compiles the contract to WebAssembly and answers the same
+command names as the desktop adapter over an in-memory state. JavaScript stores
+that state in IndexedDB before a command resolves, so a change is never shown as
+saved when it is not. Tabs coordinate through a revision checked inside the
+write transaction. The service worker installs each build as a complete set and
+switches only when the person asks. See [the iPhone guide](IPHONE.md).
+
 ## Accountless device trust and recovery (approved direction, not implemented)
 
 The local application does not require registration or an online identity.

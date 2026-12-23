@@ -265,10 +265,13 @@ export function TaskForm({
   return (
     <form onSubmit={submit} className="space-y-3.5">
       <div>
-        <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
+        <label
+          htmlFor="routine-title"
+          className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
           {t('task.title')}
         </label>
         <Input
+          id="routine-title"
           {...register('title')}
           placeholder={t('task.titlePlaceholder')}
           autoFocus
@@ -282,10 +285,13 @@ export function TaskForm({
 
       <div className="grid gap-3 sm:grid-cols-3">
         <div>
-          <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
+          <label
+            htmlFor="routine-duration"
+            className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
             {t('task.defaultDuration')}
           </label>
           <Input
+            id="routine-duration"
             type="number"
             min={1}
             max={720}

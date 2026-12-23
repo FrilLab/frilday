@@ -1,6 +1,7 @@
 import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 
 import { AppSidebar } from './layout/AppSidebar';
+import { WebUpdateBar } from '../features/web/WebUpdateBar';
 import { ErrorBanner } from './layout/ErrorBanner';
 
 import { TodayPage } from './pages/TodayPage';
@@ -126,7 +127,7 @@ export default function App() {
   const hasPausedSession = m.openTimerTaskId != null && m.runningTaskId == null;
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[var(--surface-base)] text-[var(--text-primary)]">
+    <div className="app-shell flex w-screen flex-col-reverse overflow-hidden min-[640px]:flex-row bg-[var(--surface-base)] text-[var(--text-primary)]">
       <ToastHost durationMs={2200} />
 
       <AppSidebar
@@ -169,6 +170,7 @@ export default function App() {
       )}
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        {import.meta.env.VITE_FRILDAY_TARGET === 'web' && <WebUpdateBar />}
         {m.errorMsg && (
           <ErrorBanner message={m.errorMsg} onDismiss={m.clearError} />
         )}
@@ -209,7 +211,9 @@ export default function App() {
               onFinishTimer={m.handleFinishTimer}
               targetReachedTaskIds={m.targetReachedTaskIds}
               onBackToPlan={m.handleBackToPlan}
-              onOpenMiniTimer={m.handleOpenMiniTimer}
+              onOpenMiniTimer={
+                platformRuntime.isWebClient() ? undefined : m.handleOpenMiniTimer
+              }
             />
           )}
 
