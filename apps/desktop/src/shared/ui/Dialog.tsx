@@ -118,7 +118,7 @@ export function Dialog({
   return (
     <div
       className={clsx(
-        'fixed inset-0 z-50 flex bg-[var(--backdrop)]',
+        'dialog-layer fixed inset-0 z-50 flex bg-[var(--backdrop)]',
         variant === 'sheet'
           ? 'justify-end'
           : 'items-center justify-center p-3 sm:p-4',
@@ -140,7 +140,7 @@ export function Dialog({
           variant === 'sheet'
             ? 'h-full w-full max-w-md border-l'
             : clsx(
-                'max-h-[calc(100vh-1.5rem)] w-full rounded-lg border sm:max-h-[calc(100vh-2rem)]',
+                'max-h-full w-full rounded-lg border',
                 maxWidthClassName,
               ),
         )}>

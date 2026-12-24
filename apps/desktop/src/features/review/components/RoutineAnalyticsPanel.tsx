@@ -646,7 +646,7 @@ export function RoutineAnalyticsPanel(props: {
                 </h4>
                 <ul className="space-y-1 text-xs text-[var(--text-secondary)]">
                   {routineNotesInView.journals.map((entry) => (
-                    <li key={entry.id} className="whitespace-pre-wrap">
+                    <li key={entry.id} className="pointer-coarse:wrap-break-word whitespace-pre-wrap">
                       <span className="mr-2 tabular-nums text-[var(--text-muted)]">
                         {entry.date}
                       </span>
@@ -654,7 +654,7 @@ export function RoutineAnalyticsPanel(props: {
                     </li>
                   ))}
                   {routineNotesInView.memos.map((memo) => (
-                    <li key={`memo-${memo.id}`} className="whitespace-pre-wrap">
+                    <li key={`memo-${memo.id}`} className="pointer-coarse:wrap-break-word whitespace-pre-wrap">
                       <span className="mr-2 tabular-nums text-[var(--text-muted)]">
                         {memo.date}
                       </span>

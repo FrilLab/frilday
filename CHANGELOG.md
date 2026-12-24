@@ -13,11 +13,14 @@ All notable changes to FrilDay are recorded here.
 - Keyboard-first Quick Actions access from the system tray and an optional,
   configurable global shortcut that restores the main window and opens the
   Command Palette.
-
-### Fixed
-
-- Keep waiting for the Google sign-in redirect on macOS when it arrives just
-  after the browser connects.
+- An interim installable iPhone client (PWA) that works offline with the same
+  Rust rules as the desktop app. It is not hosted yet; see
+  [the iPhone guide](docs/IPHONE.md) for the build, limits and open checks.
+- The iPhone client explains storage protection and its limits, and names the
+  cause when storage is full, unreadable or changed in another window. Data it
+  cannot read is never deleted, and a copy can be saved.
+- A CI job that builds the iPhone client and confirms that the desktop bundle
+  contains none of its code.
 
 ### Changed
 
@@ -33,6 +36,16 @@ All notable changes to FrilDay are recorded here.
   the repository's existing Apache-2.0 license.
 - Add a multi-platform release workflow with strict preflight checks, checksums,
   macOS signing and notarization, and draft-only GitHub Release creation.
+
+### Fixed
+
+- Keep waiting for the Google sign-in redirect on macOS when it arrives just
+  after the browser connects.
+- iPhone updates wait until a change in progress is stored, never reload another
+  open window, and can be tried again if they do not finish.
+- On a phone, long words no longer push screens sideways, controls are at least
+  44 points tall, and dialogs stay clear of the system areas.
+- Show the missing labels for adding a reminder and deleting a journal entry.
 
 ### Security
 

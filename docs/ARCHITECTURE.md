@@ -308,7 +308,9 @@ saved when it is not. Tabs coordinate through a revision checked inside the
 write transaction. Timer actions name an activity and a time; the shared contract
 applies them to the stored Session, as on desktop, so a window that fell behind
 cannot overwrite newer time. The service worker installs each build as a complete set and
-switches only when the person asks. See [the iPhone guide](IPHONE.md).
+switches only when the person asks, after pending writes are stored. The desktop
+bundle contains none of this code; `bun run check:web` verifies that. See
+[the iPhone guide](IPHONE.md).
 
 ## Accountless device trust and recovery (approved direction, not implemented)
 

@@ -156,7 +156,8 @@ function uid(): string {
 
 function formatError(error: unknown): string {
   if (error instanceof Error) {
-    return error.stack || error.message;
+    // Safari's stack omits the message, and frames do not help anyone act.
+    return error.message;
   }
 
   if (typeof error === 'string') {

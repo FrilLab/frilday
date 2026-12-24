@@ -82,6 +82,10 @@ export function ThemeProvider(props: { children: React.ReactNode }) {
     if (typeof document === 'undefined') return;
     document.documentElement.dataset.theme = resolvedTheme;
     document.documentElement.classList.toggle('dark', resolvedTheme === 'dark');
+    // Only the PWA has these. A chosen theme also colors the iPhone status bar.
+    for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
+      meta.setAttribute('content', resolvedTheme === 'dark' ? '#111113' : '#ffffff');
+    }
   }, [resolvedTheme]);
 
   useEffect(() => {

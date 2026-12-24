@@ -1,4 +1,5 @@
 import { registerWebBackend } from '../backend';
+import { createUpdater, type UpdateState } from './updater';
 import { createIndexedDbStore } from './vaultStore';
 import { createVaultBackend, type WasmVault } from './vaultBackend';
 
@@ -7,68 +8,78 @@ type WasmModule = {
   WebVault: new (state?: string) => WasmVault;
 };
 
-let waitingWorker: ServiceWorker | null = null;
-const updateListeners = new Set<() => void>();
+let backend: ReturnType<typeof createVaultBackend> | null = null;
+// Created on start, not on import, so the desktop bundle stays free of it.
+let updater: ReturnType<typeof createUpdater> | null = null;
 
 export function subscribeToUpdate(listener: () => void): () => void {
-  updateListeners.add(listener);
-  return () => updateListeners.delete(listener);
+  return updater?.subscribe(listener) ?? (() => {});
 }
 
-export function isUpdateReady(): boolean {
-  return waitingWorker != null;
+export function getUpdateState(): UpdateState {
+  return updater?.state() ?? 'none';
 }
 
-/** Switch versions only when the person asks, never in the middle of work. */
-export function applyUpdate(): void {
-  navigator.serviceWorker.addEventListener(
-    'controllerchange',
-    () => window.location.reload(),
-    { once: true },
-  );
-  waitingWorker?.postMessage('activate');
+export async function applyUpdate(): Promise<void> {
+  await updater?.apply();
 }
 
 async function registerServiceWorker(): Promise<void> {
-  if (!('serviceWorker' in navigator)) return;
+  if (!updater) return;
   const registration = await navigator.serviceWorker.register('./sw.js', {
     updateViaCache: 'none',
   });
-  const offer = (worker: ServiceWorker | null) => {
-    if (!worker || !navigator.serviceWorker.controller) return;
-    waitingWorker = worker;
-    updateListeners.forEach((listener) => listener());
-  };
-  offer(registration.waiting);
-  registration.addEventListener('updatefound', () => {
-    const worker = registration.installing;
-    worker?.addEventListener('statechange', () => {
-      if (worker.state === 'installed') offer(worker);
-    });
+  updater.watch(registration);
+  // An installed app can stay open for days without a navigation, which is the
+  // only time the browser looks for a new version by itself.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') registration.update().catch(() => {});
   });
 }
 
-export async function startWebClient(): Promise<void> {
+/** The stored bytes, for keeping a copy when FrilDay cannot open them. */
+export function readStoredCopy(): Promise<string | null> {
+  return createIndexedDbStore().readRaw();
+}
+
+async function openVaultBackend(): Promise<void> {
   const url = new URL('wasm/frilday_web.js', document.baseURI).href;
   const wasm = (await import(/* @vite-ignore */ url)) as WasmModule;
   await wasm.default();
 
-  const backend = createVaultBackend(
+  const opened = createVaultBackend(
     createIndexedDbStore(),
     (state) => new wasm.WebVault(state),
   );
-  registerWebBackend(backend.invoke);
+  await opened.open();
+  backend = opened;
+  registerWebBackend(opened.invoke);
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;
-    void backend
+    void opened
       .isStale()
       .then((stale) => {
         if (stale) window.location.reload();
       })
       .catch(() => {});
   });
-  void registerServiceWorker().catch((error) => {
-    console.error('Offline support could not be enabled', error);
-  });
+}
+
+export async function startWebClient(): Promise<void> {
+  if ('serviceWorker' in navigator) {
+    updater ??= createUpdater({
+      container: navigator.serviceWorker,
+      hold: () => backend?.hold() ?? Promise.resolve(() => {}),
+      reload: () => window.location.reload(),
+    });
+  }
+  try {
+    await openVaultBackend();
+  } finally {
+    // Also after a failure: a fixed version must still be able to arrive.
+    void registerServiceWorker().catch((error) => {
+      console.error('Offline support could not be enabled', error);
+    });
+  }
 }

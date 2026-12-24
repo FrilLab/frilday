@@ -1,6 +1,8 @@
 import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Download, NotebookPen, Plus, Search, Trash2 } from 'lucide-react';
 import { LocaleContext } from '../../../i18n/context';
+import { platformRuntime } from '../../../infrastructure/platform';
+import { handOffFile } from '../../../infrastructure/web/device';
 import { deleteJournalEntry, loadAppData, saveJournalEntry } from '../../../infrastructure/storage';
 import { draftAfterQuickMemoSave, shiftJournalDate } from '../journalModel';
 import type { JournalEntry, Plan, Task, TaskDailyMemo, TimeEntry } from '../../../shared/types';
@@ -169,10 +171,15 @@ export function JournalSection({ date, onError }: { date: string; onError: (mess
 
   const exportEntries = () => {
     const markdown = exportMarkdown(entries, memos, tasks);
+    const fileName = `FrilDay-Journal-${new Date().toISOString().slice(0, 10)}.md`;
+    if (platformRuntime.isWebClient()) {
+      void handOffFile(fileName, markdown, 'text/markdown');
+      return;
+    }
     const url = URL.createObjectURL(new Blob([markdown], { type: 'text/markdown;charset=utf-8' }));
     const link = document.createElement('a');
     link.href = url;
-    link.download = `FrilDay-Journal-${new Date().toISOString().slice(0, 10)}.md`;
+    link.download = fileName;
     link.click();
     URL.revokeObjectURL(url);
   };
@@ -194,7 +201,7 @@ export function JournalSection({ date, onError }: { date: string; onError: (mess
       <Dialog open={open} onClose={() => { setOpen(false); resetForm(); }} title={t('journal.title')} closeLabel={t('common.close')} maxWidthClassName="max-w-3xl">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           {!search && <div className="flex items-center gap-1"><Button size="icon" variant="ghost" aria-label={t('journal.previousDate')} onClick={() => setSelectedDate((value) => shiftJournalDate(value, -1))}><ChevronLeft size={15} aria-hidden="true" /></Button><input type="date" aria-label={t('journal.date')} value={selectedDate} onChange={(event) => { if (event.target.value) setSelectedDate(event.target.value); }} className="h-8 rounded-md border border-[var(--border-default)] bg-[var(--surface-base)] px-2 text-xs text-[var(--text-primary)]" /><Button size="icon" variant="ghost" aria-label={t('journal.nextDate')} onClick={() => setSelectedDate((value) => shiftJournalDate(value, 1))}><ChevronRight size={15} aria-hidden="true" /></Button></div>}
-          <label className="flex h-8 min-w-40 flex-1 items-center gap-2 rounded-md border border-[var(--border-default)] bg-[var(--surface-base)] px-2 sm:max-w-xs"><Search size={13} className="text-[var(--text-muted)]" aria-hidden="true" /><input type="search" aria-label={t('journal.search')} placeholder={t('journal.searchPlaceholder')} value={search} onChange={(event) => setSearch(event.target.value)} className="min-w-0 flex-1 bg-transparent text-xs text-[var(--text-primary)] outline-none" /></label>
+          <label className="search-field flex h-8 min-w-40 flex-1 items-center gap-2 rounded-md border border-[var(--border-default)] bg-[var(--surface-base)] px-2 sm:max-w-xs"><Search size={13} className="text-[var(--text-muted)]" aria-hidden="true" /><input type="search" aria-label={t('journal.search')} placeholder={t('journal.searchPlaceholder')} value={search} onChange={(event) => setSearch(event.target.value)} className="min-w-0 flex-1 bg-transparent text-xs text-[var(--text-primary)] outline-none" /></label>
           <div className="flex gap-1"><Button size="xs" variant="ghost" onClick={exportEntries}><Download size={13} aria-hidden="true" />{t('journal.export')}</Button><Button size="xs" onClick={() => { resetForm(); setFormOpen(true); }}><Plus size={13} aria-hidden="true" />{t('journal.addEntry')}</Button></div>
         </div>
 
@@ -211,8 +218,8 @@ export function JournalSection({ date, onError }: { date: string; onError: (mess
           </form>
         ) : (
           <div className="space-y-3">
-            {entriesForView.map((entry) => <article key={entry.id} className="border-b border-[var(--border-subtle)] pb-3"><div className="flex items-start justify-between gap-3"><div className="min-w-0 flex-1"><p className="mb-1 text-[11px] tabular-nums text-[var(--text-muted)]">{entry.date}</p><p className="whitespace-pre-wrap text-sm leading-relaxed text-[var(--text-primary)]">{entry.text}</p><div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-[var(--text-muted)]">{entry.routineId && <span>{t('journal.routineLink')}: {routineName(entry.routineId)}</span>}{entry.planId && <span>{t('journal.planLink')}: {plans.find((plan) => plan.id === entry.planId)?.title || entry.planId}</span>}{entry.sessionId && <span>{t('journal.sessionLink')}: {sessions.find((session) => session.id === entry.sessionId)?.startedAt || entry.sessionId}</span>}</div></div><div className="flex shrink-0 gap-1"><Button size="xs" variant="ghost" onClick={() => edit(entry)}>{t('common.edit')}</Button><Button size="icon" variant="ghost" aria-label={t('journal.delete')} onClick={() => void remove(entry)}><Trash2 size={13} aria-hidden="true" /></Button></div></div></article>)}
-            {memosForView.map((memo) => <article key={`memo-${memo.id}`} className="border-b border-[var(--border-subtle)] pb-3"><p className="mb-1 text-[11px] tabular-nums text-[var(--text-muted)]">{memo.date} · {t('journal.legacyMemo')} · {routineName(memo.taskId)}</p><p className="whitespace-pre-wrap text-sm leading-relaxed text-[var(--text-secondary)]">{memo.text}</p></article>)}
+            {entriesForView.map((entry) => <article key={entry.id} className="border-b border-[var(--border-subtle)] pb-3"><div className="flex items-start justify-between gap-3"><div className="min-w-0 flex-1 pointer-coarse:wrap-break-word"><p className="mb-1 text-[11px] tabular-nums text-[var(--text-muted)]">{entry.date}</p><p className="whitespace-pre-wrap text-sm leading-relaxed text-[var(--text-primary)]">{entry.text}</p><div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-[var(--text-muted)]">{entry.routineId && <span>{t('journal.routineLink')}: {routineName(entry.routineId)}</span>}{entry.planId && <span>{t('journal.planLink')}: {plans.find((plan) => plan.id === entry.planId)?.title || entry.planId}</span>}{entry.sessionId && <span>{t('journal.sessionLink')}: {sessions.find((session) => session.id === entry.sessionId)?.startedAt || entry.sessionId}</span>}</div></div><div className="flex shrink-0 gap-1"><Button size="xs" variant="ghost" onClick={() => edit(entry)}>{t('common.edit')}</Button><Button size="icon" variant="ghost" aria-label={t('journal.delete')} onClick={() => void remove(entry)}><Trash2 size={13} aria-hidden="true" /></Button></div></div></article>)}
+            {memosForView.map((memo) => <article key={`memo-${memo.id}`} className="pointer-coarse:wrap-break-word border-b border-[var(--border-subtle)] pb-3"><p className="mb-1 text-[11px] tabular-nums text-[var(--text-muted)]">{memo.date} · {t('journal.legacyMemo')} · {routineName(memo.taskId)}</p><p className="whitespace-pre-wrap text-sm leading-relaxed text-[var(--text-secondary)]">{memo.text}</p></article>)}
             {entriesForView.length === 0 && memosForView.length === 0 && <p className="py-6 text-center text-xs text-[var(--text-muted)]">{search ? t('journal.noSearchResults') : t('journal.noEntries')}</p>}
           </div>
         )}

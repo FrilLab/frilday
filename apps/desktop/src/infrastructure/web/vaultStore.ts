@@ -1,3 +1,5 @@
+import { toVaultError, VaultConflictError, VaultError } from './errors';
+
 /** Durable bytes for the WASM vault. IndexedDB transactions are atomic. */
 export type StoredVault = { revision: number; state: string };
 
@@ -7,9 +9,9 @@ export interface VaultStore {
   /** Throws VaultConflictError, writing nothing, if another tab stored first. */
   write(expectedRevision: number, state: string, previous?: string): Promise<number>;
   readPrevious(): Promise<string | null>;
+  /** Whatever is stored, even if FrilDay cannot open it. */
+  readRaw(): Promise<string | null>;
 }
-
-export class VaultConflictError extends Error {}
 
 const DATABASE = 'frilday';
 const STORE = 'vault';
@@ -27,7 +29,7 @@ function open(): Promise<IDBDatabase> {
     source.onupgradeneeded = () => source.result.createObjectStore(STORE);
     source.onsuccess = () => resolve(source.result);
     source.onerror = () => reject(source.error);
-    source.onblocked = () => reject(new Error('Close other FrilDay tabs and try again.'));
+    source.onblocked = () => reject(new VaultError('blocked'));
   });
 }
 
@@ -58,43 +60,67 @@ export function createIndexedDbStore(): VaultStore {
       return (await database()).transaction(STORE, mode, { durability: 'strict' });
     }
   };
+  // A lost connection can also surface on the request itself. Reads change
+  // nothing, so they may simply run again on a new connection.
+  const reading = async <T>(read: (store: IDBObjectStore) => Promise<T>): Promise<T> => {
+    const attempt = async () => read((await transaction('readonly')).objectStore(STORE));
+    try {
+      return await attempt().catch((error: unknown) => {
+        if (error instanceof VaultError) throw error;
+        connection = null;
+        return attempt();
+      });
+    } catch (error) {
+      throw toVaultError(error);
+    }
+  };
 
   return {
-    async readRevision() {
-      const store = (await transaction('readonly')).objectStore(STORE);
-      return ((await request(store.get('revision'))) as number | undefined) ?? 0;
-    },
-    async read() {
-      const store = (await transaction('readonly')).objectStore(STORE);
-      const [revision, state] = await Promise.all([
-        request(store.get('revision')) as Promise<number | undefined>,
-        request(store.get('state')) as Promise<string | undefined>,
-      ]);
-      return revision == null || state == null ? null : { revision, state };
-    },
-    async readPrevious() {
-      const store = (await transaction('readonly')).objectStore(STORE);
-      return ((await request(store.get('previous'))) as string | undefined) ?? null;
-    },
+    readRevision: () =>
+      reading(async (store) => (await request<number | undefined>(store.get('revision'))) ?? 0),
+    read: () =>
+      reading(async (store) => {
+        const [revision, state] = await Promise.all([
+          request<unknown>(store.get('revision')),
+          request<unknown>(store.get('state')),
+        ]);
+        if (revision == null && state == null) return null;
+        // Half a record is damage, not a new installation.
+        if (typeof revision !== 'number' || typeof state !== 'string') {
+          throw new VaultError('unreadable');
+        }
+        return { revision, state };
+      }),
+    readPrevious: () =>
+      reading(async (store) => (await request<string | undefined>(store.get('previous'))) ?? null),
+    readRaw: () =>
+      reading(async (store) => {
+        const state = await request<unknown>(store.get('state'));
+        if (state == null) return null;
+        return typeof state === 'string' ? state : JSON.stringify(state);
+      }),
     async write(expectedRevision, state, previous) {
-      const active = await transaction('readwrite');
-      const done = new Promise<void>((resolve, reject) => {
-        active.oncomplete = () => resolve();
-        active.onabort = () => reject(active.error ?? new Error('Storage was interrupted.'));
-      });
-      done.catch(() => {});
-      const store = active.objectStore(STORE);
-      const revision =
-        ((await request(store.get('revision'))) as number | undefined) ?? 0;
-      if (revision !== expectedRevision) {
-        active.abort();
-        throw new VaultConflictError('FrilDay changed in another tab. Try again.');
+      try {
+        const active = await transaction('readwrite');
+        const done = new Promise<void>((resolve, reject) => {
+          active.oncomplete = () => resolve();
+          active.onabort = () => reject(active.error ?? new VaultError('storage'));
+        });
+        done.catch(() => {});
+        const store = active.objectStore(STORE);
+        const revision = (await request<number | undefined>(store.get('revision'))) ?? 0;
+        if (revision !== expectedRevision) {
+          active.abort();
+          throw new VaultConflictError();
+        }
+        store.put(expectedRevision + 1, 'revision');
+        store.put(state, 'state');
+        if (previous != null) store.put(previous, 'previous');
+        await done;
+        return expectedRevision + 1;
+      } catch (error) {
+        throw toVaultError(error);
       }
-      store.put(expectedRevision + 1, 'revision');
-      store.put(state, 'state');
-      if (previous != null) store.put(previous, 'previous');
-      await done;
-      return expectedRevision + 1;
     },
   };
 }

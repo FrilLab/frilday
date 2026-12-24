@@ -346,22 +346,29 @@ mod tests {
 
     #[test]
     fn a_file_from_the_iphone_client_restores_and_exports_back_unchanged() {
-        const FROM_IPHONE: &str = include_str!(
-            "../../../../crates/frilday-contract/tests/fixtures/readable-backup-v1.json"
-        );
+        const FROM_IPHONE: [&str; 2] = [
+            include_str!(
+                "../../../../crates/frilday-contract/tests/fixtures/readable-backup-v1.json"
+            ),
+            include_str!(
+                "../../../../crates/frilday-contract/tests/fixtures/readable-backup-v1-open-ended.json"
+            ),
+        ];
         tauri::async_runtime::block_on(async {
-            let directory = TempDir::new("iphone");
-            let target = pool(&directory, "target.db").await;
-            let backup = backup::parse(FROM_IPHONE).unwrap();
-            restore(&target, &backup, &directory.0.join("safety.db"))
-                .await
-                .unwrap();
-            // Restart: the schema step must not alter restored records.
-            initialize_schema(&target).await.unwrap();
-            let exported = backup_contents(&target, backup.exported_at_millis)
-                .await
-                .unwrap();
-            assert_eq!(exported, FROM_IPHONE);
+            for (index, contents) in FROM_IPHONE.into_iter().enumerate() {
+                let directory = TempDir::new(&format!("iphone-{index}"));
+                let target = pool(&directory, "target.db").await;
+                let backup = backup::parse(contents).unwrap();
+                restore(&target, &backup, &directory.0.join("safety.db"))
+                    .await
+                    .unwrap();
+                // Restart: the schema step must not alter restored records.
+                initialize_schema(&target).await.unwrap();
+                let exported = backup_contents(&target, backup.exported_at_millis)
+                    .await
+                    .unwrap();
+                assert_eq!(exported, contents);
+            }
         });
     }
 

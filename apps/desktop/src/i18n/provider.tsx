@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { Locale } from './messages';
 import { LocaleContext } from './context';
+import { setCurrentLocale } from './current';
 import { translate } from './translate';
 import { platformSettings } from '../infrastructure/platform';
 import { listenPreferencesChanged } from '../infrastructure/tauri/desktopShell';
@@ -61,6 +62,7 @@ export function LocaleProvider(props: {
 
   useEffect(() => {
     if (!localeLoaded) return;
+    setCurrentLocale(locale);
     if (skipNextPersist.current) {
       skipNextPersist.current = false;
       return;

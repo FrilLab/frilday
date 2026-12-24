@@ -310,7 +310,7 @@ function RoutineBreakdown(props: {
                       <button
                         type="button"
                         onClick={() => onOpenRoutineAnalytics(routine.routineId)}
-                        className="truncate text-sm font-medium text-[var(--text-primary)] hover:underline">
+                        className="truncate text-left text-sm font-medium text-[var(--text-primary)] hover:underline">
                         {title}
                       </button>
                     ) : (
