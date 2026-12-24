@@ -1,5 +1,9 @@
 //! SQLite side of calendar imports. The rules live in `frilday-contract`.
 
+use sqlx::SqlitePool;
+
+use crate::persistence::{insert_plan, load_app_data_from_connection, AppData, PlanRecord};
+
 pub use frilday_contract::external_calendar::*;
 
 /// Drop incremental positions of every provider after stored Plans were
@@ -20,4 +24,39 @@ pub(crate) async fn forget_sync_positions(
     .await
     .map(|_| ())
     .map_err(|error| format!("Failed to reset calendar import state: {error}"))
+}
+
+/// Reconcile and store imported Plans, and optionally a provider's settings,
+/// as one change. The write lock is taken before reading, so an edit or timer
+/// action made meanwhile can neither be overwritten nor missed.
+pub(crate) async fn store_import<T>(
+    pool: &SqlitePool,
+    setting: Option<(&str, &str)>,
+    change: impl FnOnce(&AppData) -> Result<(Vec<PlanRecord>, T), String>,
+) -> Result<T, String> {
+    let mut transaction = pool
+        .begin_with("BEGIN IMMEDIATE")
+        .await
+        .map_err(|error| format!("Failed to begin the calendar import: {error}"))?;
+    let data = load_app_data_from_connection(&mut transaction).await?;
+    let (plans, output) = change(&data)?;
+    for plan in &plans {
+        insert_plan(&mut transaction, plan).await?;
+    }
+    if let Some((key, value)) = setting {
+        sqlx::query(
+            "INSERT INTO settings_kv (key, value) VALUES (?, ?)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        )
+        .bind(key)
+        .bind(value)
+        .execute(&mut *transaction)
+        .await
+        .map_err(|error| format!("Failed to save calendar settings: {error}"))?;
+    }
+    transaction
+        .commit()
+        .await
+        .map_err(|error| format!("Failed to commit the calendar import: {error}"))?;
+    Ok(output)
 }

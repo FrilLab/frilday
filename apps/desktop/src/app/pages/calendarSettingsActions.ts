@@ -1,5 +1,10 @@
 import type { CalendarProviderActions } from '../../features/calendar/CalendarProviderSettings';
 import {
+  commitIcsImport,
+  type IcsFile,
+  type IcsImportOptions,
+} from '../../infrastructure/calendar/icsImport';
+import {
   connectGoogleCalendar,
   disconnectGoogleCalendar,
   getGoogleCalendarState,
@@ -30,6 +35,10 @@ export function refreshCalendars() {
 
 export function disconnectCalendar() {
   return reloadPlansAfter(disconnectGoogleCalendar());
+}
+
+export function importCalendarFile(file: IcsFile, options: IcsImportOptions) {
+  return reloadPlansAfter(commitIcsImport(file, options));
 }
 
 export const googleCalendarActions: CalendarProviderActions<GoogleCalendarViewState> = {

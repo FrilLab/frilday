@@ -4,7 +4,7 @@ import type {
   CalendarImportOutput,
   CalendarProviderState,
 } from '../../infrastructure/tauri/calendarProvider';
-import { toYmd } from '../../shared/utils/date';
+import { defaultCalendarWindow } from '../../shared/utils/calendarWindow';
 import { Badge, Button } from '../../shared/ui';
 
 /** Provider commands; each resolves after stored Plans were reloaded. */
@@ -128,11 +128,8 @@ export function CalendarProviderSettings<State extends CalendarProviderState>({
     setError(null);
     setNotice(null);
     try {
-      const end = new Date();
-      const start = new Date(end);
-      start.setDate(start.getDate() - 90);
-      end.setDate(end.getDate() + 365);
-      const result = await actions.sync(toYmd(start), toYmd(end));
+      const { startYmd, endYmd } = defaultCalendarWindow();
+      const result = await actions.sync(startYmd, endYmd);
       applyState(await actions.getState());
       setNotice(
         t('settings.calendars.syncComplete', {

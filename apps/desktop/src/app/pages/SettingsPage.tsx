@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Monitor, Moon, PictureInPicture2, Sun } from 'lucide-react';
 import type { Locale } from '../../i18n';
 import { LocaleContext } from '../../i18n/context';
@@ -8,7 +8,9 @@ import {
   MIN_DAILY_CAPACITY_MINUTES,
 } from '../../domain/schedule/weeklyTimeBudget';
 import { CalendarProviderSettings } from '../../features/calendar/CalendarProviderSettings';
-import { googleCalendarActions } from './calendarSettingsActions';
+import { IcsImportSettings } from '../../features/calendar/IcsImportSettings';
+import { useFrilDayStore } from '../store/useFrilDayStore';
+import { googleCalendarActions, importCalendarFile } from './calendarSettingsActions';
 import {
   CLOSE_TO_TRAY_KEY,
   MINI_TIMER_ALWAYS_ON_TOP_KEY,
@@ -528,6 +530,17 @@ export function SettingsPage(props: {
   const { theme, setTheme } = useContext(ThemeContext);
   const isNative = platformRuntime.isNativeDesktop();
   const isWeb = platformRuntime.isWebClient();
+  const plans = useFrilDayStore((store) => store.plans);
+  const icsCalendarIds = useMemo(
+    () => [
+      ...new Set(
+        plans.flatMap(({ source }) =>
+          source?.providerId === 'ics' && source.calendarId ? [source.calendarId] : [],
+        ),
+      ),
+    ],
+    [plans],
+  );
   const capacityInputRef = useRef<HTMLInputElement>(null);
   const [capacityError, setCapacityError] = useState<string | null>(null);
 
@@ -676,19 +689,27 @@ export function SettingsPage(props: {
           </SettingsSection>
 
           {!isWeb && (
-            <>
-              <SettingsSection title={t('settings.sections.desktop')}>
-                <DesktopTraySettings />
-              </SettingsSection>
+            <SettingsSection title={t('settings.sections.desktop')}>
+              <DesktopTraySettings />
+            </SettingsSection>
+          )}
 
-              <SettingsSection title={t('settings.sections.integrations')}>
+          <SettingsSection title={t('settings.sections.integrations')}>
+            <IcsImportSettings
+              available={isNative || isWeb}
+              knownCalendarIds={icsCalendarIds}
+              onImport={importCalendarFile}
+            />
+            {/* Accounts and OS calendars need the desktop app. */}
+            {!isWeb && (
+              <>
                 <CalendarProviderSettings
                   actions={googleCalendarActions}
                   messages="settings.googleCalendar"
                 />
-              </SettingsSection>
-            </>
-          )}
+              </>
+            )}
+          </SettingsSection>
         </div>
       </div>
     </div>

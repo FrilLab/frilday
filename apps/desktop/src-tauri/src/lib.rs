@@ -4,6 +4,7 @@ mod core_commands;
 mod desktop_shell;
 pub mod external_calendar;
 mod google_calendar;
+mod ics_import;
 mod migration;
 mod persistence;
 mod plugins;
@@ -80,6 +81,8 @@ pub fn run() {
             quick_actions::desktop_get_global_shortcut,
             quick_actions::desktop_set_global_shortcut,
             quick_actions::desktop_take_pending_request,
+            ics_import::ics_preview_import,
+            ics_import::ics_commit_import,
             google_calendar::google_calendar_get_state,
             google_calendar::google_calendar_begin_auth,
             google_calendar::google_calendar_refresh_calendars,

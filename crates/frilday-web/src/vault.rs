@@ -7,7 +7,7 @@ use std::{
 
 use frilday_contract::{
     backup::{self, EXPORTED_SETTING_KEYS},
-    commands,
+    commands, ics,
     records::*,
     sessions::{self, SessionAction},
 };
@@ -154,6 +154,18 @@ fn run(state: &mut State, command: &str, payload: Value) -> Result<Value, String
             out(backup::summarize(&backup::parse(&contents)?))
         }
         "export_readable_backup" => export(state, &payload),
+        "ics_preview_import" => out(ics::preview_import(
+            &state.data,
+            &arg(&payload, "request")?,
+        )?),
+        "ics_commit_import" => {
+            let (plans, result) = ics::commit_import(&state.data, &arg(&payload, "request")?)?;
+            for plan in plans {
+                let id = plan.id.clone();
+                upsert(&mut state.data.plans, plan, |item| item.id == id);
+            }
+            out(result)
+        }
         "get_setting" => {
             let key: String = arg(&payload, "key")?;
             out(state.settings.get(&key))
@@ -923,5 +935,64 @@ mod tests {
         );
         let data = call(&mut vault, "load_app_data", json!({})).unwrap();
         assert_eq!(data["timeEntries"], json!([]));
+    }
+
+    const CALENDAR: &str = "BEGIN:VCALENDAR\r\nX-WR-CALNAME:FrilDay\r\nBEGIN:VEVENT\r\nUID:a\r\n\
+        SUMMARY:English\r\nDTSTART:20261224T100000Z\r\nDURATION:PT30M\r\n\
+        RRULE:FREQ=DAILY;COUNT=2\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+
+    fn import(contents: &str) -> Value {
+        json!({ "request": {
+            "contents": contents, "fileName": "calendar.ics", "calendarId": "",
+            "filterMode": "taggedOrDedicated",
+            "startYmd": "2026-12-01", "endYmd": "2026-12-31",
+            "localTimeZone": {
+                "id": "Asia/Seoul",
+                "offsets": [{ "fromUnixSeconds": 0, "offsetMinutes": 540 }]
+            }
+        }})
+    }
+
+    #[test]
+    fn a_calendar_file_is_previewed_then_stored_and_backed_up() {
+        let mut vault = Vault::open(None).unwrap();
+        let preview = call(&mut vault, "ics_preview_import", import(CALENDAR)).unwrap();
+        assert_eq!(
+            (&preview["toAdd"], &preview["calendarId"]),
+            (&json!(2), &json!("frilday"))
+        );
+        assert!(!vault.is_dirty(), "a preview stores nothing");
+
+        let result = call(&mut vault, "ics_commit_import", import(CALENDAR)).unwrap();
+        assert_eq!(result, preview);
+        let snapshot = vault.snapshot().unwrap();
+        let mut vault = Vault::open(Some(&snapshot)).unwrap();
+        let data = call(&mut vault, "load_app_data", json!({})).unwrap();
+        assert_eq!(data["plans"].as_array().unwrap().len(), 2);
+        assert_eq!(data["plans"][0]["scheduledMinute"], 1140);
+        assert_eq!(data["plans"][0]["source"]["providerId"], "ics");
+
+        call(&mut vault, "ics_commit_import", import(CALENDAR)).unwrap();
+        assert!(!vault.is_dirty(), "importing again changes nothing");
+        assert!(call(&mut vault, "ics_commit_import", import("damaged")).is_err());
+        assert!(!vault.is_dirty());
+
+        let exported = call(
+            &mut vault,
+            "export_readable_backup",
+            json!({ "nowMillis": 0 }),
+        )
+        .unwrap();
+        let mut restored = Vault::open(None).unwrap();
+        call(
+            &mut restored,
+            "restore_readable_backup",
+            json!({ "contents": exported["contents"], "nowMillis": 0 }),
+        )
+        .unwrap();
+        assert_eq!(
+            call(&mut restored, "load_app_data", json!({})).unwrap(),
+            data
+        );
     }
 }
