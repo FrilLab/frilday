@@ -177,8 +177,8 @@ struct PlanKey(crate::RoutineId, LocalDate);
 mod tests {
     use super::*;
     use crate::{
-        PlanStatus, PlannedDuration, RoutineId, ScheduleRule, Session, SessionId, Timestamp,
-        aggregate_for_date,
+        ExternalPlanIdentity, PlanStatus, PlannedDuration, RoutineId, ScheduleRule, Session,
+        SessionId, Timestamp, aggregate_for_date,
     };
 
     fn routine() -> Routine {
@@ -372,6 +372,31 @@ mod tests {
         )
         .unwrap();
         assert!(plan.has_history(&[], &[session]));
+    }
+
+    #[test]
+    fn a_session_of_another_plan_is_not_history_of_a_standalone_plan() {
+        let date = LocalDate::parse("2026-01-05").unwrap();
+        let standalone = |event: &str| {
+            Plan::from_external(
+                ExternalPlanIdentity::new("provider", "calendar", event, None::<String>).unwrap(),
+                date,
+                PlannedDuration::from_minutes(30).unwrap(),
+            )
+        };
+        let tracked = standalone("tracked");
+        let other = standalone("other");
+        let session = Session::start(
+            SessionId::new("session-1").unwrap(),
+            None,
+            Some(tracked.id().clone()),
+            date,
+            Timestamp::from_unix_seconds(1_767_600_000),
+        )
+        .unwrap();
+
+        assert!(tracked.has_history(&[], std::slice::from_ref(&session)));
+        assert!(!other.has_history(&[], &[session]));
     }
 
     #[test]

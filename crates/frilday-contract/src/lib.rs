@@ -5,5 +5,7 @@
 
 pub mod backup;
 pub mod commands;
+pub mod external_calendar;
 pub mod records;
 pub mod sessions;
+pub mod zone;

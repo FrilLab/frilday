@@ -18,7 +18,7 @@ use tauri::{AppHandle, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 
 use crate::{
-    desktop_shell, google_calendar,
+    desktop_shell, external_calendar,
     persistence::{get_setting_value, load_app_data_from_pool, replace_app_data, AppData},
     session_authority::SessionAuthorityState,
 };
@@ -140,7 +140,7 @@ async fn restore(pool: &SqlitePool, backup: &Backup, safety_copy: &Path) -> Resu
         .await
         .map_err(|error| format!("Failed to restore settings: {error}"))?;
     }
-    google_calendar::forget_sync_positions(&mut transaction).await?;
+    external_calendar::forget_sync_positions(&mut transaction).await?;
     transaction
         .commit()
         .await
@@ -302,16 +302,20 @@ mod tests {
             let mut previous = data("Previous");
             previous.tasks[0].id = "routine-old".to_owned();
             seed(&target, &previous).await;
-            set_setting_value(
-                &target,
-                "integration.googleCalendar.config.v1",
-                &serde_json::json!({
-                    "selectedCalendarIds": ["primary"],
-                    "syncStates": { "primary": { "nextSyncToken": "token" } }
-                }),
-            )
-            .await
-            .unwrap();
+            const PROVIDERS: [&str; 4] =
+                ["googleCalendar", "microsoftCalendar", "caldav", "future"];
+            for provider in PROVIDERS {
+                set_setting_value(
+                    &target,
+                    &format!("integration.{provider}.config.v1"),
+                    &serde_json::json!({
+                        "selectedCalendarIds": ["primary"],
+                        "syncStates": { "primary": { "nextSyncToken": "token" } }
+                    }),
+                )
+                .await
+                .unwrap();
+            }
             let safety = directory.0.join("safety.db");
             restore(&target, &backup::parse(&contents).unwrap(), &safety)
                 .await
@@ -325,12 +329,12 @@ mod tests {
                 get_setting_value(&target, "locale").await.unwrap(),
                 Some(Value::from("ko"))
             );
-            let calendar = get_setting_value(&target, "integration.googleCalendar.config.v1")
-                .await
-                .unwrap()
-                .unwrap();
-            assert_eq!(calendar["selectedCalendarIds"][0], "primary");
-            assert!(calendar.get("syncStates").is_none());
+            for provider in PROVIDERS {
+                let key = format!("integration.{provider}.config.v1");
+                let calendar = get_setting_value(&target, &key).await.unwrap().unwrap();
+                assert_eq!(calendar["selectedCalendarIds"][0], "primary");
+                assert!(calendar.get("syncStates").is_none(), "{provider}");
+            }
 
             assert_eq!(read_copy(&safety).await.unwrap(), previous);
 

@@ -21,8 +21,8 @@ use url::Url;
 use crate::{
     external_calendar::{
         mark_external_plan_records_unavailable_for_selection,
-        reconcile_external_plan_records_with_changes, ExternalEventChange, ExternalImportWindow,
-        ExternalReconciliationScope, NormalizedExternalEvent,
+        reconcile_external_plan_records_with_changes, EventFilter, EventIdentity,
+        ExternalEventChange, ExternalImportWindow, ExternalReconciliationScope, TimedEvent,
     },
     persistence::{load_app_data_from_pool, save_plan_records},
 };
@@ -439,23 +439,6 @@ async fn save_config(
     })
 }
 
-/// Drop incremental positions after stored Plans were replaced, so the next
-/// import rescans instead of assuming earlier events are still present. The
-/// account connection and calendar selection stay as they are.
-pub(crate) async fn forget_sync_positions(
-    transaction: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
-) -> Result<(), String> {
-    sqlx::query(
-        "UPDATE settings_kv SET value = json_remove(value, '$.syncStates')
-         WHERE key = ? AND json_valid(value)",
-    )
-    .bind(GOOGLE_CALENDAR_CONFIG_KEY)
-    .execute(&mut **transaction)
-    .await
-    .map(|_| ())
-    .map_err(|error| format!("Failed to reset calendar import state: {error}"))
-}
-
 fn view_state(
     config: GoogleCalendarConfig,
     token: Option<&StoredGoogleToken>,
@@ -741,81 +724,40 @@ fn event_identity(event: &GoogleCalendarEventDto) -> Option<(String, Option<Stri
     Some((event_id, occurrence_id))
 }
 
-fn remove_change(
-    calendar: &GoogleCalendarSummary,
-    event: &GoogleCalendarEventDto,
-) -> Option<ExternalEventChange> {
-    let (event_id, occurrence_id) = event_identity(event)?;
-    Some(ExternalEventChange::Remove {
-        provider_id: GOOGLE_PROVIDER_ID.to_owned(),
-        calendar_id: calendar.id.clone(),
-        event_id,
-        occurrence_id,
-    })
-}
-
 fn normalized_event(
     calendar: &GoogleCalendarSummary,
     event: GoogleCalendarEventDto,
 ) -> Option<ExternalEventChange> {
     let (event_id, occurrence_id) = event_identity(&event)?;
+    Some(ExternalEventChange::from_event(
+        EventIdentity {
+            provider_id: GOOGLE_PROVIDER_ID.to_owned(),
+            calendar_id: calendar.id.clone(),
+            event_id,
+            occurrence_id,
+        },
+        timed_event(&event),
+        &calendar.summary,
+        EventFilter::TaggedOrDedicated,
+    ))
+}
+
+/// All-day events have no finite planned work duration. They are ignored
+/// rather than inventing 24h of FrilDay intent.
+fn timed_event(event: &GoogleCalendarEventDto) -> Option<TimedEvent<'_>> {
     if event.status.as_deref() == Some("cancelled") {
-        return remove_change(calendar, &event);
+        return None;
     }
-
-    let Some(raw_title) = event.summary.as_deref().map(str::trim) else {
-        return remove_change(calendar, &event);
-    };
-    let tagged = raw_title.starts_with("[frilday]");
-    let dedicated = calendar.summary.trim() == "FrilDay";
-    if !tagged && !dedicated {
-        return remove_change(calendar, &event);
-    }
-    let title = if tagged {
-        raw_title["[frilday]".len()..].trim()
-    } else {
-        raw_title
-    };
-    if title.is_empty() {
-        return remove_change(calendar, &event);
-    }
-
-    // All-day events have no finite planned work duration. They are ignored
-    // rather than inventing 24h of FrilDay intent.
-    let Some(start_value) = event
-        .start
-        .as_ref()
-        .and_then(|start| start.date_time.as_deref())
-    else {
-        return remove_change(calendar, &event);
-    };
-    let Some(end_value) = event.end.as_ref().and_then(|end| end.date_time.as_deref()) else {
-        return remove_change(calendar, &event);
-    };
-    let Ok(start) = OffsetDateTime::parse(start_value, &Rfc3339) else {
-        return remove_change(calendar, &event);
-    };
-    let Ok(end) = OffsetDateTime::parse(end_value, &Rfc3339) else {
-        return remove_change(calendar, &event);
-    };
-    let duration_minutes = (end - start).whole_seconds() / 60;
-    let Some(planned_duration_minutes) = u32::try_from(duration_minutes).ok() else {
-        return remove_change(calendar, &event);
-    };
-    if !(1..=720).contains(&planned_duration_minutes) {
-        return remove_change(calendar, &event);
-    }
-
-    Some(ExternalEventChange::Upsert(NormalizedExternalEvent {
-        provider_id: GOOGLE_PROVIDER_ID.to_owned(),
-        calendar_id: calendar.id.clone(),
-        event_id,
-        occurrence_id,
-        title: title.to_owned(),
-        date_ymd: start.date().to_string(),
-        planned_duration_minutes,
-        start_minute: Some(u16::from(start.hour()) * 60 + u16::from(start.minute())),
-    }))
+    let start = event.start.as_ref()?.date_time.as_deref()?;
+    let end = event.end.as_ref()?.date_time.as_deref()?;
+    let start = OffsetDateTime::parse(start, &Rfc3339).ok()?;
+    let end = OffsetDateTime::parse(end, &Rfc3339).ok()?;
+    Some(TimedEvent {
+        title: event.summary.as_deref()?,
+        start_date: LocalDate::parse(&start.date().to_string()).ok()?,
+        start_minute: u16::from(start.hour()) * 60 + u16::from(start.minute()),
+        duration_seconds: (end - start).whole_seconds(),
+    })
 }
 
 fn normalize_events(
@@ -827,32 +769,7 @@ fn normalize_events(
     let mut skipped = 0;
     for event in events {
         match normalized_event(calendar, event) {
-            Some(ExternalEventChange::Remove {
-                provider_id,
-                calendar_id,
-                event_id,
-                occurrence_id,
-            }) => normalized.push(ExternalEventChange::Remove {
-                provider_id,
-                calendar_id,
-                event_id,
-                occurrence_id,
-            }),
-            Some(ExternalEventChange::Upsert(event))
-                if LocalDate::parse(&event.date_ymd).is_ok_and(|date| window.contains(date)) =>
-            {
-                normalized.push(ExternalEventChange::Upsert(event));
-            }
-            Some(ExternalEventChange::Upsert(event)) => {
-                // A moved event outside the import window must still remove
-                // the old date-specific Plan during an incremental sync.
-                normalized.push(ExternalEventChange::Remove {
-                    provider_id: event.provider_id,
-                    calendar_id: event.calendar_id,
-                    event_id: event.event_id,
-                    occurrence_id: event.occurrence_id,
-                });
-            }
+            Some(change) => normalized.push(change.within(window)),
             None => skipped += 1,
         }
     }
@@ -1000,7 +917,7 @@ async fn import_events_with_pool(
         let (calendar_changes, skipped) = normalize_events(calendar, batch.events, window);
         removed_event_count += calendar_changes
             .iter()
-            .filter(|change| matches!(change, ExternalEventChange::Remove { .. }))
+            .filter(|change| change.is_removal())
             .count();
         changes.extend(calendar_changes);
         skipped_event_count += skipped;
@@ -1379,6 +1296,7 @@ mod tests {
         core_commands::{
             core_review, core_start_timer, core_statistics, core_stop_timer, core_time_totals,
         },
+        external_calendar::NormalizedExternalEvent,
         persistence::{initialize_schema, AppData},
     };
     use serde_json::{json, Value};
@@ -1394,7 +1312,7 @@ mod tests {
         }
     }
 
-    fn timed_event(title: &str, start: &str, end: &str) -> GoogleCalendarEventDto {
+    fn event_from(title: &str, start: &str, end: &str) -> GoogleCalendarEventDto {
         GoogleCalendarEventDto {
             id: "event-1".to_owned(),
             status: Some("confirmed".to_owned()),
@@ -1476,7 +1394,7 @@ mod tests {
             initialize_schema(&pool).await.unwrap();
             let calendar = calendar("Work");
             let event = || {
-                timed_event(
+                event_from(
                     "[frilday] Rust study",
                     STARTED_AT,
                     "2026-01-05T20:30:00+09:00",
@@ -1724,7 +1642,7 @@ mod tests {
     fn tagged_event_strips_the_case_sensitive_prefix_and_maps_timing() {
         let event = normalized_upsert(
             &calendar("Work"),
-            timed_event(
+            event_from(
                 "[frilday] Rust study",
                 "2026-01-05T20:00:00+09:00",
                 "2026-01-05T21:30:00+09:00",
@@ -1742,7 +1660,7 @@ mod tests {
     fn dedicated_fril_day_calendar_imports_without_a_title_prefix() {
         let event = normalized_upsert(
             &calendar("FrilDay"),
-            timed_event(
+            event_from(
                 "Deep work",
                 "2026-01-05T23:00:00+09:00",
                 "2026-01-06T01:00:00+09:00",
@@ -1758,7 +1676,7 @@ mod tests {
     fn mixed_offsets_preserve_absolute_duration_and_start_local_date() {
         let event = normalized_upsert(
             &calendar("Work"),
-            timed_event(
+            event_from(
                 "[frilday] Overnight study",
                 "2026-01-05T23:30:00-05:00",
                 "2026-01-06T05:15:00+00:00",
@@ -1774,7 +1692,7 @@ mod tests {
         assert!(matches!(
             normalized_event(
                 &calendar("Work"),
-                timed_event(
+                event_from(
                     "[frilday] Short",
                     "2026-01-05T20:00:00.999+09:00",
                     "2026-01-05T20:01:00.000+09:00",
@@ -1789,7 +1707,7 @@ mod tests {
         assert!(matches!(
             normalized_event(
                 &calendar("Work"),
-                timed_event(
+                event_from(
                     "Deep work",
                     "2026-01-05T20:00:00+09:00",
                     "2026-01-05T21:00:00+09:00",
@@ -1800,7 +1718,7 @@ mod tests {
         assert!(matches!(
             normalized_event(
                 &calendar("work"),
-                timed_event(
+                event_from(
                     "[FrilDay] wrong case",
                     "2026-01-05T20:00:00+09:00",
                     "2026-01-05T21:00:00+09:00",
@@ -1834,7 +1752,7 @@ mod tests {
         assert!(matches!(
             normalized_event(
                 &calendar("Work"),
-                timed_event(
+                event_from(
                     "[frilday] zero",
                     "2026-01-05T20:00:00+09:00",
                     "2026-01-05T20:00:00+09:00",
@@ -1845,7 +1763,7 @@ mod tests {
         assert!(matches!(
             normalized_event(
                 &calendar("Work"),
-                timed_event(
+                event_from(
                     "[frilday] backwards",
                     "2026-01-05T20:00:00+09:00",
                     "2026-01-05T19:00:00+09:00",
@@ -1871,7 +1789,7 @@ mod tests {
         assert!(matches!(
             normalized_event(
                 &calendar("Work"),
-                timed_event(
+                event_from(
                     "[frilday]",
                     "2026-01-05T20:00:00+09:00",
                     "2026-01-05T21:00:00+09:00",
@@ -1883,7 +1801,7 @@ mod tests {
 
     #[test]
     fn recurring_occurrences_use_the_series_and_original_start_identity() {
-        let mut event = timed_event(
+        let mut event = event_from(
             "[frilday] recurring",
             "2026-01-12T20:00:00+09:00",
             "2026-01-12T21:00:00+09:00",
