@@ -51,6 +51,7 @@ export const ja = {
     timerFinished: 'タイマーを終了しました',
   },
   common: {
+    todaySections: '今日のセクション',
     today: '今日',
     primaryNavigation: 'メインナビゲーション',
     manage: '管理',
@@ -229,7 +230,7 @@ export const ja = {
     ready: '準備完了',
     running: '実行中',
     paused: '一時停止',
-    finished: '完了',
+    finished: 'セッション終了',
     planned: '予定時間',
     actual: '実績時間',
     elapsed: '経過時間',
@@ -263,6 +264,10 @@ export const ja = {
     finish: '終了',
     backToPlan: '予定に戻る',
     returnToActive: '実行中のセッションに戻る',
+    minimize: 'タイマーを最小化',
+    expand: 'タイマーを展開',
+    markComplete: '完了にする',
+    compactLabel: '最小化されたタイマー',
     switchConfirm:
       '「{current}」から「{next}」に切り替えますか？現在のセッションを停止して新しい予定を開始します。',
     pausedSwitchBlocked:

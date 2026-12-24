@@ -217,13 +217,13 @@ export function ReminderSection({ date, onError }: { date: string; onError: (mes
       : [];
 
   return (
-    <section aria-labelledby="reminder-today-title" className="border-t border-[var(--border-subtle)] px-4 py-3">
+    <section aria-labelledby="reminder-today-title" className="mx-auto w-full max-w-3xl px-4 py-5 sm:px-6">
       <div className="flex items-center justify-between gap-2">
-        <h2 id="reminder-today-title" className="flex items-center gap-2 text-xs font-semibold text-[var(--text-secondary)]"><AlarmClock size={14} aria-hidden="true" />{t('reminder.title')}</h2>
+        <h2 id="reminder-today-title" className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]"><AlarmClock size={14} aria-hidden="true" />{t('reminder.title')}</h2>
         <Button size="xs" variant="ghost" onClick={() => setOpen(true)}>{t('reminder.manage')}</Button>
       </div>
-      {sortedViews.length === 0 ? <p className="mt-2 text-xs text-[var(--text-muted)]">{t('reminder.noneToday')}</p> : (
-        <ul className="mt-2 divide-y divide-[var(--border-subtle)]">{sortedViews.map((view) => <li key={`${view.schedule.id}-${view.occurrence.date}`} className="flex items-center gap-2 py-1.5"><Clock3 size={13} className="shrink-0 text-[var(--text-muted)]" aria-hidden="true" /><span className="w-11 shrink-0 font-mono text-[11px] tabular-nums text-[var(--text-muted)]">{formatTime(view.schedule.minuteOfDay)}</span><span className="min-w-0 flex-1 truncate text-xs text-[var(--text-primary)]">{targetLabel(view.schedule)}</span><span className="shrink-0 text-[11px] text-[var(--text-secondary)]">{statusLabel(view)}</span>{['delivered', 'delayed', 'missed', 'permissionDenied'].includes(view.occurrence.status) && <Button size="xs" variant="ghost" onClick={() => void snooze(view)}>{t('reminder.snooze')}</Button>}{view.schedule.isEnabled && <Button size="icon" variant="ghost" aria-label={t('reminder.cancel')} onClick={() => void cancel(view.schedule.id)}><X size={13} aria-hidden="true" /></Button>}</li>)}</ul>
+      {sortedViews.length === 0 ? <p className="mt-3 text-sm text-[var(--text-muted)]">{t('reminder.noneToday')}</p> : (
+        <ul className="mt-2 divide-y divide-[var(--border-subtle)]">{sortedViews.map((view) => <li key={`${view.schedule.id}-${view.occurrence.date}`} className="flex flex-wrap items-center gap-2 py-2"><Clock3 size={13} className="shrink-0 text-[var(--text-muted)]" aria-hidden="true" /><span className="w-11 shrink-0 font-mono text-xs tabular-nums text-[var(--text-muted)]">{formatTime(view.schedule.minuteOfDay)}</span><span className="min-w-28 flex-1 truncate text-sm text-[var(--text-primary)]">{targetLabel(view.schedule)}</span><span className="shrink-0 text-xs text-[var(--text-secondary)]">{statusLabel(view)}</span>{['delivered', 'delayed', 'missed', 'permissionDenied'].includes(view.occurrence.status) && <Button size="xs" variant="ghost" onClick={() => void snooze(view)}>{t('reminder.snooze')}</Button>}{view.schedule.isEnabled && <Button size="icon" variant="ghost" aria-label={t('reminder.cancel')} onClick={() => void cancel(view.schedule.id)}><X size={13} aria-hidden="true" /></Button>}</li>)}</ul>
       )}
 
       <Dialog open={open} onClose={() => { setOpen(false); resetForm(); }} title={t('reminder.manage')} closeLabel={t('common.close')} maxWidthClassName="max-w-2xl">

@@ -151,9 +151,9 @@ export function ReadingSection({ date, onError }: { date: string; onError: (mess
   };
 
   return (
-    <section aria-labelledby="reading-today-title" className="border-t border-[var(--border-subtle)] px-4 py-3">
+    <section aria-labelledby="reading-today-title" className="mx-auto w-full max-w-3xl px-4 py-5 sm:px-6">
       <div className="flex items-center justify-between gap-2">
-        <h2 id="reading-today-title" className="flex items-center gap-2 text-xs font-semibold text-[var(--text-secondary)]">
+        <h2 id="reading-today-title" className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
           <BookOpen size={14} aria-hidden="true" />
           {t('reading.title')}
           {due.length > 0 && <span className="font-normal text-[var(--text-muted)]">{due.filter((entry) => entry.isRead).length}/{due.length}</span>}
@@ -161,11 +161,11 @@ export function ReadingSection({ date, onError }: { date: string; onError: (mess
         <Button size="xs" variant="ghost" onClick={() => setOpen(true)}>{t('reading.library')}</Button>
       </div>
       {due.length === 0 ? (
-        <p className="mt-2 text-xs text-[var(--text-muted)]">{t('reading.noneDue')}</p>
+        <p className="mt-3 text-sm text-[var(--text-muted)]">{t('reading.noneDue')}</p>
       ) : (
         <ul className="mt-2 divide-y divide-[var(--border-subtle)]">
           {due.map(({ item, isRead }) => (
-            <li key={item.id} className="flex items-start gap-3 py-2">
+            <li key={item.id} className="flex items-start gap-3 py-4">
               <Button
                 size="icon"
                 variant={isRead ? 'primary' : 'secondary'}
@@ -175,10 +175,10 @@ export function ReadingSection({ date, onError }: { date: string; onError: (mess
                 <Check size={14} aria-hidden="true" />
               </Button>
               <div className="min-w-0 flex-1">
-                {item.title && <h3 className="pointer-coarse:wrap-break-word text-xs font-medium text-[var(--text-primary)]">{item.title}</h3>}
-                <p className="pointer-coarse:wrap-break-word whitespace-pre-wrap text-xs leading-relaxed text-[var(--text-secondary)]">{item.originalText}</p>
-                {item.translation && <p className="mt-1 pointer-coarse:wrap-break-word whitespace-pre-wrap text-xs leading-relaxed text-[var(--text-muted)]">{item.translation}</p>}
-                {item.source && <p className="mt-1 pointer-coarse:wrap-break-word text-[11px] text-[var(--text-muted)]">{item.source}</p>}
+                {item.title && <h3 className="mb-1 wrap-break-word text-sm font-medium text-[var(--text-primary)]">{item.title}</h3>}
+                <p className="wrap-break-word whitespace-pre-wrap text-sm leading-relaxed text-[var(--text-primary)]">{item.originalText}</p>
+                {item.translation && <p className="mt-2 wrap-break-word whitespace-pre-wrap text-sm leading-relaxed text-[var(--text-secondary)]">{item.translation}</p>}
+                {item.source && <p className="mt-2 wrap-break-word text-xs text-[var(--text-muted)]">{item.source}</p>}
               </div>
             </li>
           ))}

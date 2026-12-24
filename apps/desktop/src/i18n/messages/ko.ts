@@ -51,6 +51,7 @@ export const ko = {
     timerFinished: '타이머를 마쳤습니다',
   },
   common: {
+    todaySections: '오늘 화면 구역',
     today: '오늘',
     primaryNavigation: '주요 탐색',
     manage: '관리',
@@ -230,7 +231,7 @@ export const ko = {
     ready: '준비됨',
     running: '실행 중',
     paused: '일시정지',
-    finished: '완료됨',
+    finished: '세션 종료됨',
     planned: '계획 시간',
     actual: '실제 시간',
     elapsed: '경과 시간',
@@ -264,6 +265,10 @@ export const ko = {
     finish: '마치기',
     backToPlan: '계획으로 돌아가기',
     returnToActive: '진행 중 세션으로 돌아가기',
+    minimize: '타이머 최소화',
+    expand: '타이머 펼치기',
+    markComplete: '완료로 표시',
+    compactLabel: '최소화된 타이머',
     switchConfirm:
       '"{current}"에서 "{next}"로 전환할까요? 현재 세션을 중지하고 새 계획을 시작합니다.',
     pausedSwitchBlocked:
