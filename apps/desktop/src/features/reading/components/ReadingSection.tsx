@@ -175,10 +175,10 @@ export function ReadingSection({ date, onError }: { date: string; onError: (mess
                 <Check size={14} aria-hidden="true" />
               </Button>
               <div className="min-w-0 flex-1">
-                {item.title && <h3 className="text-xs font-medium text-[var(--text-primary)]">{item.title}</h3>}
-                <p className="whitespace-pre-wrap text-xs leading-relaxed text-[var(--text-secondary)]">{item.originalText}</p>
-                {item.translation && <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-[var(--text-muted)]">{item.translation}</p>}
-                {item.source && <p className="mt-1 text-[11px] text-[var(--text-muted)]">{item.source}</p>}
+                {item.title && <h3 className="pointer-coarse:wrap-break-word text-xs font-medium text-[var(--text-primary)]">{item.title}</h3>}
+                <p className="pointer-coarse:wrap-break-word whitespace-pre-wrap text-xs leading-relaxed text-[var(--text-secondary)]">{item.originalText}</p>
+                {item.translation && <p className="mt-1 pointer-coarse:wrap-break-word whitespace-pre-wrap text-xs leading-relaxed text-[var(--text-muted)]">{item.translation}</p>}
+                {item.source && <p className="mt-1 pointer-coarse:wrap-break-word text-[11px] text-[var(--text-muted)]">{item.source}</p>}
               </div>
             </li>
           ))}
@@ -210,14 +210,14 @@ export function ReadingSection({ date, onError }: { date: string; onError: (mess
             <Button size="xs" variant="ghost" onClick={() => setShowHistory(false)}>{t('reading.library')}</Button>
             <ul className="mt-2 divide-y divide-[var(--border-subtle)]">{history.filter((entry) => entry.readAtMillis != null).sort((a, b) => b.date.localeCompare(a.date)).map((entry) => {
               const item = items.find((candidate) => candidate.id === entry.itemId);
-              return <li key={`${entry.itemId}-${entry.date}`} className="py-2 text-xs"><span className="tabular-nums text-[var(--text-muted)]">{entry.date}</span><span className="ml-3 text-[var(--text-primary)]">{item?.title || item?.originalText.slice(0, 80) || t('reading.archivedItem')}</span></li>;
+              return <li key={`${entry.itemId}-${entry.date}`} className="pointer-coarse:wrap-break-word py-2 text-xs"><span className="tabular-nums text-[var(--text-muted)]">{entry.date}</span><span className="ml-3 text-[var(--text-primary)]">{item?.title || item?.originalText.slice(0, 80) || t('reading.archivedItem')}</span></li>;
             })}{history.every((entry) => entry.readAtMillis == null) && <li className="py-3 text-xs text-[var(--text-muted)]">{t('reading.noHistory')}</li>}</ul>
           </div>
         ) : (
           <div>
             <div className="mb-3 flex items-center justify-between"><h3 className="text-xs font-medium text-[var(--text-primary)]">{t('reading.activeItems')}</h3><Button size="xs" variant="ghost" onClick={() => setShowHistory(true)}>{t('reading.history')}</Button></div>
             {activeItems.length === 0 && <p className="py-3 text-xs text-[var(--text-muted)]">{t('reading.emptyLibrary')}</p>}
-            <ul className="divide-y divide-[var(--border-subtle)]">{activeItems.map((item, index) => <li key={item.id} className="flex items-start gap-2 py-2"><div className="flex flex-col"><Button size="icon" variant="ghost" aria-label={t('reading.moveUp')} disabled={index === 0} onClick={() => void moveItem(index, -1)}><ArrowUp size={13} aria-hidden="true" /></Button><Button size="icon" variant="ghost" aria-label={t('reading.moveDown')} disabled={index === activeItems.length - 1} onClick={() => void moveItem(index, 1)}><ArrowDown size={13} aria-hidden="true" /></Button></div><div className="min-w-0 flex-1"><p className="text-xs font-medium text-[var(--text-primary)]">{item.title || item.originalText.slice(0, 80)}</p><p className="mt-0.5 line-clamp-2 text-xs text-[var(--text-secondary)]">{item.originalText}</p><p className="mt-1 text-[11px] text-[var(--text-muted)]">{item.scheduleKind === 'daily' ? t('common.daily') : item.daysOfWeek.map((day) => t(`time.day.${day}`)).join(', ')}</p></div><Button size="xs" variant="ghost" onClick={() => editItem(item)}>{t('common.edit')}</Button><Button size="xs" variant="ghost" onClick={() => void setArchived(item.id, true)}>{t('task.archive')}</Button></li>)}</ul>
+            <ul className="divide-y divide-[var(--border-subtle)]">{activeItems.map((item, index) => <li key={item.id} className="flex items-start gap-2 py-2"><div className="flex flex-col"><Button size="icon" variant="ghost" aria-label={t('reading.moveUp')} disabled={index === 0} onClick={() => void moveItem(index, -1)}><ArrowUp size={13} aria-hidden="true" /></Button><Button size="icon" variant="ghost" aria-label={t('reading.moveDown')} disabled={index === activeItems.length - 1} onClick={() => void moveItem(index, 1)}><ArrowDown size={13} aria-hidden="true" /></Button></div><div className="min-w-0 flex-1 pointer-coarse:wrap-break-word"><p className="text-xs font-medium text-[var(--text-primary)]">{item.title || item.originalText.slice(0, 80)}</p><p className="mt-0.5 line-clamp-2 text-xs text-[var(--text-secondary)]">{item.originalText}</p><p className="mt-1 text-[11px] text-[var(--text-muted)]">{item.scheduleKind === 'daily' ? t('common.daily') : item.daysOfWeek.map((day) => t(`time.day.${day}`)).join(', ')}</p></div><Button size="xs" variant="ghost" onClick={() => editItem(item)}>{t('common.edit')}</Button><Button size="xs" variant="ghost" onClick={() => void setArchived(item.id, true)}>{t('task.archive')}</Button></li>)}</ul>
             {items.filter((item) => item.isArchived).length > 0 && <details className="mt-3"><summary className="cursor-pointer text-xs text-[var(--text-secondary)]">{t('reading.archivedItems')}</summary><ul className="mt-1">{items.filter((item) => item.isArchived).map((item) => <li key={item.id} className="flex items-center justify-between gap-2 py-2 text-xs"><span className="truncate">{item.title || item.originalText.slice(0, 80)}</span><Button size="xs" variant="ghost" onClick={() => void setArchived(item.id, false)}>{t('task.restore')}</Button></li>)}</ul></details>}
           </div>
         )}

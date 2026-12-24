@@ -257,13 +257,18 @@ export function TaskListItem(props: TaskListItemProps) {
             aria-pressed={doneToday}
             disabled={!scheduledToday}
             className={clsx(
-              'flex size-5 shrink-0 items-center justify-center rounded border transition-colors motion-reduce:transition-none',
-              doneToday
-                ? 'border-[var(--action-primary-bg)] bg-[var(--action-primary-bg)] text-[var(--action-primary-fg)]'
-                : 'border-[var(--border-strong)] bg-transparent hover:border-[var(--text-primary)]',
+              'completion-toggle group flex size-5 shrink-0 items-center justify-center rounded',
               !scheduledToday && 'opacity-40',
             )}>
-            {doneToday && <Check size={12} strokeWidth={2.75} aria-hidden="true" />}
+            <span
+              className={clsx(
+                'flex size-5 items-center justify-center rounded border transition-colors motion-reduce:transition-none',
+                doneToday
+                  ? 'border-[var(--action-primary-bg)] bg-[var(--action-primary-bg)] text-[var(--action-primary-fg)]'
+                  : 'border-[var(--border-strong)] bg-transparent group-hover:border-[var(--text-primary)]',
+              )}>
+              {doneToday && <Check size={12} strokeWidth={2.75} aria-hidden="true" />}
+            </span>
           </button>
 
           {/* Selectable row body: exposes execution actions through the main timer */}
@@ -492,7 +497,7 @@ export function TaskListItem(props: TaskListItemProps) {
   return (
     <div className="px-4 py-2.5 transition-colors hover:bg-[var(--surface-subtle)]">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 sm:flex-nowrap">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-full sm:basis-0">
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
             {scheduledMinute != null && (
               <span className="shrink-0 tabular-nums text-xs text-[var(--text-secondary)]">

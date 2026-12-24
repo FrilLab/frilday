@@ -13,6 +13,7 @@ export function WebDeviceSettings() {
   const { t } = useContext(LocaleContext);
   const [storage, setStorage] = useState<DeviceStorage | null>(null);
   const [canUndo, setCanUndo] = useState(false);
+  const [declined, setDeclined] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -27,6 +28,12 @@ export function WebDeviceSettings() {
       active = false;
     };
   }, []);
+
+  const onProtect = async () => {
+    const next = await requestPersistentStorage();
+    setStorage(next);
+    setDeclined(!next.persisted);
+  };
 
   const onUndo = async () => {
     try {
@@ -44,20 +51,34 @@ export function WebDeviceSettings() {
           <h3 className="text-sm font-medium text-[var(--text-primary)]">
             {t('web.storage.title')}
           </h3>
+          {storage && (
+            <p className="font-medium text-[var(--text-primary)]">
+              {t(storage.persisted ? 'web.storage.statusOn' : 'web.storage.statusOff')}
+            </p>
+          )}
           <p>{t('web.storage.desc')}</p>
-          {storage && !storage.installed && <p>{t('web.storage.install')}</p>}
           <p>{t('web.storage.alarms')}</p>
         </div>
-        {storage && (
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={storage.persisted}
-            onClick={() => void requestPersistentStorage().then(setStorage)}>
-            {t(storage.persisted ? 'web.storage.protected' : 'web.storage.protect')}
+        {storage?.canProtect && !storage.persisted && (
+          <Button variant="secondary" size="sm" onClick={() => void onProtect()}>
+            {t('web.storage.protect')}
           </Button>
         )}
+        {declined && (
+          <p role="status" className="basis-full text-xs text-[var(--status-warning-fg)]">
+            {t(storage?.installed ? 'web.storage.declined' : 'web.storage.declinedBrowser')}
+          </p>
+        )}
       </div>
+      {storage && !storage.installed && (
+        <div className="space-y-1 py-3 text-xs text-[var(--text-secondary)]">
+          <h3 className="text-sm font-medium text-[var(--text-primary)]">
+            {t('web.install.title')}
+          </h3>
+          <p>{t('web.install.steps')}</p>
+          <p className="text-[var(--status-warning-fg)]">{t('web.install.separate')}</p>
+        </div>
+      )}
       {canUndo && (
         <div className="flex flex-wrap items-center justify-between gap-3 py-3">
           <p className="min-w-0 flex-1 basis-56 text-xs text-[var(--text-secondary)]">

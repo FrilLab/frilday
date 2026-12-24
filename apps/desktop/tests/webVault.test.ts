@@ -5,16 +5,23 @@ import {
   UNDO_RESTORE,
   type WasmVault,
 } from '../src/infrastructure/web/vaultBackend';
-import { VaultConflictError, type VaultStore } from '../src/infrastructure/web/vaultStore';
+import { toVaultError, VaultConflictError, VaultError } from '../src/infrastructure/web/errors';
+import type { VaultStore } from '../src/infrastructure/web/vaultStore';
+import { setCurrentLocale } from '../src/i18n/current';
 
 /** Counts `add` commands; enough to observe storage ordering and failure. */
 function openFake(state?: string): WasmVault {
   let value = Number(state ?? 0);
+  if (Number.isNaN(value)) throw 'Stored data could not be read';
   let dirty = false;
   return {
     dispatch(command, payload) {
       if (command === 'fail') throw 'rejected by the core';
-      if (command === 'load_app_data') return JSON.stringify({ timeEntries: [] });
+      if (command === 'crash') throw new WebAssembly.RuntimeError('unreachable');
+      // Odd values stand for a day with an unfinished timer.
+      if (command === 'load_app_data') {
+        return JSON.stringify({ timeEntries: [{ endedAt: value % 2 ? null : 'done' }] });
+      }
       if (command !== 'get') {
         value = command === 'add' ? value + 1 : Number(JSON.parse(payload).contents);
         dirty = true;
@@ -32,7 +39,7 @@ function openFake(state?: string): WasmVault {
 
 function memoryStore() {
   const db = { revision: 0, state: null as string | null, previous: null as string | null };
-  const control = { failWrites: false };
+  const control = { failWrites: false, conflicts: 0, writes: 0 };
   const store: VaultStore = {
     readRevision: async () => db.revision,
     read: async () =>
@@ -40,13 +47,19 @@ function memoryStore() {
     readPrevious: async () => db.previous,
     async write(expected, state, previous) {
       await Promise.resolve();
-      if (control.failWrites) throw new Error('quota');
-      if (expected !== db.revision) throw new VaultConflictError('conflict');
+      control.writes += 1;
+      if (control.failWrites) throw new VaultError('full');
+      if (control.conflicts > 0) {
+        control.conflicts -= 1;
+        throw new VaultConflictError();
+      }
+      if (expected !== db.revision) throw new VaultConflictError();
       db.revision += 1;
       db.state = state;
       if (previous != null) db.previous = previous;
       return db.revision;
     },
+    readRaw: async () => db.state,
   };
   return { db, control, store };
 }
@@ -68,7 +81,7 @@ describe('web vault storage', () => {
     const backend = open(store);
     await backend.invoke('add');
     control.failWrites = true;
-    await expect(backend.invoke('add')).rejects.toThrow('quota');
+    await expect(backend.invoke('add')).rejects.toMatchObject({ code: 'full' });
     control.failWrites = false;
     expect(await backend.invoke('get')).toBe(1);
   });
@@ -93,16 +106,115 @@ describe('web vault storage', () => {
     expect(await open(store).invoke('get')).toBe(6);
   });
 
+  test('a refused command stores nothing', async () => {
+    const { control, db, store } = memoryStore();
+    const backend = open(store);
+    await expect(backend.invoke('fail')).rejects.toThrow();
+    await backend.invoke('get');
+    expect(control.writes).toBe(0);
+    expect(db).toMatchObject({ revision: 0, state: null });
+  });
+
+  test('a crash reopens from what is stored', async () => {
+    const backend = open(memoryStore().store);
+    await backend.invoke('add');
+    await expect(backend.invoke('crash')).rejects.toThrow('unreachable');
+    expect(await backend.invoke('add')).toBe(2);
+  });
+
+  test('a conflict is retried on the newer state, then reported', async () => {
+    const { control, db, store } = memoryStore();
+    const backend = open(store);
+    control.conflicts = 4;
+    expect(await backend.invoke('add')).toBe(1);
+    expect(control.writes).toBe(5);
+
+    control.conflicts = 99;
+    control.writes = 0;
+    await expect(backend.invoke('add')).rejects.toBeInstanceOf(VaultConflictError);
+    expect(control.writes).toBe(5);
+    expect(db).toMatchObject({ revision: 1, state: '1' });
+  });
+
+  test('only a window that loaded older data is stale', async () => {
+    const { store } = memoryStore();
+    const first = open(store);
+    expect(await first.isStale()).toBe(false);
+    await first.open();
+    expect(await first.isStale()).toBe(false);
+    await open(store).invoke('add');
+    expect(await first.isStale()).toBe(true);
+    await first.invoke('get');
+    expect(await first.isStale()).toBe(false);
+  });
+
+  test('unreadable data fails at open and is left in place', async () => {
+    const { db, store } = memoryStore();
+    db.revision = 3;
+    db.state = 'damaged';
+    const backend = open(store);
+    await expect(backend.open()).rejects.toMatchObject({ code: 'unreadable' });
+    await expect(backend.invoke('add')).rejects.toMatchObject({ code: 'unreadable' });
+    expect(db).toMatchObject({ revision: 3, state: 'damaged' });
+    expect(await store.readRaw()).toBe('damaged');
+  });
+
   test('restore keeps the replaced data until it is undone', async () => {
     const { store } = memoryStore();
     const backend = open(store);
     await backend.invoke('add');
+    await backend.invoke('add');
     expect(await backend.invoke(HAS_PREVIOUS)).toBe(false);
+    await expect(backend.invoke(UNDO_RESTORE)).rejects.toMatchObject({ code: 'nothingToUndo' });
     await backend.invoke('restore_readable_backup', { contents: '40' });
     expect(await backend.invoke('get')).toBe(40);
     await backend.invoke(UNDO_RESTORE);
-    expect(await backend.invoke('get')).toBe(1);
+    expect(await backend.invoke('get')).toBe(2);
     await backend.invoke(UNDO_RESTORE);
     expect(await backend.invoke('get')).toBe(40);
+  });
+
+  test('undo refuses an unfinished timer and unreadable data', async () => {
+    const { db, store } = memoryStore();
+    const backend = open(store);
+    await backend.invoke('restore_readable_backup', { contents: '41' });
+    await expect(backend.invoke(UNDO_RESTORE)).rejects.toMatchObject({ code: 'timerActive' });
+    await backend.invoke('add');
+    db.previous = 'damaged';
+    await expect(backend.invoke(UNDO_RESTORE)).rejects.toMatchObject({ code: 'undoUnreadable' });
+    expect(db).toMatchObject({ state: '42', previous: 'damaged' });
+  });
+
+  test('hold waits for a whole action, then keeps later commands waiting', async () => {
+    const { db, store } = memoryStore();
+    const backend = open(store);
+    // One tap: the second command is sent only after the first one resolves.
+    const action = backend.invoke('get').then(() => backend.invoke('add'));
+    const release = await backend.hold();
+    expect(db.state).toBe('1');
+    await action;
+
+    let later = false;
+    const next = backend.invoke('add').then(() => (later = true));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(later).toBe(false);
+    release();
+    await next;
+    expect(db.state).toBe('2');
+  });
+});
+
+describe('web vault errors', () => {
+  test('browser failures become messages in the chosen language', () => {
+    const quota = new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+    setCurrentLocale('ko');
+    expect(toVaultError(quota)).toMatchObject({ code: 'full', cause: quota });
+    expect(toVaultError(quota).message).toContain('저장 공간');
+    setCurrentLocale('ja');
+    expect(toVaultError(new DOMException('lost', 'UnknownError')).message).toContain('ストレージ');
+    setCurrentLocale('en');
+    expect(toVaultError(null).code).toBe('storage');
+    const known = new VaultError('blocked');
+    expect(toVaultError(known)).toBe(known);
   });
 });

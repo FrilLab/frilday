@@ -1,0 +1,273 @@
+{
+  "format": "frilday-readable-backup",
+  "version": 1,
+  "exportedAtMillis": 1798001000000,
+  "settings": {
+    "locale": "ja",
+    "settings.notifications.timerDone": true,
+    "settings.planning.dailyCapacityMinutes": 300
+  },
+  "data": {
+    "tasks": [
+      {
+        "id": "english",
+        "title": "English",
+        "description": "",
+        "category": "daily",
+        "daysOfWeek": [
+          "Mon",
+          "Tue",
+          "Wed",
+          "Thu",
+          "Fri",
+          "Sat",
+          "Sun"
+        ],
+        "durationMinutes": 60,
+        "scheduledMinute": null,
+        "startYmd": null,
+        "completionLimit": null,
+        "occurrenceLimit": null,
+        "isActive": true,
+        "createdAt": "2026-12-02T00:00:00.000Z"
+      },
+      {
+        "id": "sketch",
+        "title": "자유 스케치",
+        "description": "",
+        "category": "daily",
+        "daysOfWeek": [
+          "Mon",
+          "Tue",
+          "Wed",
+          "Thu",
+          "Fri",
+          "Sat",
+          "Sun"
+        ],
+        "durationMinutes": null,
+        "scheduledMinute": null,
+        "startYmd": null,
+        "completionLimit": null,
+        "occurrenceLimit": null,
+        "isActive": true,
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      }
+    ],
+    "completions": [
+      {
+        "taskId": "sketch",
+        "planId": "routine-plan:6:sketch:2026-12-21",
+        "date": "2026-12-21"
+      }
+    ],
+    "plans": [
+      {
+        "id": "routine-plan:6:sketch:2026-12-21",
+        "routineId": "sketch",
+        "title": null,
+        "date": "2026-12-21",
+        "baselineDurationMinutes": null,
+        "durationOverrideMinutes": null,
+        "scheduledMinute": null,
+        "status": "planned",
+        "movedToYmd": null,
+        "source": {
+          "kind": "local",
+          "providerId": null,
+          "calendarId": null,
+          "eventId": null,
+          "occurrenceId": null,
+          "availability": "present"
+        }
+      },
+      {
+        "id": "routine-plan:7:english:2026-12-21",
+        "routineId": "english",
+        "title": null,
+        "date": "2026-12-21",
+        "baselineDurationMinutes": 60,
+        "durationOverrideMinutes": null,
+        "scheduledMinute": null,
+        "status": "planned",
+        "movedToYmd": null,
+        "source": {
+          "kind": "local",
+          "providerId": null,
+          "calendarId": null,
+          "eventId": null,
+          "occurrenceId": null,
+          "availability": "present"
+        }
+      },
+      {
+        "id": "one-off:open",
+        "routineId": null,
+        "title": "Free play",
+        "date": "2026-12-22",
+        "baselineDurationMinutes": null,
+        "durationOverrideMinutes": null,
+        "scheduledMinute": 1200,
+        "status": "planned",
+        "movedToYmd": null,
+        "source": {
+          "kind": "local",
+          "providerId": null,
+          "calendarId": null,
+          "eventId": null,
+          "occurrenceId": null,
+          "availability": "present"
+        }
+      },
+      {
+        "id": "routine-plan:7:english:2026-12-22",
+        "routineId": "english",
+        "title": null,
+        "date": "2026-12-22",
+        "baselineDurationMinutes": 60,
+        "durationOverrideMinutes": 45,
+        "scheduledMinute": null,
+        "status": "planned",
+        "movedToYmd": null,
+        "source": {
+          "kind": "local",
+          "providerId": null,
+          "calendarId": null,
+          "eventId": null,
+          "occurrenceId": null,
+          "availability": "present"
+        }
+      }
+    ],
+    "timeEntries": [
+      {
+        "id": "s4",
+        "taskId": "english",
+        "planId": "routine-plan:7:english:2026-12-22",
+        "date": "2026-12-22",
+        "startedAt": "2026-12-22T05:00:00.000Z",
+        "endedAt": "2026-12-22T06:00:00.000Z",
+        "pausedAt": null,
+        "activeStartedAt": null,
+        "accumulatedMillis": 3600000,
+        "minutes": 60
+      },
+      {
+        "id": "s3",
+        "taskId": "one-off:open",
+        "planId": "one-off:open",
+        "date": "2026-12-22",
+        "startedAt": "2026-12-22T04:00:00.000Z",
+        "endedAt": "2026-12-22T04:25:00.000Z",
+        "pausedAt": null,
+        "activeStartedAt": null,
+        "accumulatedMillis": 1500000,
+        "minutes": 25
+      },
+      {
+        "id": "s2",
+        "taskId": "english",
+        "planId": "routine-plan:7:english:2026-12-21",
+        "date": "2026-12-21",
+        "startedAt": "2026-12-21T03:00:00.000Z",
+        "endedAt": "2026-12-21T03:50:00.000Z",
+        "pausedAt": null,
+        "activeStartedAt": null,
+        "accumulatedMillis": 3000000,
+        "minutes": 50
+      },
+      {
+        "id": "s1",
+        "taskId": "sketch",
+        "planId": "routine-plan:6:sketch:2026-12-21",
+        "date": "2026-12-21",
+        "startedAt": "2026-12-21T01:00:00.000Z",
+        "endedAt": "2026-12-21T02:30:00.000Z",
+        "pausedAt": null,
+        "activeStartedAt": null,
+        "accumulatedMillis": 5400000,
+        "minutes": 90
+      }
+    ],
+    "taskDailyMemos": [
+      {
+        "id": "memo-1",
+        "taskId": "sketch",
+        "date": "2026-12-21",
+        "text": "선 연습",
+        "updatedAt": "2026-12-21T02:31:00.000Z"
+      }
+    ],
+    "readingItems": [
+      {
+        "id": "passage",
+        "title": "Morning",
+        "source": "Notebook",
+        "originalText": "One line.\nAnother line.",
+        "translation": null,
+        "scheduleKind": "weekdays",
+        "daysOfWeek": [
+          "Mon",
+          "Tue"
+        ],
+        "scheduledMinutesAfterMidnight": 480,
+        "position": 0,
+        "isArchived": false,
+        "createdAtMillis": 1,
+        "updatedAtMillis": 1
+      }
+    ],
+    "readingAcknowledgements": [
+      {
+        "itemId": "passage",
+        "date": "2026-12-21",
+        "readAtMillis": 1798000000000
+      }
+    ],
+    "journalEntries": [
+      {
+        "id": "entry-1",
+        "date": "2026-12-21",
+        "text": "집중이 잘 됐다.",
+        "routineId": "sketch",
+        "planId": "routine-plan:6:sketch:2026-12-21",
+        "sessionId": "s1",
+        "createdAtMillis": 1798000000001,
+        "updatedAtMillis": 1798000000002
+      }
+    ],
+    "reminderSchedules": [
+      {
+        "id": "plan-reminder:one-off:open",
+        "targetKind": "plan",
+        "targetId": "one-off:open",
+        "label": "Free play",
+        "startDate": "2026-12-22",
+        "minuteOfDay": 1200,
+        "ruleKind": "once",
+        "daysOfWeek": [],
+        "isEnabled": true,
+        "createdAtMillis": 3,
+        "updatedAtMillis": 3
+      }
+    ],
+    "reminderOccurrences": [
+      {
+        "scheduleId": "plan-reminder:one-off:open",
+        "date": "2026-12-22",
+        "status": "delivered",
+        "snoozedUntilMillis": null,
+        "deliveredAtMillis": 1798000501000,
+        "updatedAtMillis": 1798000501000
+      },
+      {
+        "scheduleId": "reading:7:passage",
+        "date": "2026-12-22",
+        "status": "missed",
+        "snoozedUntilMillis": null,
+        "deliveredAtMillis": null,
+        "updatedAtMillis": 1798000500000
+      }
+    ]
+  }
+}

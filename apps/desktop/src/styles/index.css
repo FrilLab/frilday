@@ -159,10 +159,26 @@
   height: 100vh;
   height: 100dvh;
   padding-top: env(safe-area-inset-top);
+  padding-right: env(safe-area-inset-right);
+  padding-left: env(safe-area-inset-left);
+}
+
+/* Under the backdrop, but outside the dialog: the notch and home indicator. */
+.dialog-layer {
+  border: 0 solid transparent;
+  border-width: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 
 @media (max-width: 639px) {
   .app-nav {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
+
+/* A phone on its side uses the wide layout. */
+@media (min-width: 640px) {
+  .app-shell {
     padding-bottom: env(safe-area-inset-bottom);
   }
 }
@@ -173,16 +189,42 @@
   select,
   textarea {
     font-size: 16px;
+    min-height: 44px;
+  }
+
+  /* WebKit ignores a minimum height on its native select. */
+  select {
+    height: 44px;
+  }
+
+  label:has(> input:is([type='checkbox'], [type='radio'])) {
+    min-height: 44px;
+  }
+
+  /* Its frame, not the bare text field inside, is the target. */
+  .search-field {
+    height: 44px;
   }
 
   .needs-keyboard {
     display: none;
   }
 
-  main button,
+  .app-shell button,
   [role='dialog'] button {
     min-height: 44px;
     min-width: 44px;
+  }
+
+  /* The box keeps its size; the space around it is touchable. */
+  .completion-toggle {
+    margin-left: -12px;
+    margin-right: -8px;
+  }
+
+  /* A month of days cannot be 44px wide each. Day view selects one precisely. */
+  .app-shell button.chart-day {
+    min-width: 0;
   }
 }
 

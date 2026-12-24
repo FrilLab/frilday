@@ -11,6 +11,7 @@
     "frontend:dev": "vite",
     "build": "tsc -b && vite build",
     "build:web": "bash scripts/build-web-wasm.sh && tsc -b && vite build --config vite.web.config.ts",
+    "check:web": "bun scripts/check-web-build.mjs",
     "preview:web": "vite preview --config vite.web.config.ts --outDir dist-web",
     "lint": "eslint .",
     "test": "bun test",
