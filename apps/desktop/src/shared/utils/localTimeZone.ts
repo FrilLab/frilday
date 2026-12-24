@@ -4,6 +4,7 @@ export type LocalTimeZone = {
 };
 
 const DAY = 86_400;
+const SLACK_DAYS = 35;
 
 function localDay(ymd: string, addDays: number): number {
   const [year, month, day] = ymd.split('-').map(Number);
@@ -21,9 +22,9 @@ export function localTimeZone(
   offsetAt = (unixSeconds: number) =>
     -new Date(unixSeconds * 1000).getTimezoneOffset(),
 ): LocalTimeZone {
-  const start = localDay(startYmd, -3);
-  // A provider may read somewhat past the requested end; see CURSOR_SLACK_DAYS.
-  const end = localDay(endYmd, 35);
+  // Incremental imports read up to 30 days around the requested period.
+  const start = localDay(startYmd, -SLACK_DAYS);
+  const end = localDay(endYmd, SLACK_DAYS);
   const offsets = [{ fromUnixSeconds: start, offsetMinutes: offsetAt(start) }];
   for (let day = start; day < end; day += DAY) {
     const before = offsetAt(day);

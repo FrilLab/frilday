@@ -1,3 +1,4 @@
+mod apple_calendar;
 mod backup;
 mod bootstrap;
 mod core_commands;
@@ -83,6 +84,12 @@ pub fn run() {
             quick_actions::desktop_take_pending_request,
             ics_import::ics_preview_import,
             ics_import::ics_commit_import,
+            apple_calendar::apple_calendar_get_state,
+            apple_calendar::apple_calendar_connect,
+            apple_calendar::apple_calendar_refresh_calendars,
+            apple_calendar::apple_calendar_set_selection,
+            apple_calendar::apple_calendar_import,
+            apple_calendar::apple_calendar_disconnect,
             google_calendar::google_calendar_get_state,
             google_calendar::google_calendar_begin_auth,
             google_calendar::google_calendar_refresh_calendars,

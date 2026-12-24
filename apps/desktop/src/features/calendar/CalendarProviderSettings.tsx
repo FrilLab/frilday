@@ -149,6 +149,9 @@ export function CalendarProviderSettings<State extends CalendarProviderState>({
     }
   };
 
+  // Shown only where it can work, such as Apple Calendar on a Mac.
+  if (state?.supported === false) return null;
+
   return (
     <div className="py-3">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -184,7 +187,7 @@ export function CalendarProviderSettings<State extends CalendarProviderState>({
             variant="primary"
             size="sm"
             disabled={busyAction !== null || !state.clientConfigured}
-            onClick={() => void runAction('connect', actions.connect)}>
+            onClick={() => void runAction('connect', () => actions.connect())}>
             {state.reauthorizationRequired
               ? t(`${messages}.reconnect`)
               : t(`${messages}.connect`)}

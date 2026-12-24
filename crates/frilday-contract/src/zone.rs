@@ -7,7 +7,7 @@
 use frilday_core::LocalDate;
 use serde::{Deserialize, Serialize};
 
-pub(crate) const DAY_SECONDS: i64 = 86_400;
+pub const DAY_SECONDS: i64 = 86_400;
 const MAX_OFFSET_MINUTES: i32 = 18 * 60;
 const MAX_LOCAL_OFFSETS: usize = 256;
 

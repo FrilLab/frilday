@@ -8,9 +8,14 @@ import {
   MIN_DAILY_CAPACITY_MINUTES,
 } from '../../domain/schedule/weeklyTimeBudget';
 import { CalendarProviderSettings } from '../../features/calendar/CalendarProviderSettings';
+import { AppleCalendarSettings } from '../../features/calendar/AppleCalendarSettings';
 import { IcsImportSettings } from '../../features/calendar/IcsImportSettings';
 import { useFrilDayStore } from '../store/useFrilDayStore';
-import { googleCalendarActions, importCalendarFile } from './calendarSettingsActions';
+import {
+  appleCalendarActions,
+  googleCalendarActions,
+  importCalendarFile,
+} from './calendarSettingsActions';
 import {
   CLOSE_TO_TRAY_KEY,
   MINI_TIMER_ALWAYS_ON_TOP_KEY,
@@ -703,6 +708,7 @@ export function SettingsPage(props: {
             {/* Accounts and OS calendars need the desktop app. */}
             {!isWeb && (
               <>
+                <AppleCalendarSettings actions={appleCalendarActions} />
                 <CalendarProviderSettings
                   actions={googleCalendarActions}
                   messages="settings.googleCalendar"

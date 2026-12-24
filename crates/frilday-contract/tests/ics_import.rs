@@ -494,7 +494,7 @@ fn unreadable_or_excessive_files_change_nothing() {
             )
         })
         .collect::<Vec<_>>();
-    assert!(20 * 365 > MAX_OCCURRENCES);
+    const { assert!(20 * 365 > MAX_OCCURRENCES) };
     assert!(error(&request(calendar("FrilDay", &many))).contains("shorter period"));
 
     let hostile = (0..100)

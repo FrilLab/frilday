@@ -13,6 +13,11 @@ import {
   saveGoogleCalendarSelection,
   type GoogleCalendarViewState,
 } from '../../infrastructure/tauri/googleCalendar';
+import {
+  linkedCalendar,
+  type LinkedCalendarProvider,
+  type LinkedCalendarState,
+} from '../../infrastructure/tauri/calendarProvider';
 import { useFrilDayStore } from '../store/useFrilDayStore';
 
 async function reloadPlansAfter<T>(operation: Promise<T>): Promise<T> {
@@ -49,3 +54,21 @@ export const googleCalendarActions: CalendarProviderActions<GoogleCalendarViewSt
   sync: syncCalendarEvents,
   disconnect: disconnectCalendar,
 };
+
+/** Everything but reading the state can change stored Plans. */
+export function linkedCalendarActions(provider: LinkedCalendarProvider) {
+  const commands = linkedCalendar(provider);
+  return {
+    getState: commands.getState,
+    connect: (request?: Record<string, string>) =>
+      reloadPlansAfter(commands.connect(request)),
+    refresh: () => reloadPlansAfter(commands.refresh()),
+    saveSelection: (selectedCalendarIds: string[]) =>
+      reloadPlansAfter(commands.saveSelection(selectedCalendarIds)),
+    sync: (startYmd: string, endYmd: string) =>
+      reloadPlansAfter(commands.sync(startYmd, endYmd)),
+    disconnect: () => reloadPlansAfter(commands.disconnect()),
+  } satisfies CalendarProviderActions<LinkedCalendarState>;
+}
+
+export const appleCalendarActions = linkedCalendarActions('apple_calendar');

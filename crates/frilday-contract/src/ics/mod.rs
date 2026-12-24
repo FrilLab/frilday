@@ -138,7 +138,7 @@ impl Zones<'_> {
         Ok(offsets)
     }
 
-    fn to_utc(&mut self, moment: &Moment, budget: &mut Budget) -> Result<Option<i64>, String> {
+    fn instant(&mut self, moment: &Moment, budget: &mut Budget) -> Result<Option<i64>, String> {
         Ok(self
             .offsets(&moment.zone, budget)?
             .map(|offsets| offsets.to_utc(moment.wall)))
@@ -263,7 +263,7 @@ impl Normalizer<'_, '_> {
             (Some(end), _) => match written(end) {
                 Some(Written::Moment(end)) => self
                     .zones
-                    .to_utc(&end, self.budget)?
+                    .instant(&end, self.budget)?
                     .map(|end| end - offsets.to_utc(start.wall)),
                 _ => None,
             },
@@ -311,7 +311,7 @@ impl Normalizer<'_, '_> {
             for moment in moments(dates) {
                 match moment {
                     Some(Written::Moment(moment)) => {
-                        if let Some(utc) = self.zones.to_utc(&moment, self.budget)? {
+                        if let Some(utc) = self.zones.instant(&moment, self.budget)? {
                             occurrences.insert(offsets.to_wall(utc));
                         }
                     }
@@ -414,7 +414,7 @@ impl Normalizer<'_, '_> {
         }
         Ok(self
             .zones
-            .to_utc(moment, self.budget)?
+            .instant(moment, self.budget)?
             .and_then(compact)
             .map(|key| key + "Z"))
     }

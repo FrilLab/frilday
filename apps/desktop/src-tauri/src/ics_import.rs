@@ -21,16 +21,13 @@ pub async fn ics_commit_import(
     database: State<'_, SqlitePool>,
     request: IcsImportRequest,
 ) -> Result<IcsImportPreview, String> {
-    store_import(database.inner(), None, |data| {
-        ics::commit_import(data, &request)
-    })
-    .await
+    store_import(database.inner(), |data| ics::commit_import(data, &request)).await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::persistence::{initialize_schema, set_setting_value};
+    use crate::persistence::initialize_schema;
     use sqlx::sqlite::SqlitePoolOptions;
 
     fn request(events: &str) -> IcsImportRequest {
@@ -55,7 +52,7 @@ mod tests {
         pool: &SqlitePool,
         request: &IcsImportRequest,
     ) -> Result<IcsImportPreview, String> {
-        store_import(pool, None, |data| ics::commit_import(data, request)).await
+        store_import(pool, |data| ics::commit_import(data, request)).await
     }
 
     #[test]
@@ -77,25 +74,6 @@ mod tests {
             let one = commit(&pool, &request(&event("a"))).await.unwrap();
             assert_eq!(one.to_mark_unavailable, 1);
             assert_eq!(load_app_data_from_pool(&pool).await.unwrap().plans.len(), 2);
-
-            // Settings and Plans are written together or not at all.
-            let before = load_app_data_from_pool(&pool).await.unwrap();
-            set_setting_value(&pool, "locale", &"ko".into())
-                .await
-                .unwrap();
-            sqlx::query(
-                "CREATE TRIGGER fail_settings BEFORE UPDATE ON settings_kv
-                 BEGIN SELECT RAISE(ABORT, 'interrupted'); END",
-            )
-            .execute(&pool)
-            .await
-            .unwrap();
-            let failed = store_import(&pool, Some(("locale", "\"ja\"")), |data| {
-                ics::commit_import(data, &both)
-            })
-            .await;
-            assert!(failed.unwrap_err().contains("interrupted"));
-            assert_eq!(load_app_data_from_pool(&pool).await.unwrap(), before);
         });
     }
 }
