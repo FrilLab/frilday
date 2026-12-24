@@ -92,7 +92,7 @@ fn prepare(
         mut events,
         skipped,
     } = normalize(
-        &document,
+        [&document],
         Selection {
             provider_id: PROVIDER_ID,
             calendar_id: &calendar_id,

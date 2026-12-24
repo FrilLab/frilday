@@ -1027,7 +1027,7 @@ mod tests {
             ] {
                 fixture.graph(move |origin, request| {
                     if is_resumed(request) {
-                        page(origin, &[unclear.clone()])
+                        page(origin, std::slice::from_ref(&unclear))
                     } else {
                         page(origin, &[b()])
                     }

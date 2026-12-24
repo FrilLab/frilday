@@ -94,11 +94,11 @@ mapping for the current desktop records are defined in
 External calendar integration follows a narrow provider boundary:
 
 ```text
-provider API DTO + auth
+provider API DTO + auth, or an .ics file
           ↓
 calendar adapter: NormalizedExternalEvent
           ↓
-desktop application: Plan reconciliation
+frilday-contract: import convention + Plan reconciliation (native and WASM)
           ↓
 frilday-core: PlanSource / identity / history invariants
 ```
@@ -185,6 +185,51 @@ credential and selection but never deletes Plans, Sessions, or Completions.
 Expired or revoked credentials transition to a reconnect-required state.
 Network, permission, and provider failures are surfaced in Settings while the
 local timer and existing FrilDay data remain usable.
+
+### Other calendar sources
+
+Every source below uses the same import convention, reconciliation and history
+rules as Google Calendar, and is read-only and optional.
+
+| Source | Clients | Reads through | Occurrence identity |
+| --- | --- | --- | --- |
+| Calendar file (`.ics`) | Desktop, iPhone | `frilday-contract::ics` | UID + original start |
+| Apple Calendar | macOS | EventKit, full access required | external id + original start |
+| Microsoft Outlook | Desktop | Microsoft Graph `calendarView` | Graph event id |
+| CalDAV | Desktop | `PROPFIND` and `REPORT` | UID + original start |
+
+- **Time**: a Plan has a local date and minute, so absolute times are converted
+  to the device's zone. The client sends the device's UTC offsets for the
+  period, including clock changes; floating times stay as written. An event in
+  a zone the file does not describe is skipped, not guessed.
+- **Files**: an import is previewed, then checked again and stored in one
+  transaction. A damaged or cut-off file is refused, because its missing events
+  would look removed. Only `.ics` offers importing all timed events. Files are
+  limited to 16 MiB and 5,000 matching occurrences.
+- **Transactions**: `external_calendar::Provider` stores Plans, selection and
+  positions together, after every selected calendar was read. A failure only
+  records the last sync error.
+- **Incremental reads**: Graph positions and CalDAV tags are kept with the
+  period and time zone they were read for, and are dropped when a calendar is
+  renamed, deselected or restored from a backup. To keep them usable as days
+  pass, these two sources read 30 days past the requested end.
+- **Apple Calendar**: a missing permission is an error, because EventKit would
+  otherwise report empty calendars. Disconnecting does not withdraw the macOS
+  permission.
+- **Microsoft Outlook**: a PKCE public client with `Calendars.Read` and
+  `offline_access`. Only the refresh token is stored. The access token is sent
+  to `graph.microsoft.com` only, including for paging links.
+- **CalDAV**: HTTPS only, with Basic authentication. The password is sent only
+  to the origin the person entered. When an account's calendars are on another
+  origin, as with iCloud, FrilDay names it and the person decides whether to
+  connect there.
+
+Credentials are kept in the operating system credential store under
+`com.frillab.frilday.<provider>`. Non-secret settings are kept in
+`integration.<provider>.config.v1` and are not part of a readable backup.
+An Android calendar source is deferred to
+[#97](https://github.com/FrilLab/frilday/issues/97) and will use
+`frilday-contract::external_calendar`.
 
 ### Future server delivery
 

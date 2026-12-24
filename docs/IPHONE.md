@@ -57,7 +57,8 @@ the Mac, the previous database is kept beside the current one as
   data. Export backups regularly.
 - Reminders and timer alerts appear only while FrilDay is open. Tracked time is
   calculated from saved timestamps, so it stays correct while the app is closed.
-- Calendar import, the Mini Timer and the menu bar are desktop only.
+- Calendar files (`.ics`) can be imported. Google, Apple, Microsoft and CalDAV
+  connections, the Mini Timer and the menu bar are desktop only.
 - A new version downloads in the background and waits for you to tap **Update**.
 
 ## Validation

@@ -38,7 +38,7 @@ pub struct Event {
 }
 
 /// One STANDARD or DAYLIGHT part of a VTIMEZONE.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Observance {
     pub start: String,
     pub offset_from: Option<i64>,

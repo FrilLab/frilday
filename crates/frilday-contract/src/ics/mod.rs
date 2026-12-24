@@ -61,15 +61,17 @@ pub struct NormalizedEvents {
     pub skipped: usize,
 }
 
-/// Turn a document into date-specific events with stable identities.
-pub fn normalize(
-    document: &Document,
-    selection: Selection<'_>,
+/// Turn documents of one calendar into date-specific events with stable
+/// identities. A CalDAV server sends one document for each event.
+pub fn normalize<'a>(
+    documents: impl IntoIterator<Item = &'a Document>,
+    selection: Selection<'a>,
     budget: &mut Budget,
 ) -> Result<NormalizedEvents, String> {
+    let nothing = HashMap::new();
     let mut normalizer = Normalizer {
         zones: Zones {
-            described: &document.zones,
+            described: &nothing,
             device: selection.local.offsets()?,
             device_id: selection.local.id.as_deref(),
             last_year: selection.window.end.year() + 2,
@@ -79,7 +81,10 @@ pub fn normalize(
         budget,
         output: NormalizedEvents::default(),
     };
-    normalizer.run(&document.events)?;
+    for document in documents {
+        normalizer.zones.described = &document.zones;
+        normalizer.run(&document.events)?;
+    }
     Ok(normalizer.output)
 }
 
@@ -108,7 +113,9 @@ struct Zones<'a> {
     device: ZoneOffsets,
     device_id: Option<&'a str>,
     last_year: i32,
-    resolved: HashMap<String, Option<ZoneOffsets>>,
+    /// Results with the description they came from, because documents repeat
+    /// the same zones and could describe one differently.
+    resolved: HashMap<String, (Option<&'a Vec<Observance>>, Option<ZoneOffsets>)>,
 }
 
 impl Zones<'_> {
@@ -118,10 +125,13 @@ impl Zones<'_> {
             Zone::Floating => return Ok(Some(self.device.clone())),
             Zone::Named(name) => name,
         };
-        if let Some(known) = self.resolved.get(name) {
-            return Ok(known.clone());
+        let description = self.described.get(name);
+        if let Some((source, known)) = self.resolved.get(name) {
+            if *source == description {
+                return Ok(known.clone());
+            }
         }
-        let described = match self.described.get(name) {
+        let described = match description {
             Some(observances) => described_offsets(observances, self.last_year, budget)?,
             None => None,
         };
@@ -134,7 +144,8 @@ impl Zones<'_> {
                 None
             }
         });
-        self.resolved.insert(name.clone(), offsets.clone());
+        self.resolved
+            .insert(name.clone(), (description, offsets.clone()));
         Ok(offsets)
     }
 

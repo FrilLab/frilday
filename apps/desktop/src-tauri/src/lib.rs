@@ -1,6 +1,7 @@
 mod apple_calendar;
 mod backup;
 mod bootstrap;
+mod caldav;
 mod core_commands;
 mod credentials;
 mod desktop_shell;
@@ -100,6 +101,12 @@ pub fn run() {
             microsoft_calendar::microsoft_calendar_set_selection,
             microsoft_calendar::microsoft_calendar_import,
             microsoft_calendar::microsoft_calendar_disconnect,
+            caldav::caldav_get_state,
+            caldav::caldav_connect,
+            caldav::caldav_refresh_calendars,
+            caldav::caldav_set_selection,
+            caldav::caldav_import,
+            caldav::caldav_disconnect,
             google_calendar::google_calendar_get_state,
             google_calendar::google_calendar_begin_auth,
             google_calendar::google_calendar_refresh_calendars,

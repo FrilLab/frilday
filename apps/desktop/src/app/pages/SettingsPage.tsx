@@ -9,10 +9,12 @@ import {
 } from '../../domain/schedule/weeklyTimeBudget';
 import { CalendarProviderSettings } from '../../features/calendar/CalendarProviderSettings';
 import { AppleCalendarSettings } from '../../features/calendar/AppleCalendarSettings';
+import { CalDavSettings } from '../../features/calendar/CalDavSettings';
 import { IcsImportSettings } from '../../features/calendar/IcsImportSettings';
 import { useFrilDayStore } from '../store/useFrilDayStore';
 import {
   appleCalendarActions,
+  caldavActions,
   googleCalendarActions,
   importCalendarFile,
   microsoftCalendarActions,
@@ -718,6 +720,7 @@ export function SettingsPage(props: {
                   actions={microsoftCalendarActions}
                   messages="settings.microsoftCalendar"
                 />
+                <CalDavSettings actions={caldavActions} />
               </>
             )}
           </SettingsSection>

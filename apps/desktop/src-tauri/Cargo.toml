@@ -23,6 +23,7 @@ frilday-contract = { path = "../../../crates/frilday-contract" }
 frilday-core = { path = "../../../crates/frilday-core" }
 rand = "0.10"
 reqwest = { version = "0.13.2", default-features = false, features = ["form", "json", "query", "rustls"] }
+roxmltree = "0.21"
 serde_json = "1.0"
 serde = { version = "1.0", features = ["derive"] }
 sha2 = "0.11"
