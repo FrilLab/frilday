@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSCalendarsUsageDescription</key>
+  <string>FrilDay reads events from the calendars you select to create plans. It never changes your calendars.</string>
+  <key>NSCalendarsFullAccessUsageDescription</key>
+  <string>FrilDay reads events from the calendars you select to create plans. It never changes your calendars.</string>
+</dict>
+</plist>

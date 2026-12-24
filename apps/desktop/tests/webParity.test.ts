@@ -26,7 +26,7 @@ describe('web client parity', () => {
     const answered = new Set([...vault.matchAll(/^\s+"([a-z_]+)" => /gm)].map((match) => match[1]));
     const sent = new Set(
       files
-        .filter(({ path }) => /^infrastructure\/tauri\/(core|db|desktopShell)\.ts$/.test(path))
+        .filter(({ path }) => /^infrastructure\/(tauri\/(core|db|desktopShell)|calendar\/icsImport)\.ts$/.test(path))
         .flatMap(({ text }) => [
           ...text.matchAll(/(?:invokeBackend|invokePersistence|invokeCore)(?:<[^(]*>)?\(\s*'([a-z_]+)'/g),
         ])
@@ -34,6 +34,7 @@ describe('web client parity', () => {
     );
     expect(sent.size).toBeGreaterThan(40);
     expect(sent).toContain('core_routine_analytics');
+    expect(sent).toContain('ics_commit_import');
     expect([...sent].filter((name) => !answered.has(name) && !DESKTOP_ONLY.has(name))).toEqual([]);
   });
 

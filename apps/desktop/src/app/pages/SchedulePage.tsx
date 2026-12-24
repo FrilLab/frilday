@@ -33,6 +33,8 @@ import {
   isStandaloneTask,
 } from '../../domain/plan/standalonePlan';
 import { PlanSourceBadge } from '../../features/plan/components/PlanSourceBadge';
+import { planSourceName } from '../../features/plan/planSource';
+import { localPlanSource } from '../../domain/plan/plan';
 import { Badge, Button, Dialog, Input } from '../../shared/ui';
 import { formatTimeOfDay } from '../../shared/utils/timeOfDay';
 
@@ -318,7 +320,12 @@ function PlanDetailDialog(props: {
 
         {imported && (
           <p className="text-xs text-[var(--text-secondary)]">
-            {t('plan.source.providerOwnedHint')}
+            {t('plan.source.providerOwnedHint', {
+              provider: planSourceName(
+                item.plan.source ?? item.task.source ?? localPlanSource,
+                t,
+              ),
+            })}
           </p>
         )}
 

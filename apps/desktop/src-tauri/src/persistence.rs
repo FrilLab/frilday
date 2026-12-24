@@ -1,5 +1,5 @@
 use serde_json::Value;
-use sqlx::{FromRow, Sqlite, SqlitePool, Transaction};
+use sqlx::{FromRow, Sqlite, SqliteConnection, SqlitePool, Transaction};
 use tauri::{AppHandle, State};
 
 use crate::{desktop_shell, session_authority::SessionAuthorityState};
@@ -591,19 +591,31 @@ pub async fn initialize_app_database(database: State<'_, SqlitePool>) -> Result<
 }
 
 pub async fn load_app_data_from_pool(pool: &SqlitePool) -> Result<AppData, String> {
+    let mut connection = pool
+        .acquire()
+        .await
+        .map_err(|error| format!("Failed to open the database: {error}"))?;
+    load_app_data_from_connection(&mut connection).await
+}
+
+/// Read through one connection, so a write transaction can base its changes on
+/// rows nobody else can modify meanwhile.
+pub(crate) async fn load_app_data_from_connection(
+    connection: &mut SqliteConnection,
+) -> Result<AppData, String> {
     let task_rows = sqlx::query_as::<_, TaskRow>(
         "SELECT id, title, description, category, days_of_week, duration_minutes,
                 scheduled_minute, start_ymd, auto_archive_after, repeat_count, is_active, created_at
          FROM tasks ORDER BY created_at DESC",
     )
-    .fetch_all(pool)
+    .fetch_all(&mut *connection)
     .await
     .map_err(|error| format!("Failed to load tasks: {error}"))?;
 
     let completion_rows = sqlx::query_as::<_, CompletionRow>(
         "SELECT task_id, plan_id, date FROM completions ORDER BY date DESC, task_id ASC",
     )
-    .fetch_all(pool)
+    .fetch_all(&mut *connection)
     .await
     .map_err(|error| format!("Failed to load completions: {error}"))?;
 
@@ -612,7 +624,7 @@ pub async fn load_app_data_from_pool(pool: &SqlitePool) -> Result<AppData, Strin
                 active_started_at, accumulated_millis, minutes
          FROM time_entries ORDER BY started_at DESC",
     )
-    .fetch_all(pool)
+    .fetch_all(&mut *connection)
     .await
     .map_err(|error| format!("Failed to load time entries: {error}"))?;
 
@@ -620,7 +632,7 @@ pub async fn load_app_data_from_pool(pool: &SqlitePool) -> Result<AppData, Strin
         "SELECT id, task_id, date, text, updated_at
          FROM task_daily_memos ORDER BY updated_at DESC",
     )
-    .fetch_all(pool)
+    .fetch_all(&mut *connection)
     .await
     .map_err(|error| format!("Failed to load daily memos: {error}"))?;
 
@@ -630,7 +642,7 @@ pub async fn load_app_data_from_pool(pool: &SqlitePool) -> Result<AppData, Strin
                 is_archived, created_at_millis, updated_at_millis
          FROM reading_items ORDER BY is_archived ASC, position ASC, id ASC",
     )
-    .fetch_all(pool)
+    .fetch_all(&mut *connection)
     .await
     .map_err(|error| format!("Failed to load reading items: {error}"))?;
 
@@ -638,7 +650,7 @@ pub async fn load_app_data_from_pool(pool: &SqlitePool) -> Result<AppData, Strin
         "SELECT item_id, occurrence_date, read_at_millis
          FROM reading_acknowledgements ORDER BY occurrence_date DESC, item_id ASC",
     )
-    .fetch_all(pool)
+    .fetch_all(&mut *connection)
     .await
     .map_err(|error| format!("Failed to load reading history: {error}"))?;
 
@@ -647,7 +659,7 @@ pub async fn load_app_data_from_pool(pool: &SqlitePool) -> Result<AppData, Strin
                 created_at_millis, updated_at_millis
          FROM journal_entries ORDER BY date DESC, created_at_millis DESC, id ASC",
     )
-    .fetch_all(pool)
+    .fetch_all(&mut *connection)
     .await
     .map_err(|error| format!("Failed to load journal entries: {error}"))?;
 
@@ -656,7 +668,7 @@ pub async fn load_app_data_from_pool(pool: &SqlitePool) -> Result<AppData, Strin
                 rule_kind, days_of_week, is_enabled, created_at_millis, updated_at_millis
          FROM reminder_schedules ORDER BY start_date ASC, minute_of_day ASC, id ASC",
     )
-    .fetch_all(pool)
+    .fetch_all(&mut *connection)
     .await
     .map_err(|error| format!("Failed to load reminder schedules: {error}"))?;
 
@@ -665,7 +677,7 @@ pub async fn load_app_data_from_pool(pool: &SqlitePool) -> Result<AppData, Strin
                 delivered_at_millis, updated_at_millis
          FROM reminder_occurrences ORDER BY occurrence_date DESC, schedule_id ASC",
     )
-    .fetch_all(pool)
+    .fetch_all(&mut *connection)
     .await
     .map_err(|error| format!("Failed to load reminder states: {error}"))?;
 
@@ -695,7 +707,7 @@ pub async fn load_app_data_from_pool(pool: &SqlitePool) -> Result<AppData, Strin
                     source_event_id, source_occurrence_id, source_availability
              FROM plans ORDER BY date ASC, id ASC",
         )
-        .fetch_all(pool)
+        .fetch_all(&mut *connection)
         .await
         .map_err(|error| format!("Failed to load plans: {error}"))?
         .into_iter()
@@ -1129,7 +1141,7 @@ async fn insert_completion(
     .map_err(|error| format!("Failed to save completion: {error}"))
 }
 
-async fn insert_plan(
+pub(crate) async fn insert_plan(
     executor: &mut Transaction<'_, Sqlite>,
     plan: &PlanRecord,
 ) -> Result<(), String> {

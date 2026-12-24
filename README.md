@@ -111,6 +111,14 @@ integration requests read-only calendar access, stores tokens in the operating
 system credential store, and stores only selected calendar configuration in
 SQLite.
 
+Microsoft Outlook works the same way with `FRILDAY_MICROSOFT_CLIENT_ID`. In the
+Microsoft Entra app registration, support work and personal accounts, add
+`http://127.0.0.1/oauth2/callback` as a *Mobile and desktop* redirect URI (in
+the manifest, because the form does not accept it), and add the delegated
+permission `Calendars.Read`. No client secret is used.
+
+Apple Calendar, CalDAV and `.ics` files need no build configuration.
+
 The macOS bundle is generated at:
 
 ```text

@@ -344,7 +344,8 @@ impl Plan {
                 })
         }) || sessions.iter().any(|session| {
             session.plan_id() == Some(&self.id)
-                || (session.routine_id() == self.routine_id.as_ref()
+                || (self.routine_id.is_some()
+                    && session.routine_id() == self.routine_id.as_ref()
                     && (session.date() == self.date || session.date() == self.effective_date()))
         })
     }

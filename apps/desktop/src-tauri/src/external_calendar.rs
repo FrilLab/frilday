@@ -1,859 +1,765 @@
-use std::{collections::HashSet, fmt};
+//! SQLite side of calendar imports. The rules live in `frilday-contract`.
 
-use frilday_core::{
-    Completion, ExternalPlanAvailability, ExternalPlanIdentity, LocalDate, Plan, PlanId,
-    PlanSource, PlanSourceError, PlanStatus, PlannedDuration, Session, SessionId, Timestamp,
+use std::collections::{HashMap, HashSet};
+
+use frilday_contract::zone::{
+    date_and_minute, start_of_day, LocalTimeZone, ZoneOffsets, DAY_SECONDS,
 };
-use serde::Deserialize;
+use frilday_core::LocalDate;
+use serde::{Deserialize, Serialize};
+use sqlx::{SqliteConnection, SqlitePool};
+use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 
-use crate::persistence::{CompletionRecord, PlanRecord, TimeEntryRecord};
+use crate::persistence::{insert_plan, load_app_data_from_connection, AppData, PlanRecord};
 
-/// Provider-neutral event data produced by a calendar adapter.
+pub use frilday_contract::external_calendar::*;
+
+/// Drop incremental positions of every provider after stored Plans were
+/// replaced, so the next import rescans instead of assuming earlier events are
+/// still present. Connections and selections stay as they are.
 ///
-/// A Google, CalDAV, or other provider integration belongs outside this
-/// module. It should translate its API DTOs into this shape before calling the
-/// reconciliation boundary below.
-#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+/// Providers keep their non-secret state under
+/// `integration.<provider>.config.v1` with cursors in `syncStates`, so a new
+/// provider that follows this convention needs no change here.
+pub(crate) async fn forget_sync_positions(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+) -> Result<(), String> {
+    sqlx::query(
+        "UPDATE settings_kv SET value = json_remove(value, '$.syncStates')
+         WHERE key GLOB 'integration.*.config.v1' AND json_valid(value)",
+    )
+    .execute(&mut **transaction)
+    .await
+    .map(|_| ())
+    .map_err(|error| format!("Failed to reset calendar import state: {error}"))
+}
+
+/// Apply a change computed from the stored data in one transaction. The write
+/// lock is taken before reading, so an edit or timer action made meanwhile can
+/// neither be overwritten nor missed.
+pub(crate) async fn store_import<T>(
+    pool: &SqlitePool,
+    change: impl FnOnce(&AppData) -> Result<(Vec<PlanRecord>, T), String>,
+) -> Result<T, String> {
+    let (mut transaction, data) = begin_import(pool).await?;
+    let (plans, output) = change(&data)?;
+    insert_plans(&mut transaction, &plans).await?;
+    commit(transaction).await?;
+    Ok(output)
+}
+
+async fn begin_import(
+    pool: &SqlitePool,
+) -> Result<(sqlx::Transaction<'static, sqlx::Sqlite>, AppData), String> {
+    let mut transaction = pool
+        .begin_with("BEGIN IMMEDIATE")
+        .await
+        .map_err(|error| format!("Failed to begin the calendar import: {error}"))?;
+    let data = load_app_data_from_connection(&mut transaction).await?;
+    Ok((transaction, data))
+}
+
+async fn insert_plans(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    plans: &[PlanRecord],
+) -> Result<(), String> {
+    for plan in plans {
+        insert_plan(transaction, plan).await?;
+    }
+    Ok(())
+}
+
+async fn commit(transaction: sqlx::Transaction<'_, sqlx::Sqlite>) -> Result<(), String> {
+    transaction
+        .commit()
+        .await
+        .map_err(|error| format!("Failed to commit the calendar import: {error}"))
+}
+
+/// Days read past the requested end, so an incremental position stays usable
+/// while the requested period moves forward. The time zone sent by the client
+/// covers them; see `localTimeZone.ts`.
+const CURSOR_SLACK_DAYS: i64 = 30;
+/// EventKit silently cuts longer periods short.
+const MAX_PERIOD_DAYS: i64 = 4 * 365;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-pub struct NormalizedExternalEvent {
-    pub provider_id: String,
-    pub calendar_id: String,
-    pub event_id: String,
-    #[serde(default)]
-    pub occurrence_id: Option<String>,
-    pub title: String,
-    pub date_ymd: String,
-    pub planned_duration_minutes: u32,
-    /// Local start in minutes after midnight, in the event's own offset.
-    pub start_minute: Option<u16>,
+pub struct CalendarSummary {
+    pub id: String,
+    pub summary: String,
+    pub description: Option<String>,
+    pub primary: bool,
 }
 
-/// A provider change can either contain the current event snapshot or a
-/// tombstone. Tombstones are important for incremental feeds: an event that
-/// was cancelled, deleted, or no longer matches the import convention is not
-/// present in the provider's current payload, but its stable identity still
-/// lets us mark the existing Plan unavailable without deleting its history.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ExternalEventChange {
-    Upsert(NormalizedExternalEvent),
-    Remove {
-        provider_id: String,
-        calendar_id: String,
-        event_id: String,
-        occurrence_id: Option<String>,
-    },
+/// How far a calendar was read, and for which period and time zone. A position
+/// is only valid for the same ones.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SyncState {
+    pub cursor: String,
+    pub start_ymd: String,
+    pub end_ymd: String,
+    pub time_zone: Option<String>,
 }
 
-/// Inclusive date range used by an external import. Plans outside this range
-/// are not changed when a provider is refreshed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ExternalImportWindow {
-    pub start: frilday_core::LocalDate,
-    pub end: frilday_core::LocalDate,
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum AuthStatus {
+    #[default]
+    Disconnected,
+    Connected,
+    ReauthorizationRequired,
 }
 
-impl ExternalImportWindow {
-    pub fn new(
-        start: frilday_core::LocalDate,
-        end: frilday_core::LocalDate,
-    ) -> Result<Self, ExternalReconciliationError> {
-        if start > end {
-            return Err(ExternalReconciliationError::InvalidWindow);
+/// Non-secret state of one provider. Credentials never belong here.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub(crate) struct ProviderConfig {
+    pub selected_calendar_ids: Vec<String>,
+    pub calendars: Vec<CalendarSummary>,
+    pub auth_status: AuthStatus,
+    pub sync_states: HashMap<String, SyncState>,
+    pub last_sync_at: Option<String>,
+    pub last_sync_error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub server_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub calendar_home_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+}
+
+/// What Settings shows. Built from the configuration, so it cannot carry a
+/// credential.
+#[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderState {
+    pub supported: bool,
+    pub client_configured: bool,
+    pub connected: bool,
+    pub reauthorization_required: bool,
+    pub selected_calendar_ids: Vec<String>,
+    pub calendars: Vec<CalendarSummary>,
+    pub last_sync_at: Option<String>,
+    pub last_sync_error: Option<String>,
+    /// Permission reported by the operating system, where it owns access.
+    pub permission: Option<&'static str>,
+    pub server_url: Option<String>,
+    pub username: Option<String>,
+}
+
+impl ProviderState {
+    /// `usable` says whether the credential or permission is still there.
+    pub(crate) fn new(config: ProviderConfig, usable: bool) -> Self {
+        Self {
+            supported: true,
+            client_configured: true,
+            connected: usable && config.auth_status == AuthStatus::Connected,
+            reauthorization_required: config.auth_status == AuthStatus::ReauthorizationRequired
+                || (!usable && config.auth_status == AuthStatus::Connected),
+            selected_calendar_ids: config.selected_calendar_ids,
+            calendars: config.calendars,
+            last_sync_at: config.last_sync_at,
+            last_sync_error: config.last_sync_error,
+            permission: None,
+            server_url: config.server_url,
+            username: config.username,
         }
-        Ok(Self { start, end })
-    }
-
-    pub fn contains(self, date: frilday_core::LocalDate) -> bool {
-        date >= self.start && date <= self.end
     }
 }
 
-/// Provider and calendar scope applied to a changed-event reconciliation.
-#[derive(Debug, Clone, Copy)]
-pub struct ExternalReconciliationScope<'a> {
-    pub provider_id: &'a str,
-    pub selected_calendar_ids: &'a HashSet<String>,
-    pub full_rescan_calendar_ids: &'a HashSet<String>,
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SelectionRequest {
+    pub selected_calendar_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportRequest {
+    pub start_ymd: String,
+    pub end_ymd: String,
+    pub local_time_zone: LocalTimeZone,
+}
+
+/// A validated request.
+#[derive(Debug, Clone)]
+pub(crate) struct ImportPeriod {
     pub window: ExternalImportWindow,
+    /// The window to use when reading with an incremental position.
+    pub cursor_window: ExternalImportWindow,
+    pub local_time_zone: LocalTimeZone,
+    pub local: ZoneOffsets,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ExternalReconciliationError {
-    InvalidIdentity(PlanSourceError),
-    InvalidDate(String),
-    InvalidDuration,
-    DuplicateIdentity(String),
-    InvalidWindow,
-}
+impl TryFrom<ImportRequest> for ImportPeriod {
+    type Error = String;
 
-impl fmt::Display for ExternalReconciliationError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::InvalidIdentity(error) => error.fmt(formatter),
-            Self::InvalidDate(error) => write!(formatter, "invalid external event date: {error}"),
-            Self::InvalidDuration => {
-                formatter.write_str("an external event planned duration must be positive")
-            }
-            Self::DuplicateIdentity(identity) => {
-                write!(formatter, "duplicate external event identity: {identity}")
-            }
-            Self::InvalidWindow => formatter.write_str("external import window is invalid"),
+    fn try_from(request: ImportRequest) -> Result<Self, String> {
+        let window = ExternalImportWindow::parse(&request.start_ymd, &request.end_ymd)
+            .map_err(|error| error.to_string())?;
+        if days_between(window.start, window.end) > MAX_PERIOD_DAYS {
+            return Err("Choose a shorter import period".to_owned());
         }
-    }
-}
-
-impl std::error::Error for ExternalReconciliationError {}
-
-/// Reconcile normalized external events with persisted Plans.
-///
-/// The source identity, not a provider-specific payload or a calendar title,
-/// decides whether an incoming event updates an existing Plan. Missing events
-/// are retained and marked unavailable rather than deleted. That keeps
-/// Session/Completion history reviewable and allows a later reappearance to
-/// reactivate the same Plan identity.
-pub fn reconcile_external_plans(
-    existing: &[Plan],
-    incoming: &[NormalizedExternalEvent],
-    completions: &[Completion],
-    sessions: &[Session],
-) -> Result<Vec<Plan>, ExternalReconciliationError> {
-    reconcile_external_plans_in_window(existing, incoming, completions, sessions, None, None)
-}
-
-/// Reconcile imported Plans while limiting disappearance handling to one
-/// provider and an inclusive date range. This prevents a refresh of one
-/// calendar window from making unrelated imported Plans unavailable.
-pub fn reconcile_external_plans_in_window(
-    existing: &[Plan],
-    incoming: &[NormalizedExternalEvent],
-    completions: &[Completion],
-    sessions: &[Session],
-    provider_id: Option<&str>,
-    window: Option<ExternalImportWindow>,
-) -> Result<Vec<Plan>, ExternalReconciliationError> {
-    let mut incoming_ids = HashSet::<PlanId>::new();
-    let mut next = existing.to_vec();
-
-    for event in incoming {
-        let identity = ExternalPlanIdentity::new(
-            event.provider_id.clone(),
-            event.calendar_id.clone(),
-            event.event_id.clone(),
-            event.occurrence_id.clone(),
-        )
-        .map_err(ExternalReconciliationError::InvalidIdentity)?;
-        let date = frilday_core::LocalDate::parse(&event.date_ymd)
-            .map_err(|error| ExternalReconciliationError::InvalidDate(error.to_string()))?;
-        let duration = PlannedDuration::from_minutes(event.planned_duration_minutes)
-            .ok_or(ExternalReconciliationError::InvalidDuration)?;
-        let incoming_plan = Plan::from_external_with_title(
-            identity.clone(),
-            normalize_title(&event.title),
-            date,
-            duration,
-        )
-        .with_scheduled_minute(event.start_minute)
-        .map_err(|error| ExternalReconciliationError::InvalidDate(error.to_string()))?;
-
-        if !incoming_ids.insert(incoming_plan.id().clone()) {
-            return Err(ExternalReconciliationError::DuplicateIdentity(
-                identity.stable_key(),
-            ));
-        }
-
-        if let Some(current) = next
-            .iter_mut()
-            .find(|plan| plan.external_identity() == Some(&identity))
-        {
-            let has_history = current.has_history(completions, sessions);
-            current.mark_source_available();
-            if !has_history {
-                if let Some(baseline) = incoming_plan.baseline_duration() {
-                    current.refresh_external_snapshot_with_title(
-                        incoming_plan.date(),
-                        baseline,
-                        incoming_plan.title().map(str::to_owned),
-                        incoming_plan.scheduled_minute(),
-                    );
-                }
-            }
-        } else {
-            next.push(incoming_plan);
-        }
-    }
-
-    for plan in &mut next {
-        let should_reconcile_disappearance = plan.source().is_external()
-            && provider_id.is_none_or(|provider| {
-                plan.external_identity()
-                    .is_some_and(|identity| identity.provider_id() == provider)
-            })
-            && window.is_none_or(|import_window| import_window.contains(plan.date()));
-        if should_reconcile_disappearance && !incoming_ids.contains(plan.id()) {
-            plan.mark_source_unavailable();
-        }
-    }
-
-    Ok(next)
-}
-
-/// Reconcile a complete or incremental provider response.
-///
-/// `full_rescan_calendar_ids` identifies calendars for which the provider
-/// returned a complete collection. Only those calendars receive missing-item
-/// reconciliation; incremental responses must never make unrelated Plans
-/// unavailable merely because they were not included in a change feed.
-pub fn reconcile_external_plans_with_changes(
-    existing: &[Plan],
-    changes: &[ExternalEventChange],
-    completions: &[Completion],
-    sessions: &[Session],
-    scope: ExternalReconciliationScope<'_>,
-) -> Result<Vec<Plan>, ExternalReconciliationError> {
-    let ExternalReconciliationScope {
-        provider_id,
-        selected_calendar_ids,
-        full_rescan_calendar_ids,
-        window,
-    } = scope;
-    let mut seen_ids = HashSet::<PlanId>::new();
-    let mut next = existing.to_vec();
-
-    for change in changes {
-        let (identity, incoming_plan) = match change {
-            ExternalEventChange::Upsert(event) => {
-                let identity = ExternalPlanIdentity::new(
-                    event.provider_id.clone(),
-                    event.calendar_id.clone(),
-                    event.event_id.clone(),
-                    event.occurrence_id.clone(),
-                )
-                .map_err(ExternalReconciliationError::InvalidIdentity)?;
-                let date = LocalDate::parse(&event.date_ymd)
-                    .map_err(|error| ExternalReconciliationError::InvalidDate(error.to_string()))?;
-                let duration = PlannedDuration::from_minutes(event.planned_duration_minutes)
-                    .ok_or(ExternalReconciliationError::InvalidDuration)?;
-                (
-                    identity.clone(),
-                    Some(
-                        Plan::from_external_with_title(
-                            identity,
-                            normalize_title(&event.title),
-                            date,
-                            duration,
-                        )
-                        .with_scheduled_minute(event.start_minute)
-                        .map_err(|error| {
-                            ExternalReconciliationError::InvalidDate(error.to_string())
-                        })?,
-                    ),
-                )
-            }
-            ExternalEventChange::Remove {
-                provider_id,
-                calendar_id,
-                event_id,
-                occurrence_id,
-            } => {
-                let identity = ExternalPlanIdentity::new(
-                    provider_id.clone(),
-                    calendar_id.clone(),
-                    event_id.clone(),
-                    occurrence_id.clone(),
-                )
-                .map_err(ExternalReconciliationError::InvalidIdentity)?;
-                (identity, None)
-            }
-        };
-        let plan_id = Plan::id_for_external_source(&identity);
-        if !seen_ids.insert(plan_id.clone()) {
-            return Err(ExternalReconciliationError::DuplicateIdentity(
-                identity.stable_key(),
-            ));
-        }
-
-        if let Some(incoming_plan) = incoming_plan {
-            if !window.contains(incoming_plan.date()) {
-                continue;
-            }
-            if let Some(current) = next
-                .iter_mut()
-                .find(|plan| plan.external_identity() == Some(&identity))
-            {
-                let has_history = current.has_history(completions, sessions);
-                current.mark_source_available();
-                if !has_history {
-                    if let Some(baseline) = incoming_plan.baseline_duration() {
-                        current.refresh_external_snapshot_with_title(
-                            incoming_plan.date(),
-                            baseline,
-                            incoming_plan.title().map(str::to_owned),
-                            incoming_plan.scheduled_minute(),
-                        );
-                    }
-                }
-            } else {
-                next.push(incoming_plan);
-            }
-        } else if let Some(current) = next
-            .iter_mut()
-            .find(|plan| plan.external_identity() == Some(&identity))
-        {
-            current.mark_source_unavailable();
-        }
-    }
-
-    for plan in &mut next {
-        let Some(identity) = plan.external_identity() else {
-            continue;
-        };
-        if identity.provider_id() != provider_id {
-            continue;
-        }
-
-        // A calendar that is no longer selected is never allowed to keep an
-        // executable imported Plan. The record stays in place for review and
-        // can be reactivated if the calendar is selected again later.
-        if !selected_calendar_ids.contains(identity.calendar_id()) {
-            plan.mark_source_unavailable();
-            continue;
-        }
-
-        if full_rescan_calendar_ids.contains(identity.calendar_id())
-            && window.contains(plan.date())
-            && !seen_ids.contains(plan.id())
-        {
-            plan.mark_source_unavailable();
-        }
-    }
-
-    Ok(next)
-}
-
-fn normalize_title(title: &str) -> Option<String> {
-    let title = title.trim();
-    (!title.is_empty()).then(|| title.to_owned())
-}
-
-/// Apply the core reconciliation rules to persisted desktop records and
-/// return records ready for one SQLite transaction. Calendar duration only
-/// changes Plan intent; no Completion or Session record is created here.
-pub fn reconcile_external_plan_records(
-    existing: &[PlanRecord],
-    incoming: &[NormalizedExternalEvent],
-    completions: &[CompletionRecord],
-    time_entries: &[TimeEntryRecord],
-    provider_id: &str,
-    window: ExternalImportWindow,
-) -> Result<Vec<PlanRecord>, String> {
-    let mut selected_calendar_ids = HashSet::new();
-    for record in existing {
-        if let (Some(provider), Some(calendar)) = (
-            record.source.provider_id.as_deref(),
-            record.source.calendar_id.as_deref(),
-        ) {
-            if provider == provider_id {
-                selected_calendar_ids.insert(calendar.to_owned());
-            }
-        }
-    }
-    for event in incoming {
-        if event.provider_id == provider_id {
-            selected_calendar_ids.insert(event.calendar_id.clone());
-        }
-    }
-    let full_rescan_calendar_ids = selected_calendar_ids.clone();
-    let changes = incoming
-        .iter()
-        .cloned()
-        .map(ExternalEventChange::Upsert)
-        .collect::<Vec<_>>();
-    reconcile_external_plan_records_with_changes(
-        existing,
-        &changes,
-        completions,
-        time_entries,
-        ExternalReconciliationScope {
-            provider_id,
-            selected_calendar_ids: &selected_calendar_ids,
-            full_rescan_calendar_ids: &full_rescan_calendar_ids,
+        Ok(Self {
             window,
-        },
-    )
+            cursor_window: ExternalImportWindow {
+                start: window.start,
+                end: add_days(window.end, CURSOR_SLACK_DAYS).unwrap_or(window.end),
+            },
+            local: request.local_time_zone.offsets()?,
+            local_time_zone: request.local_time_zone,
+        })
+    }
 }
 
-/// Apply the same reconciliation rules to persisted desktop records.
-pub fn reconcile_external_plan_records_with_changes(
-    existing: &[PlanRecord],
-    changes: &[ExternalEventChange],
-    completions: &[CompletionRecord],
-    time_entries: &[TimeEntryRecord],
-    scope: ExternalReconciliationScope<'_>,
-) -> Result<Vec<PlanRecord>, String> {
-    let existing_plans = existing
-        .iter()
-        .map(plan_from_record)
-        .collect::<Result<Vec<_>, _>>()?;
-    let history_completions = completions
-        .iter()
-        .filter_map(|completion| {
-            completion
-                .plan_id
-                .as_ref()
-                .map(|plan_id| (plan_id, completion))
+impl ImportPeriod {
+    pub fn sync_state(&self, cursor: String, window: ExternalImportWindow) -> SyncState {
+        SyncState {
+            cursor,
+            start_ymd: window.start.to_string(),
+            end_ymd: window.end.to_string(),
+            time_zone: self.local_time_zone.id.clone(),
+        }
+    }
+
+    /// The stored position, if it still covers this period.
+    pub fn resume<'a>(
+        &self,
+        state: Option<&'a SyncState>,
+    ) -> Option<(&'a str, ExternalImportWindow)> {
+        let state = state?;
+        let stored = ExternalImportWindow::parse(&state.start_ymd, &state.end_ymd).ok()?;
+        (state.time_zone.is_some()
+            && state.time_zone == self.local_time_zone.id
+            && stored.start <= self.window.start
+            && stored.end >= self.window.end
+            && days_between(stored.start, self.window.start) <= CURSOR_SLACK_DAYS)
+            .then_some((state.cursor.as_str(), stored))
+    }
+
+    /// UTC seconds from the first to just after the last local day.
+    pub fn utc_range(&self, window: ExternalImportWindow) -> (i64, i64) {
+        (
+            self.local.to_utc(start_of_day(window.start)),
+            self.local.to_utc(start_of_day(window.end) + DAY_SECONDS),
+        )
+    }
+
+    /// An absolute event as local date, minute and exact length.
+    pub fn timed_event<'a>(&self, title: &'a str, start: i64, end: i64) -> Option<TimedEvent<'a>> {
+        let (start_date, start_minute) = date_and_minute(self.local.to_wall(start))?;
+        Some(TimedEvent {
+            title,
+            start_date,
+            start_minute,
+            duration_seconds: end.checked_sub(start)?,
         })
-        .map(|(plan_id, completion)| {
-            Ok(Completion::for_plan(
-                PlanId::new(plan_id.clone()).map_err(|error| error.to_string())?,
-                LocalDate::parse(&completion.date).map_err(|error| error.to_string())?,
-            ))
-        })
-        .collect::<Result<Vec<_>, String>>()?;
-    let history_sessions = time_entries
-        .iter()
-        .filter_map(|entry| entry.plan_id.as_ref().map(|plan_id| (plan_id, entry)))
-        .map(|(plan_id, entry)| {
-            Session::start(
-                SessionId::new(entry.id.clone()).map_err(|error| error.to_string())?,
-                None,
-                Some(PlanId::new(plan_id.clone()).map_err(|error| error.to_string())?),
-                LocalDate::parse(&entry.date).map_err(|error| error.to_string())?,
-                Timestamp::from_unix_millis(0),
+    }
+}
+
+fn add_days(date: LocalDate, days: i64) -> Option<LocalDate> {
+    date_and_minute(start_of_day(date) + days * DAY_SECONDS).map(|(date, _)| date)
+}
+
+fn days_between(start: LocalDate, end: LocalDate) -> i64 {
+    (start_of_day(end) - start_of_day(start)) / DAY_SECONDS
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportOutput {
+    pub imported_event_count: usize,
+    pub removed_event_count: usize,
+}
+
+/// Everything read for one import. `sync_states` replaces the stored positions
+/// of the calendars that were read.
+pub(crate) struct ImportedCalendars {
+    pub selected_calendar_ids: Vec<String>,
+    pub reads: Vec<CalendarRead>,
+    pub sync_states: HashMap<String, SyncState>,
+}
+
+/// Stored state of one provider. Each method is one transaction, so Plans and
+/// the configuration that explains them cannot disagree.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Provider {
+    pub id: &'static str,
+    /// `integration.<provider>.config.v1`; see [`forget_sync_positions`].
+    pub config_key: &'static str,
+}
+
+impl Provider {
+    pub async fn load(self, pool: &SqlitePool) -> Result<ProviderConfig, String> {
+        let mut connection = pool
+            .acquire()
+            .await
+            .map_err(|error| format!("Failed to load calendar settings: {error}"))?;
+        self.load_from(&mut connection).await
+    }
+
+    async fn load_from(self, connection: &mut SqliteConnection) -> Result<ProviderConfig, String> {
+        sqlx::query_scalar::<_, String>("SELECT value FROM settings_kv WHERE key = ?")
+            .bind(self.config_key)
+            .fetch_optional(connection)
+            .await
+            .map_err(|error| format!("Failed to load calendar settings: {error}"))?
+            // Unreadable settings only cost a new connection. Plans stay.
+            .map_or_else(
+                || Ok(ProviderConfig::default()),
+                |value| {
+                    Ok(
+                        serde_json::from_str(&value).unwrap_or_else(|_| ProviderConfig {
+                            last_sync_error: Some(
+                                "Saved calendar settings could not be read. Connect again."
+                                    .to_owned(),
+                            ),
+                            ..ProviderConfig::default()
+                        }),
+                    )
+                },
             )
-            .map_err(|error| error.to_string())
-        })
-        .collect::<Result<Vec<_>, String>>()?;
+    }
 
-    let reconciled = reconcile_external_plans_with_changes(
-        &existing_plans,
-        changes,
-        &history_completions,
-        &history_sessions,
-        scope,
-    )
-    .map_err(|error| error.to_string())?;
-    reconciled.iter().map(plan_to_record).collect()
+    async fn change<T>(
+        self,
+        pool: &SqlitePool,
+        change: impl FnOnce(&AppData, &mut ProviderConfig) -> Result<(Vec<PlanRecord>, T), String>,
+    ) -> Result<(ProviderConfig, T), String> {
+        let (mut transaction, data) = begin_import(pool).await?;
+        let mut config = self.load_from(&mut transaction).await?;
+        let (plans, output) = change(&data, &mut config)?;
+        insert_plans(&mut transaction, &plans).await?;
+        sqlx::query(
+            "INSERT INTO settings_kv (key, value) VALUES (?, ?)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        )
+        .bind(self.config_key)
+        .bind(serde_json::to_string(&config).map_err(|error| error.to_string())?)
+        .execute(&mut *transaction)
+        .await
+        .map_err(|error| format!("Failed to save calendar settings: {error}"))?;
+        commit(transaction).await?;
+        Ok((config, output))
+    }
+
+    /// Store a fresh calendar list after connecting or refreshing. Selected
+    /// calendars that are gone are deselected. `update` sets provider fields.
+    pub async fn store_calendars(
+        self,
+        pool: &SqlitePool,
+        calendars: Vec<CalendarSummary>,
+        update: impl FnOnce(&mut ProviderConfig),
+    ) -> Result<ProviderConfig, String> {
+        self.change(pool, |data, config| {
+            update(config);
+            // A renamed calendar can start or stop matching the convention
+            // without any of its events changing.
+            config.sync_states.retain(|id, _| {
+                let name = |calendars: &[CalendarSummary]| {
+                    calendars
+                        .iter()
+                        .find(|calendar| calendar.id == *id)
+                        .map(|calendar| calendar.summary.clone())
+                };
+                let current = name(&calendars);
+                current.is_some() && current == name(&config.calendars)
+            });
+            config
+                .selected_calendar_ids
+                .retain(|id| calendars.iter().any(|calendar| calendar.id == *id));
+            config.calendars = calendars;
+            config.auth_status = AuthStatus::Connected;
+            Ok((self.deselected(data, config), ()))
+        })
+        .await
+        .map(|(config, ())| config)
+    }
+
+    pub async fn select(
+        self,
+        pool: &SqlitePool,
+        request: SelectionRequest,
+    ) -> Result<ProviderConfig, String> {
+        self.change(pool, |data, config| {
+            let selected = request.selected_calendar_ids;
+            let unique = selected.iter().collect::<HashSet<_>>();
+            if unique.len() != selected.len()
+                || !selected
+                    .iter()
+                    .all(|id| config.calendars.iter().any(|calendar| calendar.id == *id))
+            {
+                return Err("Select only calendars from the list".to_owned());
+            }
+            // Selecting a calendar again must read all of it.
+            config.sync_states.retain(|id, _| selected.contains(id));
+            config.selected_calendar_ids = selected;
+            Ok((self.deselected(data, config), ()))
+        })
+        .await
+        .map(|(config, ())| config)
+    }
+
+    /// Forget the connection. Plans stay, unavailable, with their history.
+    pub async fn disconnect(self, pool: &SqlitePool) -> Result<ProviderConfig, String> {
+        self.change(pool, |data, config| {
+            *config = ProviderConfig::default();
+            Ok((self.deselected(data, config), ()))
+        })
+        .await
+        .map(|(config, ())| config)
+    }
+
+    pub async fn store_events(
+        self,
+        pool: &SqlitePool,
+        imported: ImportedCalendars,
+    ) -> Result<ImportOutput, String> {
+        self.change(pool, |data, config| {
+            if config.selected_calendar_ids != imported.selected_calendar_ids {
+                return Err("The calendar selection changed. Sync again.".to_owned());
+            }
+            let update = reconcile_calendar_reads(data, self.id, &imported.reads)?;
+            for id in &imported.selected_calendar_ids {
+                config.sync_states.remove(id);
+            }
+            config.sync_states.extend(imported.sync_states);
+            config.last_sync_at = OffsetDateTime::now_utc().format(&Rfc3339).ok();
+            config.last_sync_error = None;
+            let output = ImportOutput {
+                imported_event_count: imported
+                    .reads
+                    .iter()
+                    .flat_map(|read| &read.changes)
+                    .filter(|change| !change.is_removal())
+                    .count(),
+                removed_event_count: update.made_unavailable,
+            };
+            Ok((update.changed, output))
+        })
+        .await
+        .map(|(_, output)| output)
+    }
+
+    /// Keep Plans and positions, and remember why the last sync failed.
+    pub async fn record_failure(
+        self,
+        pool: &SqlitePool,
+        error: &str,
+        reauthorization_required: bool,
+    ) {
+        let stored = self
+            .change(pool, |_, config| {
+                config.last_sync_error = Some(error.to_owned());
+                if reauthorization_required {
+                    config.auth_status = AuthStatus::ReauthorizationRequired;
+                }
+                Ok((Vec::new(), ()))
+            })
+            .await;
+        if stored.is_err() {
+            log::warn!("The last calendar sync error could not be saved");
+        }
+    }
+
+    fn deselected(self, data: &AppData, config: &ProviderConfig) -> Vec<PlanRecord> {
+        reconcile_calendar_selection(
+            &data.plans,
+            self.id,
+            &config.selected_calendar_ids.iter().cloned().collect(),
+        )
+    }
 }
 
-/// Mark imported Plans whose calendar is no longer selected as unavailable.
-/// This is used when selection changes or the account is disconnected; it
-/// intentionally does not delete Plans, Sessions, or Completions.
-pub fn mark_external_plan_records_unavailable_for_selection(
-    existing: &[PlanRecord],
-    provider_id: &str,
-    selected_calendar_ids: &HashSet<String>,
-) -> Result<Vec<PlanRecord>, String> {
-    existing
+/// Selected calendars with their names, or an error if there is nothing to
+/// read. A calendar missing from the list must be refreshed, not skipped.
+pub(crate) fn selected_calendars(config: &ProviderConfig) -> Result<Vec<&CalendarSummary>, String> {
+    if config.selected_calendar_ids.is_empty() {
+        return Err("Select at least one calendar to import from.".to_owned());
+    }
+    config
+        .selected_calendar_ids
         .iter()
-        .map(plan_from_record)
-        .collect::<Result<Vec<_>, _>>()?
-        .into_iter()
-        .map(|mut plan| {
-            if plan.external_identity().is_some_and(|identity| {
-                identity.provider_id() == provider_id
-                    && !selected_calendar_ids.contains(identity.calendar_id())
-            }) {
-                plan.mark_source_unavailable();
-            }
-            plan_to_record(&plan)
+        .map(|id| {
+            config
+                .calendars
+                .iter()
+                .find(|calendar| calendar.id == *id)
+                .ok_or_else(|| "Refresh calendars and check the selection.".to_owned())
         })
         .collect()
 }
 
-fn plan_from_record(record: &PlanRecord) -> Result<Plan, String> {
-    let source = match record.source.kind.as_str() {
-        "local" => PlanSource::Local,
-        "externalCalendar" => {
-            let identity = ExternalPlanIdentity::new(
-                record
-                    .source
-                    .provider_id
-                    .clone()
-                    .ok_or_else(|| "external Plan is missing a provider id".to_owned())?,
-                record
-                    .source
-                    .calendar_id
-                    .clone()
-                    .ok_or_else(|| "external Plan is missing a calendar id".to_owned())?,
-                record
-                    .source
-                    .event_id
-                    .clone()
-                    .ok_or_else(|| "external Plan is missing an event id".to_owned())?,
-                record.source.occurrence_id.clone(),
-            )
-            .map_err(|error| error.to_string())?;
-            match record.source.availability.as_str() {
-                "present" => PlanSource::external(identity),
-                "unavailable" => PlanSource::external_unavailable(identity),
-                other => return Err(format!("unknown external Plan availability: {other}")),
-            }
-        }
-        other => return Err(format!("unknown Plan source kind: {other}")),
-    };
-    let baseline = record
-        .baseline_duration_minutes
-        .map(|minutes| {
-            PlannedDuration::from_minutes(minutes)
-                .ok_or_else(|| "external Plan duration must be positive".to_owned())
-        })
-        .transpose()?;
-    let override_duration = record
-        .duration_override_minutes
-        .map(|minutes| {
-            PlannedDuration::from_minutes(minutes)
-                .ok_or_else(|| "external Plan duration override must be positive".to_owned())
-        })
-        .transpose()?;
-    let status = match record.status.as_str() {
-        "planned" => PlanStatus::Planned,
-        "skipped" => PlanStatus::Skipped,
-        "moved" => PlanStatus::MovedTo(
-            record
-                .moved_to_ymd
-                .as_deref()
-                .ok_or_else(|| "moved Plan is missing its destination date".to_owned())
-                .and_then(|date| LocalDate::parse(date).map_err(|error| error.to_string()))?,
-        ),
-        other => return Err(format!("unknown Plan status: {other}")),
-    };
-    Plan::from_persisted_with_source_and_title(
-        PlanId::new(record.id.clone()).map_err(|error| error.to_string())?,
-        record
-            .routine_id
-            .clone()
-            .map(frilday_core::RoutineId::new)
-            .transpose()
-            .map_err(|error| error.to_string())?,
-        record.title.clone(),
-        LocalDate::parse(&record.date).map_err(|error| error.to_string())?,
-        baseline,
-        override_duration,
-        status,
-        source,
-    )
-    .and_then(|plan| plan.with_scheduled_minute(record.scheduled_minute))
-    .map_err(|error| error.to_string())
-}
-
-fn plan_to_record(plan: &Plan) -> Result<PlanRecord, String> {
-    let source = match plan.source() {
-        PlanSource::Local => crate::persistence::PlanSourceRecord::default(),
-        PlanSource::ExternalCalendar {
-            identity,
-            availability,
-        } => crate::persistence::PlanSourceRecord {
-            kind: "externalCalendar".to_owned(),
-            provider_id: Some(identity.provider_id().to_owned()),
-            calendar_id: Some(identity.calendar_id().to_owned()),
-            event_id: Some(identity.event_id().to_owned()),
-            occurrence_id: identity.occurrence_id().map(str::to_owned),
-            availability: match availability {
-                ExternalPlanAvailability::Present => "present".to_owned(),
-                ExternalPlanAvailability::Unavailable => "unavailable".to_owned(),
-            },
-        },
-    };
-    let (status, moved_to_ymd) = match plan.status() {
-        PlanStatus::Planned => ("planned", None),
-        PlanStatus::Skipped => ("skipped", None),
-        PlanStatus::MovedTo(date) => ("moved", Some(date.to_string())),
-    };
-    Ok(PlanRecord {
-        id: plan.id().to_string(),
-        routine_id: plan.routine_id().map(ToString::to_string),
-        title: plan.title().map(str::to_owned),
-        date: plan.date().to_string(),
-        baseline_duration_minutes: plan.baseline_duration().map(PlannedDuration::minutes),
-        duration_override_minutes: plan.duration_override().map(PlannedDuration::minutes),
-        scheduled_minute: plan.scheduled_minute(),
-        status: status.to_owned(),
-        moved_to_ymd,
-        source,
-    })
-}
-
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
-    use frilday_core::{LocalDate, Timestamp};
+    use crate::persistence::{initialize_schema, load_app_data_from_pool};
+    use sqlx::sqlite::SqlitePoolOptions;
 
-    fn event(date_ymd: &str, planned_duration_minutes: u32) -> NormalizedExternalEvent {
-        NormalizedExternalEvent {
-            provider_id: "calendar-provider".to_owned(),
-            calendar_id: "calendar-1".to_owned(),
-            event_id: "event-1".to_owned(),
-            occurrence_id: Some("occurrence-1".to_owned()),
-            title: "Rust study".to_owned(),
-            date_ymd: date_ymd.to_owned(),
-            planned_duration_minutes,
-            start_minute: None,
+    const PROVIDER: Provider = Provider {
+        id: "caldav",
+        config_key: "integration.caldav.config.v1",
+    };
+
+    /// December 2026 in Seoul.
+    pub(crate) fn import_request() -> ImportRequest {
+        serde_json::from_value(serde_json::json!({
+            "startYmd": "2026-12-01", "endYmd": "2026-12-31",
+            "localTimeZone": {
+                "id": "Asia/Seoul",
+                "offsets": [{ "fromUnixSeconds": 0, "offsetMinutes": 540 }]
+            }
+        }))
+        .unwrap()
+    }
+
+    /// A database where every given calendar is connected and selected.
+    pub(crate) async fn connected_pool(
+        provider: Provider,
+        calendars: &[CalendarSummary],
+    ) -> SqlitePool {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        initialize_schema(&pool).await.unwrap();
+        provider
+            .store_calendars(&pool, calendars.to_vec(), |_| {})
+            .await
+            .unwrap();
+        let selected_calendar_ids = calendars.iter().map(|item| item.id.clone()).collect();
+        provider
+            .select(
+                &pool,
+                SelectionRequest {
+                    selected_calendar_ids,
+                },
+            )
+            .await
+            .unwrap();
+        pool
+    }
+
+    pub(crate) async fn plan_lines(pool: &SqlitePool) -> Vec<String> {
+        let mut lines = load_app_data_from_pool(pool)
+            .await
+            .unwrap()
+            .plans
+            .iter()
+            .map(|plan| {
+                let minute = plan.scheduled_minute.unwrap();
+                format!(
+                    "{} {:02}:{:02} {} {}{}",
+                    plan.date,
+                    minute / 60,
+                    minute % 60,
+                    plan.baseline_duration_minutes.unwrap(),
+                    plan.title.as_deref().unwrap(),
+                    if plan.source.availability == "unavailable" {
+                        " (unavailable)"
+                    } else {
+                        ""
+                    }
+                )
+            })
+            .collect::<Vec<_>>();
+        lines.sort();
+        lines
+    }
+
+    fn calendar(id: &str, summary: &str) -> CalendarSummary {
+        CalendarSummary {
+            id: id.to_owned(),
+            summary: summary.to_owned(),
+            description: None,
+            primary: false,
         }
     }
 
-    fn plan_for(event: &NormalizedExternalEvent) -> Plan {
-        let identity = ExternalPlanIdentity::new(
-            event.provider_id.clone(),
-            event.calendar_id.clone(),
-            event.event_id.clone(),
-            event.occurrence_id.clone(),
-        )
-        .unwrap();
-        Plan::from_external_with_title(
-            identity,
-            Some(event.title.clone()),
-            LocalDate::parse(&event.date_ymd).unwrap(),
-            PlannedDuration::from_minutes(event.planned_duration_minutes).unwrap(),
-        )
+    fn select(ids: &[&str]) -> SelectionRequest {
+        SelectionRequest {
+            selected_calendar_ids: ids.iter().map(|id| (*id).to_owned()).collect(),
+        }
+    }
+
+    fn imported(calendars: &[&str]) -> ImportedCalendars {
+        let period = ImportPeriod::try_from(import_request()).unwrap();
+        ImportedCalendars {
+            selected_calendar_ids: calendars.iter().map(|id| (*id).to_owned()).collect(),
+            reads: calendars
+                .iter()
+                .map(|id| CalendarRead {
+                    calendar_id: (*id).to_owned(),
+                    changes: vec![ExternalEventChange::from_event(
+                        EventIdentity {
+                            provider_id: PROVIDER.id.to_owned(),
+                            calendar_id: (*id).to_owned(),
+                            event_id: "event".to_owned(),
+                            occurrence_id: None,
+                        },
+                        period.timed_event(
+                            &format!("[frilday] {id}"),
+                            1_798_106_400,
+                            1_798_110_000,
+                        ),
+                        "",
+                        EventFilter::TaggedOrDedicated,
+                    )],
+                    window: period.window,
+                    complete: true,
+                })
+                .collect(),
+            sync_states: calendars
+                .iter()
+                .map(|id| {
+                    (
+                        (*id).to_owned(),
+                        period.sync_state(format!("cursor-{id}"), period.cursor_window),
+                    )
+                })
+                .collect(),
+        }
+    }
+
+    fn cursors(config: &ProviderConfig) -> Vec<&str> {
+        let mut ids = config
+            .sync_states
+            .keys()
+            .map(String::as_str)
+            .collect::<Vec<_>>();
+        ids.sort_unstable();
+        ids
     }
 
     #[test]
-    fn same_source_identity_updates_one_plan_without_duplicates() {
-        let initial = event("2026-01-05", 30);
-        let mut updated = event("2026-01-06", 45);
-        updated.event_id = initial.event_id.clone();
-        updated.title = "Updated study".to_owned();
-        let existing = plan_for(&initial);
-
-        let reconciled =
-            reconcile_external_plans(std::slice::from_ref(&existing), &[updated], &[], &[])
+    fn selection_refresh_and_disconnect_keep_plans_but_not_positions() {
+        tauri::async_runtime::block_on(async {
+            let all = [calendar("a", "A"), calendar("b", "B"), calendar("c", "C")];
+            let pool = connected_pool(PROVIDER, &all).await;
+            let output = PROVIDER
+                .store_events(&pool, imported(&["a", "b", "c"]))
+                .await
                 .unwrap();
+            assert_eq!(
+                (output.imported_event_count, output.removed_event_count),
+                (3, 0)
+            );
 
-        assert_eq!(reconciled.len(), 1);
-        assert_eq!(reconciled[0].id(), existing.id());
-        assert_eq!(
-            reconciled[0].date(),
-            LocalDate::parse("2026-01-06").unwrap()
-        );
-        assert_eq!(reconciled[0].baseline_duration().unwrap().minutes(), 45);
-        assert_eq!(reconciled[0].title(), Some("Updated study"));
-        assert!(reconciled[0].source().is_available());
-    }
+            let config = PROVIDER.select(&pool, select(&["a", "b"])).await.unwrap();
+            assert_eq!(cursors(&config), ["a", "b"]);
+            for invalid in [&["a", "a"][..], &["unknown"]] {
+                assert!(PROVIDER.select(&pool, select(invalid)).await.is_err());
+            }
+            assert_eq!(PROVIDER.load(&pool).await.unwrap(), config);
 
-    #[test]
-    fn disappeared_event_is_retained_and_history_is_not_deleted() {
-        let input = event("2026-01-05", 30);
-        let existing = plan_for(&input);
-        let session = Session::new(
-            frilday_core::SessionId::new("session-1").unwrap(),
-            None,
-            Some(existing.id().clone()),
-            LocalDate::parse("2026-01-05").unwrap(),
-            Timestamp::from_unix_seconds(1_767_600_000),
-            Some(Timestamp::from_unix_seconds(1_767_601_800)),
-        )
-        .unwrap();
-
-        let reconciled = reconcile_external_plans(
-            std::slice::from_ref(&existing),
-            &[],
-            &[],
-            std::slice::from_ref(&session),
-        )
-        .unwrap();
-
-        assert_eq!(reconciled.len(), 1);
-        assert_eq!(reconciled[0].id(), existing.id());
-        assert!(!reconciled[0].is_executable());
-        assert!(reconciled[0].has_history(&[], std::slice::from_ref(&session)));
-    }
-
-    #[test]
-    fn historical_snapshot_is_not_rewritten_by_an_upstream_update() {
-        let initial = event("2026-01-05", 30);
-        let existing = plan_for(&initial);
-        let completion = Completion::for_plan(
-            existing.id().clone(),
-            LocalDate::parse("2026-01-05").unwrap(),
-        );
-        let updated = event("2026-01-06", 45);
-
-        let reconciled = reconcile_external_plans(
-            std::slice::from_ref(&existing),
-            &[updated],
-            std::slice::from_ref(&completion),
-            &[],
-        )
-        .unwrap();
-
-        assert_eq!(reconciled[0].date(), existing.date());
-        assert_eq!(
-            reconciled[0].baseline_duration(),
-            existing.baseline_duration()
-        );
-        assert!(reconciled[0].source().is_available());
-    }
-
-    #[test]
-    fn duplicate_incoming_identity_is_rejected() {
-        let input = event("2026-01-05", 30);
-        let error = reconcile_external_plans(&[], &[input.clone(), input], &[], &[]).unwrap_err();
-
-        assert!(matches!(
-            error,
-            ExternalReconciliationError::DuplicateIdentity(_)
-        ));
-    }
-
-    #[test]
-    fn incremental_tombstone_only_marks_the_changed_identity_unavailable() {
-        let first = event("2026-01-05", 30);
-        let mut second = event("2026-01-06", 45);
-        second.event_id = "event-2".to_owned();
-        let existing = vec![plan_for(&first), plan_for(&second)];
-        let changes = vec![ExternalEventChange::Remove {
-            provider_id: first.provider_id.clone(),
-            calendar_id: first.calendar_id.clone(),
-            event_id: first.event_id.clone(),
-            occurrence_id: first.occurrence_id.clone(),
-        }];
-        let selected = HashSet::from(["calendar-1".to_owned()]);
-
-        let reconciled = reconcile_external_plans_with_changes(
-            &existing,
-            &changes,
-            &[],
-            &[],
-            ExternalReconciliationScope {
-                provider_id: "calendar-provider",
-                selected_calendar_ids: &selected,
-                full_rescan_calendar_ids: &HashSet::new(),
-                window: ExternalImportWindow::new(
-                    LocalDate::parse("2026-01-01").unwrap(),
-                    LocalDate::parse("2026-01-31").unwrap(),
+            // "a" was renamed and "b" is gone.
+            let config = PROVIDER
+                .store_calendars(
+                    &pool,
+                    vec![calendar("a", "FrilDay"), calendar("c", "C")],
+                    |_| {},
                 )
-                .unwrap(),
-            },
-        )
-        .unwrap();
+                .await
+                .unwrap();
+            assert_eq!(config.selected_calendar_ids, ["a"]);
+            assert!(config.sync_states.is_empty());
+            let day = "2026-12-24 19:00 60";
+            assert_eq!(
+                plan_lines(&pool).await,
+                [
+                    format!("{day} a"),
+                    format!("{day} b (unavailable)"),
+                    format!("{day} c (unavailable)")
+                ]
+            );
 
-        assert!(!reconciled[0].source().is_available());
-        assert!(reconciled[1].source().is_available());
+            let config = PROVIDER.disconnect(&pool).await.unwrap();
+            assert_eq!(config, ProviderConfig::default());
+            assert!(plan_lines(&pool)
+                .await
+                .iter()
+                .all(|line| line.ends_with("(unavailable)")));
+        });
     }
 
     #[test]
-    fn deselected_calendar_is_retained_but_not_executable() {
-        let input = event("2026-01-05", 30);
-        let existing = plan_for(&input);
+    fn a_failed_or_outdated_sync_changes_nothing_but_the_error() {
+        tauri::async_runtime::block_on(async {
+            let pool = connected_pool(PROVIDER, &[calendar("a", "A"), calendar("b", "B")]).await;
+            PROVIDER
+                .store_events(&pool, imported(&["a", "b"]))
+                .await
+                .unwrap();
+            let plans = plan_lines(&pool).await;
+            let before = PROVIDER.load(&pool).await.unwrap();
 
-        let reconciled = reconcile_external_plans_with_changes(
-            std::slice::from_ref(&existing),
-            &[],
-            &[],
-            &[],
-            ExternalReconciliationScope {
-                provider_id: "calendar-provider",
-                selected_calendar_ids: &HashSet::new(),
-                full_rescan_calendar_ids: &HashSet::new(),
-                window: ExternalImportWindow::new(
-                    LocalDate::parse("2026-01-01").unwrap(),
-                    LocalDate::parse("2026-01-31").unwrap(),
-                )
-                .unwrap(),
-            },
-        )
-        .unwrap();
+            PROVIDER.record_failure(&pool, "Offline", false).await;
+            let after = PROVIDER.load(&pool).await.unwrap();
+            assert_eq!(after.last_sync_error.as_deref(), Some("Offline"));
+            assert_eq!(after.sync_states, before.sync_states);
+            assert_eq!(after.last_sync_at, before.last_sync_at);
+            assert!(ProviderState::new(after, true).connected);
 
-        assert_eq!(reconciled.len(), 1);
-        assert_eq!(reconciled[0].id(), existing.id());
-        assert!(!reconciled[0].is_executable());
+            // The selection changed while the network was busy.
+            let late = imported(&["a", "b"]);
+            PROVIDER.select(&pool, select(&["a"])).await.unwrap();
+            assert!(PROVIDER.store_events(&pool, late).await.is_err());
+            assert_ne!(plan_lines(&pool).await, plans);
+
+            // Plans and settings are written together or not at all.
+            let stored = plan_lines(&pool).await;
+            sqlx::query(
+                "CREATE TRIGGER fail_settings BEFORE UPDATE ON settings_kv
+                 BEGIN SELECT RAISE(ABORT, 'interrupted'); END",
+            )
+            .execute(&pool)
+            .await
+            .unwrap();
+            assert!(PROVIDER.disconnect(&pool).await.is_err());
+            assert_eq!(plan_lines(&pool).await, stored);
+
+            let expired = ProviderConfig {
+                auth_status: AuthStatus::ReauthorizationRequired,
+                ..ProviderConfig::default()
+            };
+            assert!(ProviderState::new(expired, true).reauthorization_required);
+        });
     }
 
     #[test]
-    fn scoped_reconciliation_does_not_touch_plans_outside_the_import_window() {
-        let existing_event = event("2026-02-01", 30);
-        let existing = plan_for(&existing_event);
-        let window = ExternalImportWindow::new(
-            LocalDate::parse("2026-01-01").unwrap(),
-            LocalDate::parse("2026-01-31").unwrap(),
-        )
-        .unwrap();
+    fn a_position_is_reused_only_for_a_period_and_zone_it_covers() {
+        let mut request = import_request();
+        let period = ImportPeriod::try_from(request.clone()).unwrap();
+        assert_eq!(period.cursor_window.end.to_string(), "2027-01-30");
+        let stored = period.sync_state("cursor".to_owned(), period.cursor_window);
+        assert_eq!(
+            period.resume(Some(&stored)),
+            Some(("cursor", period.cursor_window))
+        );
+        assert_eq!(period.resume(None), None);
 
-        let reconciled = reconcile_external_plans_in_window(
-            std::slice::from_ref(&existing),
-            &[],
-            &[],
-            &[],
-            Some("calendar-provider"),
-            Some(window),
-        )
-        .unwrap();
-
-        assert!(reconciled[0].source().is_available());
-    }
-
-    #[test]
-    fn persisted_import_is_repeat_safe_and_does_not_create_actual_time() {
-        let incoming = event("2026-01-05", 90);
-        let window = ExternalImportWindow::new(
-            LocalDate::parse("2026-01-01").unwrap(),
-            LocalDate::parse("2026-01-31").unwrap(),
-        )
-        .unwrap();
-        let first = reconcile_external_plan_records(
-            &[],
-            std::slice::from_ref(&incoming),
-            &[],
-            &[],
-            "calendar-provider",
-            window,
-        )
-        .unwrap();
-        let second = reconcile_external_plan_records(
-            &first,
-            std::slice::from_ref(&incoming),
-            &[],
-            &[],
-            "calendar-provider",
-            window,
-        )
-        .unwrap();
-
-        assert_eq!(first, second);
-        assert_eq!(second.len(), 1);
-        assert_eq!(second[0].title.as_deref(), Some("Rust study"));
-        assert_eq!(second[0].baseline_duration_minutes, Some(90));
-    }
-
-    #[test]
-    fn persisted_history_protects_the_external_snapshot() {
-        let initial = event("2026-01-05", 30);
-        let window = ExternalImportWindow::new(
-            LocalDate::parse("2026-01-01").unwrap(),
-            LocalDate::parse("2026-01-31").unwrap(),
-        )
-        .unwrap();
-        let existing = reconcile_external_plan_records(
-            &[],
-            std::slice::from_ref(&initial),
-            &[],
-            &[],
-            "calendar-provider",
-            window,
-        )
-        .unwrap();
-        let completion = CompletionRecord {
-            task_id: "external".to_owned(),
-            plan_id: Some(existing[0].id.clone()),
-            date: initial.date_ymd.clone(),
+        let resumes = |request: &ImportRequest| {
+            ImportPeriod::try_from(request.clone())
+                .unwrap()
+                .resume(Some(&stored))
+                .is_some()
         };
-        let mut updated = initial.clone();
-        updated.date_ymd = "2026-01-06".to_owned();
-        updated.planned_duration_minutes = 60;
-        updated.title = "Changed upstream".to_owned();
+        request.start_ymd = "2026-12-20".to_owned();
+        request.end_ymd = "2027-01-30".to_owned();
+        assert!(resumes(&request));
+        request.end_ymd = "2027-01-31".to_owned();
+        assert!(!resumes(&request), "the end is not covered");
+        request = import_request();
+        request.start_ymd = "2026-11-30".to_owned();
+        assert!(!resumes(&request), "the start is not covered");
+        request = import_request();
+        request.local_time_zone.id = Some("Europe/Berlin".to_owned());
+        assert!(!resumes(&request), "local times differ");
 
-        let reconciled = reconcile_external_plan_records(
-            &existing,
-            &[updated],
-            &[completion],
-            &[],
-            "calendar-provider",
-            window,
-        )
-        .unwrap();
-
-        assert_eq!(reconciled[0].date, "2026-01-05");
-        assert_eq!(reconciled[0].baseline_duration_minutes, Some(30));
-        assert_eq!(reconciled[0].title.as_deref(), Some("Rust study"));
+        request.end_ymd = "2031-01-01".to_owned();
+        assert!(ImportPeriod::try_from(request).is_err());
     }
 }

@@ -77,7 +77,8 @@ the Mac, the previous database is kept beside the current one as
   data. Export backups regularly.
 - Reminders and timer alerts appear only while FrilDay is open. Tracked time is
   calculated from saved timestamps, so it stays correct while the app is closed.
-- Calendar import, the Mini Timer and the menu bar are desktop only.
+- Calendar files (`.ics`) can be imported. Google, Apple, Microsoft and CalDAV
+  connections, the Mini Timer and the menu bar are desktop only.
 - A new version downloads in the background and waits for you to tap **Update**.
 
 - If the stored data cannot be read, FrilDay stops, deletes nothing and offers a
@@ -146,6 +147,9 @@ Export a backup first if the phone already holds FrilDay data.
 - [ ] Track one session on the iPhone, export, and send the file to the Mac through
       the share sheet. Closing the sheet is not reported as an export.
 - [ ] Restore it on the Mac. The new session is there and nothing else changed.
+
+- [ ] Settings → Integrations → **Choose file** opens Files. Import an `.ics` file
+      saved there: the times are local, and importing it again adds nothing.
 
 **6. Update**
 

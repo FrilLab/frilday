@@ -3,6 +3,7 @@ import { useContext } from 'react';
 import type { PlanSource } from '../../../shared/types';
 import { LocaleContext } from '../../../i18n/context';
 import { Badge } from '../../../shared/ui';
+import { planSourceName } from '../planSource';
 
 export function PlanSourceBadge(props: {
   source?: PlanSource;
@@ -11,9 +12,10 @@ export function PlanSourceBadge(props: {
   const { t } = useContext(LocaleContext);
   if (props.source?.kind !== 'externalCalendar') return null;
 
+  const provider = planSourceName(props.source, t);
   const label = props.unavailable
-    ? t('plan.source.googleCalendarUnavailable')
-    : t('plan.source.googleCalendar');
+    ? t('plan.source.unavailable', { provider })
+    : provider;
 
   return (
     <Badge

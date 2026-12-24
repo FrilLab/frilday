@@ -1,10 +1,17 @@
+mod apple_calendar;
 mod backup;
 mod bootstrap;
+mod caldav;
 mod core_commands;
+mod credentials;
 mod desktop_shell;
 pub mod external_calendar;
 mod google_calendar;
+mod http;
+mod ics_import;
+mod microsoft_calendar;
 mod migration;
+mod oauth;
 mod persistence;
 mod plugins;
 mod quick_actions;
@@ -80,6 +87,26 @@ pub fn run() {
             quick_actions::desktop_get_global_shortcut,
             quick_actions::desktop_set_global_shortcut,
             quick_actions::desktop_take_pending_request,
+            ics_import::ics_preview_import,
+            ics_import::ics_commit_import,
+            apple_calendar::apple_calendar_get_state,
+            apple_calendar::apple_calendar_connect,
+            apple_calendar::apple_calendar_refresh_calendars,
+            apple_calendar::apple_calendar_set_selection,
+            apple_calendar::apple_calendar_import,
+            apple_calendar::apple_calendar_disconnect,
+            microsoft_calendar::microsoft_calendar_get_state,
+            microsoft_calendar::microsoft_calendar_connect,
+            microsoft_calendar::microsoft_calendar_refresh_calendars,
+            microsoft_calendar::microsoft_calendar_set_selection,
+            microsoft_calendar::microsoft_calendar_import,
+            microsoft_calendar::microsoft_calendar_disconnect,
+            caldav::caldav_get_state,
+            caldav::caldav_connect,
+            caldav::caldav_refresh_calendars,
+            caldav::caldav_set_selection,
+            caldav::caldav_import,
+            caldav::caldav_disconnect,
             google_calendar::google_calendar_get_state,
             google_calendar::google_calendar_begin_auth,
             google_calendar::google_calendar_refresh_calendars,

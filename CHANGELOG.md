@@ -6,6 +6,10 @@ All notable changes to FrilDay are recorded here.
 
 ### Added
 
+- Read-only calendar import from `.ics` files on desktop and iPhone, and from
+  Apple Calendar (macOS), Microsoft Outlook and CalDAV on desktop. Imported
+  plans with tracked time are never rewritten, and removed events stay as
+  unavailable plans.
 - Keyboard-first Quick Actions access from the system tray and an optional,
   configurable global shortcut that restores the main window and opens the
   Command Palette.
@@ -35,6 +39,8 @@ All notable changes to FrilDay are recorded here.
 
 ### Fixed
 
+- Keep waiting for the Google sign-in redirect on macOS when it arrives just
+  after the browser connects.
 - iPhone updates wait until a change in progress is stored, never reload another
   open window, and can be tried again if they do not finish.
 - On a phone, long words no longer push screens sideways, controls are at least
