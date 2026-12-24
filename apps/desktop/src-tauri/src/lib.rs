@@ -2,11 +2,15 @@ mod apple_calendar;
 mod backup;
 mod bootstrap;
 mod core_commands;
+mod credentials;
 mod desktop_shell;
 pub mod external_calendar;
 mod google_calendar;
+mod http;
 mod ics_import;
+mod microsoft_calendar;
 mod migration;
+mod oauth;
 mod persistence;
 mod plugins;
 mod quick_actions;
@@ -90,6 +94,12 @@ pub fn run() {
             apple_calendar::apple_calendar_set_selection,
             apple_calendar::apple_calendar_import,
             apple_calendar::apple_calendar_disconnect,
+            microsoft_calendar::microsoft_calendar_get_state,
+            microsoft_calendar::microsoft_calendar_connect,
+            microsoft_calendar::microsoft_calendar_refresh_calendars,
+            microsoft_calendar::microsoft_calendar_set_selection,
+            microsoft_calendar::microsoft_calendar_import,
+            microsoft_calendar::microsoft_calendar_disconnect,
             google_calendar::google_calendar_get_state,
             google_calendar::google_calendar_begin_auth,
             google_calendar::google_calendar_refresh_calendars,

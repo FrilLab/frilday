@@ -15,6 +15,7 @@ import {
   appleCalendarActions,
   googleCalendarActions,
   importCalendarFile,
+  microsoftCalendarActions,
 } from './calendarSettingsActions';
 import {
   CLOSE_TO_TRAY_KEY,
@@ -712,6 +713,10 @@ export function SettingsPage(props: {
                 <CalendarProviderSettings
                   actions={googleCalendarActions}
                   messages="settings.googleCalendar"
+                />
+                <CalendarProviderSettings
+                  actions={microsoftCalendarActions}
+                  messages="settings.microsoftCalendar"
                 />
               </>
             )}

@@ -72,3 +72,4 @@ export function linkedCalendarActions(provider: LinkedCalendarProvider) {
 }
 
 export const appleCalendarActions = linkedCalendarActions('apple_calendar');
+export const microsoftCalendarActions = linkedCalendarActions('microsoft_calendar');

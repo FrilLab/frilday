@@ -43,7 +43,7 @@ pub(crate) async fn store_import<T>(
 ) -> Result<T, String> {
     let (mut transaction, data) = begin_import(pool).await?;
     let (plans, output) = change(&data)?;
-    finish_import(&mut transaction, &plans).await?;
+    insert_plans(&mut transaction, &plans).await?;
     commit(transaction).await?;
     Ok(output)
 }
@@ -59,7 +59,7 @@ async fn begin_import(
     Ok((transaction, data))
 }
 
-async fn finish_import(
+async fn insert_plans(
     transaction: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     plans: &[PlanRecord],
 ) -> Result<(), String> {
@@ -306,13 +306,19 @@ impl Provider {
             .fetch_optional(connection)
             .await
             .map_err(|error| format!("Failed to load calendar settings: {error}"))?
+            // Unreadable settings only cost a new connection. Plans stay.
             .map_or_else(
                 || Ok(ProviderConfig::default()),
                 |value| {
-                    serde_json::from_str(&value).map_err(|_| {
-                        "Saved calendar settings are invalid. Disconnect and connect again."
-                            .to_owned()
-                    })
+                    Ok(
+                        serde_json::from_str(&value).unwrap_or_else(|_| ProviderConfig {
+                            last_sync_error: Some(
+                                "Saved calendar settings could not be read. Connect again."
+                                    .to_owned(),
+                            ),
+                            ..ProviderConfig::default()
+                        }),
+                    )
                 },
             )
     }
@@ -325,27 +331,18 @@ impl Provider {
         let (mut transaction, data) = begin_import(pool).await?;
         let mut config = self.load_from(&mut transaction).await?;
         let (plans, output) = change(&data, &mut config)?;
-        self.finish(transaction, &plans, &config).await?;
-        Ok((config, output))
-    }
-
-    async fn finish(
-        self,
-        mut transaction: sqlx::Transaction<'_, sqlx::Sqlite>,
-        plans: &[PlanRecord],
-        config: &ProviderConfig,
-    ) -> Result<(), String> {
-        finish_import(&mut transaction, plans).await?;
+        insert_plans(&mut transaction, &plans).await?;
         sqlx::query(
             "INSERT INTO settings_kv (key, value) VALUES (?, ?)
              ON CONFLICT(key) DO UPDATE SET value = excluded.value",
         )
         .bind(self.config_key)
-        .bind(serde_json::to_string(config).map_err(|error| error.to_string())?)
+        .bind(serde_json::to_string(&config).map_err(|error| error.to_string())?)
         .execute(&mut *transaction)
         .await
         .map_err(|error| format!("Failed to save calendar settings: {error}"))?;
-        commit(transaction).await
+        commit(transaction).await?;
+        Ok((config, output))
     }
 
     /// Store a fresh calendar list after connecting or refreshing. Selected
@@ -407,12 +404,12 @@ impl Provider {
 
     /// Forget the connection. Plans stay, unavailable, with their history.
     pub async fn disconnect(self, pool: &SqlitePool) -> Result<ProviderConfig, String> {
-        // Unlike other changes this also repairs unreadable settings.
-        let (transaction, data) = begin_import(pool).await?;
-        let config = ProviderConfig::default();
-        self.finish(transaction, &self.deselected(&data, &config), &config)
-            .await?;
-        Ok(config)
+        self.change(pool, |data, config| {
+            *config = ProviderConfig::default();
+            Ok((self.deselected(data, config), ()))
+        })
+        .await
+        .map(|(config, ())| config)
     }
 
     pub async fn store_events(

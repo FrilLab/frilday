@@ -1,17 +1,12 @@
 use std::{
     collections::{HashMap, HashSet},
-    io::{Read, Write},
-    net::{TcpListener, TcpStream},
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
-use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use frilday_core::LocalDate;
 use keyring::Entry;
-use rand::Rng;
 use reqwest::{Client, Response, StatusCode};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use sqlx::SqlitePool;
 use tauri::State;
 use tauri_plugin_opener::OpenerExt;
@@ -24,6 +19,7 @@ use crate::{
         reconcile_external_plan_records_with_changes, EventFilter, EventIdentity,
         ExternalEventChange, ExternalImportWindow, ExternalReconciliationScope, TimedEvent,
     },
+    oauth::{CallbackError, Loopback},
     persistence::{load_app_data_from_pool, save_plan_records},
 };
 
@@ -38,8 +34,6 @@ const GOOGLE_PROVIDER_ID: &str = "googleCalendar";
 const GOOGLE_CALENDAR_CONFIG_KEY: &str = "integration.googleCalendar.config.v1";
 const KEYRING_SERVICE: &str = "com.frillab.frilday.google-calendar";
 const KEYRING_ACCOUNT: &str = "oauth-token";
-const CALLBACK_PATH: &str = "/oauth2/callback";
-const CALLBACK_TIMEOUT: Duration = Duration::from_secs(300);
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -308,10 +302,7 @@ impl std::error::Error for GoogleCalendarError {}
 
 #[derive(Debug)]
 struct PreparedAuthorization {
-    listener: TcpListener,
-    state: String,
-    code_verifier: String,
-    redirect_uri: String,
+    loopback: Loopback,
     authorization_url: Url,
 }
 
@@ -329,42 +320,21 @@ fn configured_client_id() -> Option<String> {
         .or_else(|| option_env!("FRILDAY_GOOGLE_CLIENT_ID").map(str::to_owned))
 }
 
-fn random_urlsafe_value(byte_length: usize) -> String {
-    let mut bytes = vec![0_u8; byte_length];
-    rand::rng().fill_bytes(&mut bytes);
-    URL_SAFE_NO_PAD.encode(bytes)
-}
-
 fn prepare_authorization(client_id: &str) -> Result<PreparedAuthorization, GoogleCalendarError> {
-    let listener =
-        TcpListener::bind("127.0.0.1:0").map_err(|_| GoogleCalendarError::CallbackFailed)?;
-    let port = listener
-        .local_addr()
-        .map_err(|_| GoogleCalendarError::CallbackFailed)?
-        .port();
-    let redirect_uri = format!("http://127.0.0.1:{port}{CALLBACK_PATH}");
-    let state = random_urlsafe_value(32);
-    let code_verifier = random_urlsafe_value(64);
-    let code_challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(code_verifier.as_bytes()));
-    let mut authorization_url = Url::parse(GOOGLE_AUTH_ENDPOINT)
+    let loopback = Loopback::bind().map_err(|_| GoogleCalendarError::CallbackFailed)?;
+    let authorization_url = loopback
+        .authorization_url(
+            GOOGLE_AUTH_ENDPOINT,
+            client_id,
+            &[
+                ("scope", GOOGLE_CALENDAR_READONLY_SCOPES),
+                ("access_type", "offline"),
+                ("prompt", "consent"),
+            ],
+        )
         .map_err(|_| GoogleCalendarError::InvalidProviderResponse)?;
-    authorization_url.query_pairs_mut().extend_pairs([
-        ("client_id", client_id),
-        ("redirect_uri", redirect_uri.as_str()),
-        ("response_type", "code"),
-        ("scope", GOOGLE_CALENDAR_READONLY_SCOPES),
-        ("access_type", "offline"),
-        ("prompt", "consent"),
-        ("code_challenge", code_challenge.as_str()),
-        ("code_challenge_method", "S256"),
-        ("state", state.as_str()),
-    ]);
-
     Ok(PreparedAuthorization {
-        listener,
-        state,
-        code_verifier,
-        redirect_uri,
+        loopback,
         authorization_url,
     })
 }
@@ -981,113 +951,14 @@ async fn record_sync_error(pool: &SqlitePool, error: &GoogleCalendarError) {
     let _ = save_config(pool, &config).await;
 }
 
-fn respond_to_browser(stream: &mut TcpStream, status: &str, body: &str) {
-    let response = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-        body.len()
-    );
-    let _ = stream.write_all(response.as_bytes());
-}
-
-enum CallbackResult {
-    Ignore,
-    Code(String),
-    Error(GoogleCalendarError),
-}
-
-fn read_callback(stream: &mut TcpStream, expected_state: &str) -> CallbackResult {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
-    let mut buffer = [0_u8; 8192];
-    let length = match stream.read(&mut buffer) {
-        Ok(length) => length,
-        Err(_) => return CallbackResult::Ignore,
-    };
-    let request = String::from_utf8_lossy(&buffer[..length]);
-    let Some(target) = request
-        .lines()
-        .next()
-        .and_then(|line| line.strip_prefix("GET "))
-        .and_then(|line| line.split_whitespace().next())
-    else {
-        return CallbackResult::Ignore;
-    };
-    let Ok(callback_url) = Url::parse(&format!("http://127.0.0.1{target}")) else {
-        return CallbackResult::Ignore;
-    };
-    if callback_url.path() != CALLBACK_PATH {
-        return CallbackResult::Ignore;
-    }
-
-    let state = callback_url
-        .query_pairs()
-        .find(|(key, _)| key == "state")
-        .map(|(_, value)| value.into_owned());
-    if state.as_deref() != Some(expected_state) {
-        respond_to_browser(
-            stream,
-            "400 Bad Request",
-            "<html><body>Authorization could not be verified. You can close this tab.</body></html>",
-        );
-        return CallbackResult::Ignore;
-    }
-
-    if callback_url.query_pairs().any(|(key, _)| key == "error") {
-        respond_to_browser(
-            stream,
-            "400 Bad Request",
-            "<html><body>Authorization was cancelled. You can close this tab.</body></html>",
-        );
-        return CallbackResult::Error(GoogleCalendarError::AuthorizationCancelled);
-    }
-
-    let code = callback_url
-        .query_pairs()
-        .find(|(key, _)| key == "code")
-        .map(|(_, value)| value.into_owned());
-    match code {
-        Some(code) if !code.is_empty() => {
-            respond_to_browser(
-                stream,
-                "200 OK",
-                "<html><body>FrilDay connected to Google Calendar. You can close this tab.</body></html>",
-            );
-            CallbackResult::Code(code)
-        }
-        _ => {
-            respond_to_browser(
-                stream,
-                "400 Bad Request",
-                "<html><body>Google did not return an authorization code. You can close this tab.</body></html>",
-            );
-            CallbackResult::Error(GoogleCalendarError::AuthorizationFailed)
-        }
-    }
-}
-
-fn wait_for_callback(
-    listener: TcpListener,
-    expected_state: String,
-) -> Result<String, GoogleCalendarError> {
-    listener
-        .set_nonblocking(true)
-        .map_err(|_| GoogleCalendarError::CallbackFailed)?;
-    let deadline = SystemTime::now() + CALLBACK_TIMEOUT;
-    loop {
-        match listener.accept() {
-            Ok((mut stream, _)) => match read_callback(&mut stream, &expected_state) {
-                CallbackResult::Ignore => {}
-                CallbackResult::Code(code) => return Ok(code),
-                CallbackResult::Error(error) => return Err(error),
-            },
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                if SystemTime::now() >= deadline {
-                    return Err(GoogleCalendarError::CallbackFailed);
-                }
-                std::thread::sleep(Duration::from_millis(50));
-            }
-            Err(_) => return Err(GoogleCalendarError::CallbackFailed),
-        }
-    }
+fn wait_for_callback(loopback: &Loopback) -> Result<String, GoogleCalendarError> {
+    loopback
+        .wait("Google Calendar")
+        .map_err(|error| match error {
+            CallbackError::Cancelled => GoogleCalendarError::AuthorizationCancelled,
+            CallbackError::MissingCode => GoogleCalendarError::AuthorizationFailed,
+            CallbackError::Failed => GoogleCalendarError::CallbackFailed,
+        })
 }
 
 #[tauri::command]
@@ -1115,9 +986,10 @@ pub async fn google_calendar_begin_auth(
         .open_url(prepared.authorization_url.as_str(), None::<&str>)
         .map_err(|error| GoogleCalendarError::Browser(error.to_string()).to_string())?;
 
-    let state = prepared.state.clone();
-    let listener = prepared.listener;
-    let code = tokio::task::spawn_blocking(move || wait_for_callback(listener, state))
+    let loopback = prepared.loopback;
+    let code_verifier = loopback.code_verifier.clone();
+    let redirect_uri = loopback.redirect_uri.clone();
+    let code = tokio::task::spawn_blocking(move || wait_for_callback(&loopback))
         .await
         .map_err(|_| GoogleCalendarError::CallbackFailed.to_string())?
         .map_err(|error| error.to_string())?;
@@ -1126,15 +998,10 @@ pub async fn google_calendar_begin_auth(
         .user_agent("FrilDay/0.1 Google Calendar adapter")
         .build()
         .map_err(|_| GoogleCalendarError::NetworkUnavailable.to_string())?;
-    let token = exchange_authorization_code(
-        &client,
-        &client_id,
-        &code,
-        &prepared.code_verifier,
-        &prepared.redirect_uri,
-    )
-    .await
-    .map_err(|error| error.to_string())?;
+    let token =
+        exchange_authorization_code(&client, &client_id, &code, &code_verifier, &redirect_uri)
+            .await
+            .map_err(|error| error.to_string())?;
     store_token(&token).map_err(|error| error.to_string())?;
 
     let calendars = match list_calendars(&client, &token.access_token).await {
