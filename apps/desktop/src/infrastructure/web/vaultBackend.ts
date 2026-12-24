@@ -1,4 +1,5 @@
-import { VaultConflictError, type VaultStore } from './vaultStore';
+import { VaultConflictError, VaultError } from './errors';
+import type { VaultStore } from './vaultStore';
 
 /** The generated wasm-bindgen class, described here so type checks need no build. */
 export interface WasmVault {
@@ -11,6 +12,7 @@ export interface WasmVault {
 export type OpenVault = (state?: string) => WasmVault;
 
 const MAX_ATTEMPTS = 5;
+const SETTLE_MS = 50;
 const RESTORE = 'restore_readable_backup';
 /** Undo of the last restore; handled here because it swaps the stored bytes. */
 export const UNDO_RESTORE = 'web_undo_restore';
@@ -41,31 +43,46 @@ export function createVaultBackend(store: VaultStore, openVault: OpenVault) {
   };
 
   const drop = () => {
-    vault?.free();
+    const dropped = vault;
     vault = null;
     revision = -1;
+    try {
+      dropped?.free();
+    } catch {
+      // A vault that crashed cannot be released. The stored data is unaffected.
+    }
+  };
+
+  /** The core reports every expected problem, so a refusal here means damage. */
+  const openStored = (state: string | undefined, code: 'unreadable' | 'undoUnreadable') => {
+    try {
+      return openVault(state);
+    } catch (error) {
+      throw new VaultError(code, error);
+    }
   };
 
   const current = async (): Promise<WasmVault> => {
     if (vault && (await store.readRevision()) === revision) return vault;
     drop();
     const stored = await store.read();
-    vault = openVault(stored?.state);
+    vault = openStored(stored?.state, 'unreadable');
     revision = stored?.revision ?? 0;
     return vault;
   };
 
   const undoRestore = async () => {
     const previous = await store.readPrevious();
-    if (previous == null) throw new Error('There is no earlier data to bring back.');
+    if (previous == null) throw new VaultError('nothingToUndo');
     const active = await current();
     const data = JSON.parse(active.dispatch('load_app_data', '{}')) as {
       timeEntries: Array<{ endedAt: string | null }>;
     };
     if (data.timeEntries.some((entry) => entry.endedAt == null)) {
-      throw new Error('Finish the current timer first.');
+      throw new VaultError('timerActive');
     }
-    openVault(previous).free(); // Refuse unreadable bytes before replacing.
+    // Refuse unreadable bytes before replacing.
+    openStored(previous, 'undoUnreadable').free();
     await store.write(revision, previous, active.snapshot());
     drop();
   };
@@ -77,6 +94,9 @@ export function createVaultBackend(store: VaultStore, openVault: OpenVault) {
     try {
       output = active.dispatch(command, payload);
     } catch (error) {
+      // The core rejects with text and changes nothing. Anything else is a
+      // crash that leaves this copy unusable, so reopen from what is stored.
+      if (typeof error !== 'string') drop();
       throw toError(error);
     }
     if (active.isDirty()) {
@@ -94,10 +114,10 @@ export function createVaultBackend(store: VaultStore, openVault: OpenVault) {
     invoke: (command: string, payload: Record<string, unknown> = {}): Promise<unknown> =>
       inOrder(async () => {
         if (command === HAS_PREVIOUS) return (await store.readPrevious()) != null;
-        if (command === UNDO_RESTORE) return undoRestore();
         const encoded = JSON.stringify(payload);
         for (let attempt = 1; ; attempt += 1) {
           try {
+            if (command === UNDO_RESTORE) return await undoRestore();
             return await run(command, encoded);
           } catch (error) {
             // Nothing was written, so apply the command to the newer state.
@@ -105,6 +125,24 @@ export function createVaultBackend(store: VaultStore, openVault: OpenVault) {
           }
         }
       }),
+    /** Load the stored data, failing before any screen shows an empty day. */
+    open: (): Promise<void> => inOrder(async () => void (await current())),
+    /**
+     * Resolves once every started action is stored. Later commands wait until
+     * the returned function is called, so a reload cannot interrupt a write.
+     */
+    hold: async (): Promise<() => void> => {
+      // One tap can take several commands, each sent after the one before it
+      // resolves. Continue only when nothing followed the last one.
+      for (let last: unknown; last !== tail; ) {
+        last = tail;
+        await last;
+        await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
+      }
+      return new Promise((held) => {
+        void inOrder(() => new Promise<void>((release) => held(release)));
+      });
+    },
     /** True when another tab stored something this one has not loaded. */
     isStale: () =>
       inOrder(async () => revision >= 0 && (await store.readRevision()) !== revision),

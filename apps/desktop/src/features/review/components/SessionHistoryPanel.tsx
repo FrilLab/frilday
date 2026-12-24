@@ -190,7 +190,7 @@ export function SessionHistoryPanel(props: {
                         <button
                           type="button"
                           onClick={() => onSelectRoutineAnalytics(task.id)}
-                          className="truncate font-medium text-[var(--text-primary)] hover:underline">
+                          className="truncate text-left font-medium text-[var(--text-primary)] hover:underline">
                           {title}
                         </button>
                       ) : (
@@ -246,12 +246,12 @@ export function SessionHistoryPanel(props: {
               </h4>
               <ul className="space-y-1 text-[var(--text-secondary)]">
                 {group.dayJournals.map((entry) => (
-                  <li key={entry.id} className="whitespace-pre-wrap">
+                  <li key={entry.id} className="pointer-coarse:wrap-break-word whitespace-pre-wrap">
                     {entry.text}
                   </li>
                 ))}
                 {group.dayMemos.map((memo) => (
-                  <li key={`memo-${memo.id}`} className="whitespace-pre-wrap">
+                  <li key={`memo-${memo.id}`} className="pointer-coarse:wrap-break-word whitespace-pre-wrap">
                     <span className="text-[var(--text-muted)]">
                       {taskById.get(memo.taskId)?.title ?? memo.taskId}:{' '}
                     </span>

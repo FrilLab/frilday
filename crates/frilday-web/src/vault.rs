@@ -924,4 +924,163 @@ mod tests {
         let data = call(&mut vault, "load_app_data", json!({})).unwrap();
         assert_eq!(data["timeEntries"], json!([]));
     }
+
+    const V1: &str = include_str!("../../frilday-contract/tests/fixtures/readable-backup-v1.json");
+    const V1_OPEN_ENDED: &str =
+        include_str!("../../frilday-contract/tests/fixtures/readable-backup-v1-open-ended.json");
+
+    /// The shape React sends to the core: stored records plus parsed times.
+    fn core_input(data: &Value, extra: Value) -> Value {
+        let millis = |value: &Value| {
+            value
+                .as_str()
+                .map(|iso| sessions::parse_iso_millis(iso).unwrap())
+        };
+        let mut tasks = data["tasks"].clone();
+        for task in tasks.as_array_mut().unwrap() {
+            task["createdAtMillis"] = json!(millis(&task["createdAt"]));
+            task["createdLocalDate"] = json!(task["createdAt"].as_str().unwrap()[..10]);
+        }
+        let mut entries = data["timeEntries"].clone();
+        for entry in entries.as_array_mut().unwrap() {
+            for name in ["startedAt", "endedAt", "pausedAt", "activeStartedAt"] {
+                entry[format!("{name}Millis")] = json!(millis(&entry[name]));
+            }
+        }
+        let mut request = json!({
+            "tasks": tasks, "completions": data["completions"], "plans": data["plans"],
+            "timeEntries": entries, "todayYmd": "2026-12-22",
+            "nowMillis": sessions::parse_iso_millis("2026-12-22T12:00:00.000Z").unwrap()
+        });
+        request
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        json!({ "request": request })
+    }
+
+    #[test]
+    fn desktop_backup_fixtures_restore_and_export_back_byte_for_byte() {
+        for contents in [V1, V1_OPEN_ENDED] {
+            let mut vault = Vault::open(None).unwrap();
+            let restore = json!({ "contents": contents });
+            call(&mut vault, "restore_readable_backup", restore).unwrap();
+            // Close and reopen the app between restore and export.
+            let snapshot = vault.snapshot().unwrap();
+            let mut vault = Vault::open(Some(&snapshot)).unwrap();
+            let at = backup::parse(contents).unwrap().exported_at_millis;
+            let output = call(
+                &mut vault,
+                "export_readable_backup",
+                json!({ "nowMillis": at }),
+            )
+            .unwrap();
+            assert_eq!(output["contents"], contents);
+            assert!(!vault.is_dirty());
+        }
+    }
+
+    #[test]
+    fn an_open_ended_day_can_be_planned_tracked_and_reviewed() {
+        let mut vault = Vault::open(None).unwrap();
+        let task = json!({ "task": {
+            "id": "sketch", "title": "Sketch", "description": "", "category": "daily",
+            "daysOfWeek": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+            "durationMinutes": null, "scheduledMinute": null, "startYmd": null,
+            "completionLimit": null, "occurrenceLimit": null, "isActive": true,
+            "createdAt": "2026-12-01T00:00:00.000Z"
+        }});
+        call(&mut vault, "save_task", task).unwrap();
+        let mut plan = plan();
+        plan["baselineDurationMinutes"] = Value::Null;
+        call(&mut vault, "save_plan", json!({ "plan": plan })).unwrap();
+        call(&mut vault, "desktop_session_start", start("a", "10:00")).unwrap();
+
+        let data = call(&mut vault, "load_app_data", json!({})).unwrap();
+        assert_eq!(data["tasks"][0]["durationMinutes"], Value::Null);
+        assert_eq!(data["plans"][0]["baselineDurationMinutes"], Value::Null);
+        // Hours later there is still no target to reach.
+        let now = json!({
+            "nowIso": "2026-12-24T20:00:00.000Z",
+            "nowMillis": sessions::parse_iso_millis("2026-12-24T20:00:00.000Z").unwrap()
+        });
+        let reached = call(&mut vault, "core_target_reached", core_input(&data, now)).unwrap();
+        assert_eq!(reached["tasks"], json!([]));
+
+        call(&mut vault, "desktop_session_finish", at("10:25")).unwrap();
+        let data = call(&mut vault, "load_app_data", json!({})).unwrap();
+        let day = json!({ "startYmd": "2026-12-24", "endYmd": "2026-12-24" });
+        let review = call(&mut vault, "core_review", core_input(&data, day)).unwrap();
+        assert_eq!(review["totals"]["actualMinutes"], 25);
+        assert_eq!(review["totals"]["untargetedActualMinutes"], 25);
+        assert_eq!(review["totals"]["plannedMinutes"], 0);
+    }
+
+    #[test]
+    fn routine_analytics_run_on_restored_history() {
+        let mut vault = Vault::open(None).unwrap();
+        let restore = json!({ "contents": V1_OPEN_ENDED });
+        call(&mut vault, "restore_readable_backup", restore).unwrap();
+        vault.snapshot().unwrap();
+        let data = call(&mut vault, "load_app_data", json!({})).unwrap();
+
+        let analytics = |vault: &mut Vault, id: &str| {
+            let extra = json!({
+                "routineId": id, "periodKind": "week", "anchorDateYmd": "2026-12-22",
+                "startYmd": null, "endYmd": null, "includePreviousPeriod": true
+            });
+            call(vault, "core_routine_analytics", core_input(&data, extra))
+        };
+        let english = analytics(&mut vault, "english").unwrap();
+        assert_eq!(english["routineId"], "english");
+        assert_eq!(
+            english["current"]["summary"]["averages"]["executionDay"]["averageMinutes"],
+            55.0
+        );
+        let sketch = analytics(&mut vault, "sketch").unwrap();
+        assert_eq!(
+            sketch["current"]["summary"]["averages"]["executionDay"]["averageMinutes"],
+            90.0
+        );
+        assert!(analytics(&mut vault, "missing").is_err());
+
+        let range = json!({ "startYmd": "2026-12-21", "endYmd": "2026-12-27" });
+        let comparison = call(
+            &mut vault,
+            "core_routines_comparison",
+            core_input(&data, range),
+        )
+        .unwrap();
+        let total = |id: &str| {
+            let items = comparison["items"].as_array().unwrap();
+            let item = items.iter().find(|item| item["routineId"] == id).unwrap();
+            (
+                item["totalActualMinutes"].clone(),
+                item["totalPlannedMinutes"].clone(),
+            )
+        };
+        assert_eq!(total("english").0, 110);
+        assert_eq!(total("sketch"), (json!(90), json!(0)));
+        assert!(!vault.is_dirty());
+    }
+
+    #[test]
+    fn a_running_timer_keeps_its_start_across_closing_the_app() {
+        let mut vault = Vault::open(None).unwrap();
+        call(&mut vault, "save_plan", json!({ "plan": plan() })).unwrap();
+        call(&mut vault, "desktop_session_start", start("a", "10:00")).unwrap();
+        call(&mut vault, "desktop_session_pause", at("10:10")).unwrap();
+        call(&mut vault, "desktop_session_resume", at("10:30")).unwrap();
+        let before = call(&mut vault, "load_app_data", json!({})).unwrap();
+        let snapshot = vault.snapshot().unwrap();
+        drop(vault);
+
+        let mut reopened = Vault::open(Some(&snapshot)).unwrap();
+        let after = call(&mut reopened, "load_app_data", json!({})).unwrap();
+        assert_eq!(after, before);
+        assert!(!reopened.is_dirty());
+        // Closed for two hours: the time still counts, the pause does not.
+        let finished = call(&mut reopened, "desktop_session_finish", at("12:30")).unwrap();
+        assert_eq!(finished["timeEntries"][0]["minutes"], 130);
+    }
 }

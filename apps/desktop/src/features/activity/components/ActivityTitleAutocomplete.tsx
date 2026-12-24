@@ -197,7 +197,7 @@ export function ActivityTitleAutocomplete(
                   onClick={() =>
                     pick(item, allowRoutineLink && item.kind === 'routine')
                   }
-                  className="flex min-w-0 flex-1 flex-col text-left">
+                  className="flex min-w-0 flex-1 flex-col justify-center text-left">
                   <span className="flex min-w-0 items-center gap-1.5">
                     <span className="truncate font-medium">{item.title}</span>
                     <span className="shrink-0 text-[10px] text-[var(--text-muted)]">

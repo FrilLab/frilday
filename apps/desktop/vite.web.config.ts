@@ -24,6 +24,13 @@ function installableApp(): Plugin {
       { tag: 'link', attrs: { rel: 'apple-touch-icon', href: './icon-180.png' } },
       { tag: 'link', attrs: { rel: 'icon', type: 'image/png', href: './icon-192.png' } },
       { tag: 'meta', attrs: { name: 'apple-mobile-web-app-title', content: 'FrilDay' } },
+      // Standalone even if the manifest could not be read when it was added.
+      { tag: 'meta', attrs: { name: 'mobile-web-app-capable', content: 'yes' } },
+      { tag: 'meta', attrs: { name: 'apple-mobile-web-app-capable', content: 'yes' } },
+      // The translucent style forces white text, unreadable on the light theme.
+      { tag: 'meta', attrs: { name: 'apple-mobile-web-app-status-bar-style', content: 'default' } },
+      // Dates and durations are not phone numbers.
+      { tag: 'meta', attrs: { name: 'format-detection', content: 'telephone=no' } },
       { tag: 'meta', attrs: { name: 'theme-color', content: '#111113', media: '(prefers-color-scheme: dark)' } },
       { tag: 'meta', attrs: { name: 'theme-color', content: '#ffffff', media: '(prefers-color-scheme: light)' } },
     ],

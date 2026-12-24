@@ -126,7 +126,7 @@ export function DailyComparisonChart(props: {
                 aria-pressed={isSelected}
                 aria-label={`${day.date}: ${t('review.actual')} ${formatReviewMinutes(day.totals.actualMinutes, t)}, ${t('review.planned')} ${formatReviewMinutes(day.totals.plannedMinutes, t)}`}
                 className={clsx(
-                  'group flex h-full flex-col items-center justify-end rounded-sm px-0.5 pt-1 pb-0.5 transition-colors motion-reduce:transition-none',
+                  'chart-day group flex h-full flex-col items-center justify-end rounded-sm px-0.5 pt-1 pb-0.5 transition-colors motion-reduce:transition-none',
                   isSelected
                     ? 'bg-[var(--surface-active)]/70'
                     : 'hover:bg-[var(--surface-subtle)]',

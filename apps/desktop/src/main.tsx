@@ -8,6 +8,7 @@ import { ThemeProvider } from './app/theme/ThemeProvider.tsx';
 import { initializePlatform } from './infrastructure/platform';
 import { isMiniTimerSurface } from './infrastructure/tauri/desktopShell';
 import { useFrilDayStore } from './app/store/useFrilDayStore';
+import { WebStartError } from './features/web/WebStartError';
 
 type BootState = { ready: boolean };
 
@@ -50,7 +51,7 @@ class RootErrorBoundary extends Component<
 function BootstrapApp() {
   const isMiniTimer = isMiniTimerSurface();
   const [boot, setBoot] = useState<BootState>({ ready: isMiniTimer });
-  const [startError, setStartError] = useState<string | null>(null);
+  const [startError, setStartError] = useState<unknown>(null);
 
   useEffect(() => {
     if (isMiniTimer) {
@@ -67,7 +68,7 @@ function BootstrapApp() {
           await startWebClient();
         } catch (error) {
           console.error('Web client failed to start', error);
-          if (alive) setStartError(error instanceof Error ? error.message : String(error));
+          if (alive) setStartError(error);
           return;
         }
       }
@@ -81,7 +82,7 @@ function BootstrapApp() {
       } catch (error) {
         const detail =
           error instanceof Error
-            ? error.stack || error.message
+            ? error.message
             : typeof error === 'string'
               ? error
               : 'Unknown initialization error';
@@ -102,18 +103,11 @@ function BootstrapApp() {
     };
   }, [isMiniTimer]);
 
-  if (startError) {
+  if (import.meta.env.VITE_FRILDAY_TARGET === 'web' && startError != null) {
     return (
-      <div className="flex h-screen w-screen flex-col items-center justify-center gap-3 bg-[var(--surface-base)] px-6 text-center text-sm text-[var(--text-primary)]">
-        <p role="alert">FrilDay could not open its data on this device.</p>
-        <p className="text-xs text-[var(--text-secondary)]">{startError}</p>
-        <button
-          type="button"
-          className="min-h-11 rounded-md border border-[var(--border-default)] px-4"
-          onClick={() => window.location.reload()}>
-          Try again
-        </button>
-      </div>
+      <ThemeProvider>
+        <WebStartError error={startError} />
+      </ThemeProvider>
     );
   }
 

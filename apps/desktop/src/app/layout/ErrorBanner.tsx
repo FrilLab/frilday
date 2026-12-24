@@ -17,7 +17,7 @@ export function ErrorBanner({
       className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] px-4 py-2 text-xs text-[var(--status-warning-fg)]">
       <div className="flex min-w-0 items-center gap-2">
         <AlertTriangle size={14} className="shrink-0" aria-hidden="true" />
-        <span className="truncate">{message}</span>
+        <span className="min-w-0 wrap-break-word min-[640px]:truncate">{message}</span>
       </div>
       <button
         type="button"
