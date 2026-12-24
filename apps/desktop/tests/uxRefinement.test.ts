@@ -235,61 +235,110 @@ describe('Routine analytics visualizations', () => {
   });
 });
 
+function renderToday(
+  overrides: Partial<Parameters<typeof TodayPage>[0]> = {},
+  locale: 'en' | 'ko' | 'ja' = 'en',
+): string {
+  return withLocale(
+    locale,
+    createElement(TodayPage, {
+      todayYmd: '2026-12-23',
+      todayDow: 'Wed',
+      todayTasks: [sampleTask],
+      todayStats: { scheduledCount: 1, completedCount: 0, rate: 0 },
+      todayTimeTotals: { plannedMinutes: 30, actualMinutes: 0, byTask: [] },
+      taskDayStates: new Map([
+        [
+          sampleTask.id,
+          {
+            scheduled: true,
+            completed: false,
+            completionCount: 0,
+            actualMinutes: 0,
+            plannedMinutes: 30,
+            scheduledMinute: 540,
+            planId: null,
+            planStatus: null,
+            planHasOverride: false,
+          },
+        ],
+      ]),
+      completions: [],
+      timeEntries: [],
+      nowIso: '2026-12-23T09:00:00.000Z',
+      runningTaskId: null,
+      openTimerTaskId: null,
+      activeTimerTask: null,
+      activeTimerPlannedMinutes: null,
+      activeTimerPhase: 'ready',
+      getMemoText: () => '',
+      onSaveMemo: noop,
+      onToggleToday: noop,
+      onSetPlanDuration: noop,
+      onAddPlan: noop,
+      onEditOneOff: noop,
+      onSkipPlan: noop,
+      onRestorePlan: noop,
+      onArchive: noop,
+      onStartTimer: noop,
+      onStopTimer: noop,
+      onFinishTimer: noop,
+      targetReachedTaskIds: new Set(),
+      onPauseTimer: noop,
+      onResumeTimer: noop,
+      onBackToPlan: noop,
+      onError: noop,
+      ...overrides,
+    }),
+  );
+}
+
 describe('Today secondary surface draft preservation', () => {
   test('keeps JournalSection mounted inside a hidden container when collapsed so quick memo drafts are never discarded', () => {
-    const html = withLocale(
-      'en',
-      createElement(TodayPage, {
-        todayYmd: '2026-12-23',
-        todayDow: 'Wed',
-        todayTasks: [sampleTask],
-        todayStats: { scheduledCount: 1, completedCount: 0, rate: 0 },
-        todayTimeTotals: { plannedMinutes: 30, actualMinutes: 0, byTask: [] },
-        taskDayStates: new Map([
-          [
-            sampleTask.id,
-            {
-              scheduled: true,
-              completed: false,
-              completionCount: 0,
-              actualMinutes: 0,
-              plannedMinutes: 30,
-              scheduledMinute: 540,
-              planId: null,
-              planStatus: null,
-              planHasOverride: false,
-            },
-          ],
-        ]),
-        completions: [],
-        timeEntries: [],
-        nowIso: '2026-12-23T09:00:00.000Z',
-        runningTaskId: null,
-        openTimerTaskId: null,
-        activeTimerTask: null,
-        activeTimerPlannedMinutes: null,
-        activeTimerPhase: 'ready',
-        getMemoText: () => '',
-        onSaveMemo: noop,
-        onToggleToday: noop,
-        onSetPlanDuration: noop,
-        onAddPlan: noop,
-        onEditOneOff: noop,
-        onSkipPlan: noop,
-        onRestorePlan: noop,
-        onArchive: noop,
-        onStartTimer: noop,
-        onStopTimer: noop,
-        onFinishTimer: noop,
-        targetReachedTaskIds: new Set(),
-        onPauseTimer: noop,
-        onResumeTimer: noop,
-        onBackToPlan: noop,
-        onError: noop,
-      }),
-    );
+    const html = renderToday();
 
     expect(html).toContain('Quick journal memo');
     expect(html).toContain('hidden');
+  });
+});
+
+describe('Today sections and minimized timer', () => {
+  const finishedSession: Partial<Parameters<typeof TodayPage>[0]> = {
+    activeTimerTask: sampleTask,
+    activeTimerPlannedMinutes: 30,
+    activeTimerPhase: 'finished',
+  };
+
+  test('exposes one tab per section with only the selected panel visible', () => {
+    const html = renderToday();
+    for (const id of ['today', 'reading', 'journal', 'reminder']) {
+      expect(html).toContain(`data-today-tab="${id}"`);
+      expect(html).toContain(`id="today-panel-${id}"`);
+    }
+    expect((html.match(/role="tab" [^>]*aria-selected="true"/g) ?? []).length).toBe(1);
+    expect((html.match(/role="tabpanel"[^>]*hidden=""/g) ?? []).length).toBe(3);
+    expect(html).not.toContain('max-h-60');
+  });
+
+  test('a finished session is minimized and offers completion without applying it', () => {
+    let toggles = 0;
+    const html = renderToday({ ...finishedSession, onToggleToday: () => { toggles += 1; } }, 'ko');
+    expect(html).toContain('data-compact-timer="true"');
+    expect(html).not.toContain('data-timer-dial="true"');
+    expect(html).toContain('세션 종료됨');
+    expect(html).toContain('완료로 표시');
+    expect(html).toContain('aria-label="타이머 펼치기"');
+    expect(toggles).toBe(0);
+  });
+
+  test('a running session keeps the dominant dial', () => {
+    const html = renderToday({
+      ...finishedSession,
+      activeTimerPhase: 'running',
+      runningTaskId: sampleTask.id,
+      openTimerTaskId: sampleTask.id,
+    });
+    expect(html).toContain('data-timer-dial="true"');
+    expect(html).not.toContain('data-compact-timer="true"');
   });
 });

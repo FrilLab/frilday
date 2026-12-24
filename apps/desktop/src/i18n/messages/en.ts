@@ -51,6 +51,7 @@ export const en = {
     timerFinished: 'Timer finished',
   },
   common: {
+    todaySections: 'Today sections',
     today: 'Today',
     primaryNavigation: 'Primary navigation',
     manage: 'Manage',
@@ -231,7 +232,7 @@ export const en = {
     ready: 'Ready',
     running: 'Running',
     paused: 'Paused',
-    finished: 'Finished',
+    finished: 'Session ended',
     planned: 'Planned',
     actual: 'Actual',
     elapsed: 'Elapsed',
@@ -265,6 +266,10 @@ export const en = {
     finish: 'Finish',
     backToPlan: 'Back to plan',
     returnToActive: 'Return to active',
+    minimize: 'Minimize timer',
+    expand: 'Expand timer',
+    markComplete: 'Mark complete',
+    compactLabel: 'Minimized timer',
     switchConfirm:
       'Switch from "{current}" to "{next}"? The current session will be stopped and the new plan will start.',
     pausedSwitchBlocked:

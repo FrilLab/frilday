@@ -22,12 +22,20 @@ Function first: keep necessary capabilities and remove redundant controls.
 ## Desktop experience
 
 Today is the entry point: the Visual Timer is the dominant visual element,
-paired with compact daily task rows and a visually secondary strip for Daily
-Reading, Journal, and Reminders. Use desktop layout and keyboard affordances,
-not an enlarged mobile screen.
+paired with compact daily task rows. A neutral tab bar directly below the date
+switches between Today, Daily Reading, Journal, and Reminders, each using the
+full workspace at a readable width. Sections stay mounted so unsaved drafts
+survive tab changes. Use desktop layout and keyboard affordances, not an
+enlarged mobile screen.
+
+The timer can be minimized to a compact bar, and minimizes itself once a
+finished Session is saved. The bar also appears on the other Today tabs while a
+Session is open or just finished. It controls the same Session, and offers
+marking the activity complete as a separate, explicit action.
 
 The Visual Timer centers an enlarged 60-minute analog dial (approximately
-260–344 logical pixels on comfortable desktop viewports) with 60 minute ticks,
+260–344 logical pixels on comfortable desktop viewports, shrinking with window
+height so its controls stay visible) with 60 minute ticks,
 cardinal numerals, large tabular elapsed or remaining digits inside the dial,
 the active activity name above, and pause/resume/finish controls below. The
 60-minute dial remains visually and semantically distinct from the actual

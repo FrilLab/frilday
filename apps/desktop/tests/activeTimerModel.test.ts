@@ -488,6 +488,28 @@ describe('ActiveTimer visual states and accessibility markup', () => {
     expect(overtime15).toContain('Keep tracking if the work continues');
   });
 
+  test('shows the overtime hint only while a session is open', () => {
+    const entry = {
+      id: 'session-hint',
+      taskId: 'task-1',
+      date: '2026-01-05',
+      startedAt: '2026-01-05T09:00:00.000Z',
+      activeStartedAt: null,
+      accumulatedMillis: 20 * 60 * 1000,
+      minutes: 20,
+    };
+    const closed = [
+      { ...entry, pausedAt: null, endedAt: '2026-01-05T09:20:00.000Z' },
+    ];
+    const paused = [
+      { ...entry, pausedAt: '2026-01-05T09:20:00.000Z', endedAt: null },
+    ];
+    const hint = 'Keep tracking if the work continues';
+    expect(renderTimer({ phase: 'ready', timeEntries: closed })).not.toContain(hint);
+    expect(renderTimer({ phase: 'finished', timeEntries: closed })).not.toContain(hint);
+    expect(renderTimer({ phase: 'paused', timeEntries: paused })).toContain(hint);
+  });
+
   test('renders paused, finished, and backward-clock states clearly', () => {
     const pausedHtml = renderTimer({
       phase: 'paused',
@@ -529,7 +551,7 @@ describe('ActiveTimer visual states and accessibility markup', () => {
         },
       ],
     });
-    expect(finishedHtml).toContain('Finished');
+    expect(finishedHtml).toContain('Session ended');
     expect(finishedHtml).toContain('35:00');
     expect(finishedHtml).toContain('Back to plan');
 

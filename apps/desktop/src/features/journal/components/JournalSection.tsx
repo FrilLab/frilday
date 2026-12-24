@@ -187,16 +187,16 @@ export function JournalSection({ date, onError }: { date: string; onError: (mess
   const routineName = (id: string | null) => tasks.find((task) => task.id === id)?.title ?? id;
 
   return (
-    <section aria-labelledby="journal-today-title" className="border-t border-[var(--border-subtle)] px-4 py-3">
+    <section aria-labelledby="journal-today-title" className="mx-auto w-full max-w-3xl px-4 py-5 sm:px-6">
       <div className="flex items-center justify-between gap-2">
-        <h2 id="journal-today-title" className="flex items-center gap-2 text-xs font-semibold text-[var(--text-secondary)]"><NotebookPen size={14} aria-hidden="true" />{t('journal.title')}</h2>
+        <h2 id="journal-today-title" className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]"><NotebookPen size={14} aria-hidden="true" />{t('journal.title')}</h2>
         <Button size="xs" variant="ghost" onClick={() => setOpen(true)}>{t('journal.open')}</Button>
       </div>
-      <div className="mt-2 flex items-center gap-2">
-        <textarea aria-label={t('journal.quickMemo')} value={draft} onChange={(event) => setDraft(event.target.value)} maxLength={20000} rows={2} placeholder={t('journal.quickMemoPlaceholder')} className="min-h-9 min-w-0 flex-1 resize-y rounded-md border border-[var(--border-default)] bg-[var(--surface-base)] px-2 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]" />
+      <div className="mt-3 flex flex-col items-end gap-2">
+        <textarea aria-label={t('journal.quickMemo')} value={draft} onChange={(event) => setDraft(event.target.value)} maxLength={20000} rows={6} placeholder={t('journal.quickMemoPlaceholder')} className="w-full resize-y rounded-md border border-[var(--border-default)] bg-[var(--surface-base)] px-3 py-2 text-sm leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)]" />
         <Button size="sm" variant="secondary" aria-label={t('journal.saveMemo')} disabled={!draft.trim()} onClick={() => void saveQuickMemo()}><Plus size={13} aria-hidden="true" />{t('common.save')}</Button>
       </div>
-      {entries.filter((entry) => entry.date === date).length > 0 && <ul className="mt-2 space-y-1">{entries.filter((entry) => entry.date === date).slice(0, 3).map((entry) => <li key={entry.id} className="truncate text-xs text-[var(--text-secondary)]">{entry.text}</li>)}</ul>}
+      {entries.filter((entry) => entry.date === date).length > 0 && <ul className="mt-4 divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]">{entries.filter((entry) => entry.date === date).map((entry) => <li key={entry.id} className="wrap-break-word whitespace-pre-wrap py-3 text-sm leading-relaxed text-[var(--text-primary)]">{entry.text}</li>)}</ul>}
 
       <Dialog open={open} onClose={() => { setOpen(false); resetForm(); }} title={t('journal.title')} closeLabel={t('common.close')} maxWidthClassName="max-w-3xl">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">

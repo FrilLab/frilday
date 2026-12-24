@@ -1,80 +1,28 @@
-import { useContext, useEffect, useMemo, useState } from 'react';
+import { useContext, useMemo } from 'react';
 import {
   AlertTriangle,
   Check,
   Flag,
+  Minimize2,
   Pause,
   Play,
   RotateCcw,
 } from 'lucide-react';
 import clsx from 'clsx';
 import { LocaleContext } from '../../../i18n/context';
-import type { Task, TimeEntry } from '../../../shared/types';
 import { Button } from '../../../shared/ui';
 import {
   QUICK_GOAL_PRESETS_MINUTES,
   formatDurationSummary,
   formatTimerClock,
-  getActiveTimerViewModel,
-  getTrackedElapsedSeconds,
-  hasClockMovedBackwards,
   type ActiveTimerDialModel,
-  type ActiveTimerPhase,
-  type ActiveTimerStatus,
   type TimerDisplayMode,
 } from '../activeTimerModel';
-
-function parseMillis(iso: string): number {
-  const millis = new Date(iso).getTime();
-  return Number.isFinite(millis) ? millis : Date.now();
-}
-
-function useTimerClock(nowIso: string, isRunning: boolean): string {
-  const [tick, setTick] = useState<{ baseIso: string; millis: number }>(() => ({
-    baseIso: nowIso,
-    millis: parseMillis(nowIso),
-  }));
-
-  useEffect(() => {
-    if (!isRunning || typeof window === 'undefined') return;
-
-    const syncNow = () => {
-      setTick({ baseIso: nowIso, millis: Date.now() });
-    };
-
-    const onVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        syncNow();
-      }
-    };
-
-    const intervalId = window.setInterval(syncNow, 1000);
-    document.addEventListener('visibilitychange', onVisibilityChange);
-    window.addEventListener('focus', syncNow);
-
-    return () => {
-      window.clearInterval(intervalId);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-      window.removeEventListener('focus', syncNow);
-    };
-  }, [isRunning, nowIso]);
-
-  const effectiveMillis =
-    tick.baseIso === nowIso ? tick.millis : parseMillis(nowIso);
-  return new Date(effectiveMillis).toISOString();
-}
-
-function statusLabel(
-  status: ActiveTimerStatus,
-  targetReached: boolean,
-  t: (key: string, params?: Record<string, string | number>) => string,
-): string {
-  if (status === 'overtime') return t('timer.overtime');
-  if (status === 'paused' && targetReached) {
-    return `${t('timer.paused')} · ${t('timer.targetReached')}`;
-  }
-  return t(`timer.${status}`);
-}
+import {
+  timerStatusLabel,
+  useTimerView,
+  type TimerViewInput,
+} from '../useTimerView';
 
 const DIAL_CENTER = 140;
 const DIAL_RADIUS = 100;
@@ -139,7 +87,10 @@ function TimerDial(props: {
   return (
     <div
       data-timer-dial="true"
-      className={clsx('relative shrink-0', sizeClassName)}
+      className={clsx(
+        'relative shrink-0 [container-type:inline-size]',
+        sizeClassName,
+      )}
       role="img"
       aria-label={label}>
       <svg viewBox="0 0 280 280" className="size-full" aria-hidden="true">
@@ -318,13 +269,10 @@ function DisplayModeToggle(props: {
   );
 }
 
-export interface ActiveTimerProps {
-  task: Pick<Task, 'id' | 'title' | 'durationMinutes'>;
-  plannedMinutes?: number | null;
-  timeEntries: readonly TimeEntry[];
-  dateYmd: string;
-  nowIso: string;
-  phase: ActiveTimerPhase;
+export interface ActiveTimerProps extends TimerViewInput {
+  onDisplayModeChange?: (mode: TimerDisplayMode) => void;
+  /** Collapse the dial into the compact bar. */
+  onMinimize?: () => void;
   onStart: () => void;
   onPause: () => void;
   onResume: () => void;
@@ -342,39 +290,12 @@ export interface ActiveTimerProps {
 
 export function ActiveTimer(props: ActiveTimerProps) {
   const { t } = useContext(LocaleContext);
-  const [displayMode, setDisplayMode] = useState<TimerDisplayMode>('elapsed');
-  const isRunningPhase = props.phase === 'running';
-  const clockIso = useTimerClock(props.nowIso, isRunningPhase);
-
-  const actualElapsedSeconds = useMemo(
-    () =>
-      getTrackedElapsedSeconds(
-        props.timeEntries,
-        props.task.id,
-        clockIso,
-        props.dateYmd,
-      ),
-    [props.dateYmd, props.task.id, props.timeEntries, clockIso],
-  );
-
-  const clockMovedBackwards = useMemo(
-    () =>
-      isRunningPhase &&
-      hasClockMovedBackwards(props.timeEntries, props.task.id, clockIso),
-    [clockIso, isRunningPhase, props.task.id, props.timeEntries],
-  );
-
-  const effectivePlannedMinutes: number | null =
-    props.plannedMinutes !== undefined
-      ? props.plannedMinutes
-      : props.task.durationMinutes;
-
-  const view = getActiveTimerViewModel({
-    phase: props.phase,
+  const displayMode = props.displayMode ?? 'elapsed';
+  const {
+    view,
     plannedMinutes: effectivePlannedMinutes,
-    actualElapsedSeconds,
-    displayMode,
-  });
+    clockMovedBackwards,
+  } = useTimerView(props);
 
   const titleId = `active-timer-title-${props.task.id}`;
   const displayValue = formatTimerClock(view.displaySeconds);
@@ -385,6 +306,8 @@ export function ActiveTimer(props: ActiveTimerProps) {
   const isPaused = view.status === 'paused';
   const isRunning = view.status === 'running' || view.status === 'overtime';
   const isReady = view.status === 'ready';
+  // A task tracked past its goal earlier today is not overrunning until resumed.
+  const showOvertimeHint = view.targetReached && (isRunning || isPaused);
 
   const durationLabels = {
     hourShort: t('time.hourShort'),
@@ -411,7 +334,7 @@ export function ActiveTimer(props: ActiveTimerProps) {
             ? t('timer.overBy')
             : t('timer.remaining');
 
-  const statusText = statusLabel(view.status, view.targetReached, t);
+  const statusText = timerStatusLabel(view.status, view.targetReached, t);
 
   const dialAriaLabel = t('timer.dialAriaLabel', {
     elapsed: formatTimerClock(view.actualSeconds),
@@ -426,7 +349,7 @@ export function ActiveTimer(props: ActiveTimerProps) {
         status: statusText,
       }),
     ];
-    if (view.targetReached && !isFinished) {
+    if (showOvertimeHint) {
       parts.push(t('timer.overtimeHint'));
     }
     if (clockMovedBackwards) {
@@ -435,11 +358,10 @@ export function ActiveTimer(props: ActiveTimerProps) {
     return parts.join(' ');
   }, [
     clockMovedBackwards,
-    isFinished,
     props.task.title,
+    showOvertimeHint,
     statusText,
     t,
-    view.targetReached,
   ]);
 
   const showGoalPresets =
@@ -460,7 +382,7 @@ export function ActiveTimer(props: ActiveTimerProps) {
   return (
     <section
       aria-labelledby={titleId}
-      className="flex min-h-0 flex-1 flex-col items-center justify-center px-5 py-5 sm:px-6 sm:py-6">
+      className="flex flex-1 shrink-0 flex-col items-center justify-center px-4 py-[clamp(0.75rem,2.5dvh,1.5rem)] sm:px-6">
       {/* Single stable polite status region for discrete timer state transitions */}
       <div
         className="sr-only"
@@ -470,7 +392,7 @@ export function ActiveTimer(props: ActiveTimerProps) {
         {liveAnnouncement}
       </div>
 
-      <div className="flex w-full max-w-md flex-col items-center gap-4">
+      <div className="flex w-full max-w-md flex-col items-center gap-[clamp(0.625rem,2dvh,1rem)]">
         {/* Optional return banner if inspecting another task while a session is open */}
         {props.activeSessionNotice && (
           <div className="flex w-full items-center justify-between gap-2 rounded-md border border-[var(--border-default)] bg-[var(--surface-base)] px-3 py-1.5 text-xs">
@@ -492,52 +414,66 @@ export function ActiveTimer(props: ActiveTimerProps) {
           </div>
         )}
 
-        {/* Active activity name above the timer */}
-        <div className="flex max-w-full flex-col items-center gap-1 text-center">
-          <h2
-            id={titleId}
-            title={props.task.title}
-            className="max-w-full truncate text-lg font-semibold tracking-tight text-[var(--text-primary)] sm:text-xl">
-            {props.task.title}
-          </h2>
-          <div className="flex items-center gap-2 text-xs tabular-nums">
-            <span
-              className={clsx(
-                'inline-flex items-center gap-1.5 font-medium',
-                view.status === 'overtime' || (isPaused && view.targetReached)
-                  ? 'text-[var(--status-warning-fg)]'
-                  : isRunning
-                    ? 'text-[var(--status-info-fg)]'
-                    : 'text-[var(--text-secondary)]',
-              )}>
+        {/* Active activity name above the timer, centered against the minimize control */}
+        <div className="grid w-full grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-start">
+          <div className="col-start-2 flex min-w-0 flex-col items-center gap-1 text-center">
+            <h2
+              id={titleId}
+              title={props.task.title}
+              className="max-w-full truncate text-lg font-semibold tracking-tight text-[var(--text-primary)] sm:text-xl">
+              {props.task.title}
+            </h2>
+            <div className="flex flex-wrap items-center justify-center gap-x-2 text-xs tabular-nums">
               <span
                 className={clsx(
-                  'size-1.5 rounded-full',
+                  'inline-flex items-center gap-1.5 font-medium',
                   view.status === 'overtime' || (isPaused && view.targetReached)
-                    ? 'bg-[var(--status-warning-bar)]'
+                    ? 'text-[var(--status-warning-fg)]'
                     : isRunning
-                      ? 'bg-[var(--accent-progress)]'
-                      : 'bg-[var(--border-strong)]',
-                )}
-                aria-hidden="true"
-              />
-              {statusText}
-            </span>
-            <span className="text-[var(--border-strong)]" aria-hidden="true">
-              ·
-            </span>
-            <span className="text-[var(--text-secondary)]">
-              {goalContextText}
-            </span>
+                      ? 'text-[var(--status-info-fg)]'
+                      : 'text-[var(--text-secondary)]',
+                )}>
+                <span
+                  className={clsx(
+                    'size-1.5 rounded-full',
+                    view.status === 'overtime' || (isPaused && view.targetReached)
+                      ? 'bg-[var(--status-warning-bar)]'
+                      : isRunning
+                        ? 'bg-[var(--accent-progress)]'
+                        : 'bg-[var(--border-strong)]',
+                  )}
+                  aria-hidden="true"
+                />
+                {statusText}
+              </span>
+              <span className="text-[var(--border-strong)]" aria-hidden="true">
+                ·
+              </span>
+              <span className="text-[var(--text-secondary)]">
+                {goalContextText}
+              </span>
+            </div>
           </div>
+          {props.onMinimize && (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="justify-self-end"
+              data-timer-view-toggle="true"
+              aria-label={t('timer.minimize')}
+              title={t('timer.minimize')}
+              onClick={props.onMinimize}>
+              <Minimize2 size={14} aria-hidden="true" />
+            </Button>
+          )}
         </div>
 
-        {/* Dominant 60-minute analog dial (260–340px on comfortable desktop viewports) */}
+        {/* Dominant 60-minute analog dial: yields height first so controls stay visible */}
         <TimerDial
           dial={view.dial}
           targetReached={view.targetReached}
           label={dialAriaLabel}
-          sizeClassName="size-[228px] sm:size-[268px] min-[960px]:size-[288px] xl:size-[324px] [@media(min-height:820px)]:xl:size-[344px]">
+          sizeClassName="size-[clamp(160px,34dvh,268px)] min-[960px]:size-[clamp(180px,min(100dvh_-_340px,27vw),344px)]">
           <span className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
             {primaryLabel}
           </span>
@@ -545,8 +481,8 @@ export function ActiveTimer(props: ActiveTimerProps) {
             className={clsx(
               'mt-1 tabular-nums font-mono font-semibold leading-none tracking-tight text-[var(--text-primary)]',
               isLongClock
-                ? 'text-[30px] sm:text-[34px] xl:text-[40px]'
-                : 'text-[38px] sm:text-[44px] xl:text-[50px]',
+                ? 'text-[12cqw]'
+                : 'text-[15cqw]',
             )}
             role="timer"
             aria-live="off"
@@ -625,7 +561,7 @@ export function ActiveTimer(props: ActiveTimerProps) {
               {view.hasPlannedGoal && (
                 <DisplayModeToggle
                   mode={displayMode}
-                  onChange={setDisplayMode}
+                  onChange={(mode) => props.onDisplayModeChange?.(mode)}
                   elapsedLabel={t('timer.elapsed')}
                   remainingLabel={t('timer.remaining')}
                   groupLabel={t('timer.viewMode')}
@@ -668,7 +604,7 @@ export function ActiveTimer(props: ActiveTimerProps) {
         </div>
 
         {/* Concise overtime / backward-clock notices only when active */}
-        {view.targetReached && !isFinished && (
+        {showOvertimeHint && (
           <p className="flex items-center gap-1.5 text-center text-xs text-[var(--status-warning-fg)]">
             <Flag size={13} className="shrink-0" aria-hidden="true" />
             <span>{t('timer.overtimeHint')}</span>

@@ -90,10 +90,18 @@ export function useTimerKeyboardShortcuts(props: {
       if (shortcut === 'today') {
         setTab('today');
         window.setTimeout(() => {
-          const timerControl = document.querySelector<HTMLElement>(
-            '[data-timer-control="true"]:not(:disabled)',
-          );
-          timerControl?.focus();
+          // Today may be showing Reading, Journal or Reminders.
+          document
+            .querySelector<HTMLElement>('[data-today-tab="today"]')
+            ?.click();
+          // Look the control up once the section change has rendered.
+          window.setTimeout(() => {
+            document
+              .querySelector<HTMLElement>(
+                '[data-timer-control="true"]:not(:disabled)',
+              )
+              ?.focus();
+          }, 0);
         }, 0);
         return;
       }
