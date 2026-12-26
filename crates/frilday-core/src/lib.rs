@@ -39,8 +39,8 @@ pub use reading::{
     ReadingSchedule, reading_due_on_date, reindex_reading_items, set_reading_status,
 };
 pub use reminder::{
-    ReminderDueState, ReminderError, ReminderOccurrenceState, ReminderRule, ReminderSchedule,
-    ReminderScheduleInput, ReminderTargetKind, reminder_due_state,
+    ReminderClock, ReminderDueState, ReminderError, ReminderOccurrenceState, ReminderRule,
+    ReminderSchedule, ReminderScheduleInput, ReminderTargetKind, reminder_due_state,
 };
 pub use review::{
     ReviewDay, ReviewPeriod, ReviewTotals, RoutineReview, review_for_date, review_for_range,
@@ -48,10 +48,10 @@ pub use review::{
 };
 pub use routine::{Routine, RoutineError};
 pub use routine_analytics::{
-    AverageBasis, AverageMetric, NOMINAL_DAY_MINUTES, RoutineAnalytics, RoutineAnalyticsPeriod,
-    RoutineAnalyticsPeriodKind, RoutineAnalyticsSummary, RoutineAverages, RoutineComparisonItem,
-    RoutineDayPoint, RoutineDayStatus, RoutinePeriodDelta, RoutineTrendBucket, RoutinesComparison,
-    analyze_routine, compare_routines_for_range,
+    AverageBasis, AverageMetric, ComparisonRange, NOMINAL_DAY_MINUTES, RoutineAnalytics,
+    RoutineAnalyticsPeriod, RoutineAnalyticsPeriodKind, RoutineAnalyticsSummary, RoutineAverages,
+    RoutineComparisonItem, RoutineDayPoint, RoutineDayStatus, RoutinePeriodDelta,
+    RoutineTrendBucket, RoutinesComparison, analyze_routine, compare_routines_for_range,
 };
 pub use schedule::{
     CustomSchedule, ScheduleError, ScheduleRule, completed_dates_between, effective_start_on,

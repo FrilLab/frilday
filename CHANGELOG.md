@@ -21,9 +21,15 @@ All notable changes to FrilDay are recorded here.
   cannot read is never deleted, and a copy can be saved.
 - A CI job that builds the iPhone client and confirms that the desktop bundle
   contains none of its code.
+- A script that builds an ad-hoc signed macOS DMG for personal use, and
+  development builds for macOS (arm64 and x64), Windows and Linux from a manual
+  run of the release workflow.
 
 ### Changed
 
+- Missing Apple credentials no longer stop the Windows and Linux release
+  builds. A draft release still needs a signed and notarized macOS app.
+- CI rejects Clippy warnings.
 - Refresh the desktop application icon on macOS, Windows and Linux, and load
   the macOS menu bar icon from a PNG template image that follows light and dark
   mode.

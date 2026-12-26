@@ -2411,9 +2411,11 @@ async fn reconcile_today_reminders_in_pool(
             occurrence
                 .snoozed_until_millis
                 .map(Timestamp::from_unix_millis),
-            current_date,
-            current_minute_of_day,
-            now,
+            frilday_core::ReminderClock {
+                date: current_date,
+                minute_of_day: current_minute_of_day,
+                now,
+            },
             5,
         );
         let mut next = occurrence.clone();
@@ -2519,7 +2521,7 @@ async fn list_reminders_for_date_in_pool(
              FROM reminder_occurrences WHERE schedule_id = ? AND occurrence_date = ?",
         )
         .bind(&schedule_record.id)
-        .bind(&date)
+        .bind(date)
         .fetch_optional(pool)
         .await
         .map_err(|error| format!("Failed to load reminder occurrence: {error}"))?;
@@ -2543,9 +2545,11 @@ async fn list_reminders_for_date_in_pool(
             occurrence
                 .snoozed_until_millis
                 .map(Timestamp::from_unix_millis),
-            current_date,
-            current_minute_of_day,
-            now,
+            frilday_core::ReminderClock {
+                date: current_date,
+                minute_of_day: current_minute_of_day,
+                now,
+            },
             5,
         );
         let mut display_occurrence = occurrence;
@@ -3429,7 +3433,7 @@ mod tests {
             let loaded = load_app_data_from_pool(&pool).await.unwrap();
             assert_eq!(loaded.journal_entries.len(), 2);
             assert_eq!(loaded.task_daily_memos, legacy_memos);
-            assert!(loaded.time_entries.len() >= 1);
+            assert!(!loaded.time_entries.is_empty());
 
             let mut edited = first.clone();
             edited.text = "Edited reflection".to_owned();
