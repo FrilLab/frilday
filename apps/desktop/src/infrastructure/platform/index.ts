@@ -1,13 +1,14 @@
 import { hasBackend, isWebClient } from '../backend';
 import { appDb } from '../tauri/db';
 import { isTauri } from '../tauri/runtime';
-import { getSetting, setSetting } from '../tauri/store';
+import { getSetting, setDesktopSettingIfMissing, setSetting } from '../tauri/store';
 import {
   requestNotifyPermission,
   getNotifyPermission,
   sendTimerDoneNotification,
   type NotifyPermission,
 } from '../notification';
+import { message } from '../../i18n/current';
 
 function formatError(error: unknown): string {
   if (error instanceof Error) {
@@ -21,7 +22,7 @@ function formatError(error: unknown): string {
   try {
     return JSON.stringify(error);
   } catch {
-    return 'Unknown platform error';
+    return message('error.unknown');
   }
 }
 
@@ -35,6 +36,7 @@ export const platformRuntime = {
 export const platformSettings = {
   get: getSetting,
   set: setSetting,
+  setOnDesktopIfMissing: setDesktopSettingIfMissing,
 };
 
 export const platformNotifications = {
@@ -53,7 +55,7 @@ export async function initializePlatform(): Promise<string | null> {
     return null;
   } catch (error) {
     console.error('App DB initialization failed', error);
-    return `DB initialization failed. ${formatError(error)}`;
+    return `${message('error.database')} ${formatError(error)}`;
   }
 }
 

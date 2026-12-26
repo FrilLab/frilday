@@ -103,3 +103,13 @@ export async function setSetting(key: string, value: unknown): Promise<void> {
   await migrateLegacySettingsIfNeeded();
   await writeSqlSetting(key, value);
 }
+
+/** Keeps a default the native side needs. A stored value, or a failed read, wins. */
+export async function setDesktopSettingIfMissing(
+  key: string,
+  value: unknown,
+): Promise<void> {
+  if (!isTauri()) return;
+  await migrateLegacySettingsIfNeeded();
+  if ((await readSqlSetting(key)) == null) await writeSqlSetting(key, value);
+}

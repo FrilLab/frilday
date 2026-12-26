@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { localTimeZone } from '../../shared/utils/localTimeZone';
 import { isTauri } from './runtime';
+import { message } from '../../i18n/current';
 
 /** What Settings needs to know about any account or OS calendar provider. */
 export type CalendarChoice = {
@@ -60,7 +61,7 @@ async function call<T>(
   request?: Record<string, unknown>,
 ): Promise<T> {
   if (!isTauri()) {
-    throw new Error('Calendar connections are available in the desktop app.');
+    throw new Error(message('error.desktopOnly'));
   }
   return invoke<T>(`${provider}_${command}`, request && { request });
 }

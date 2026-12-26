@@ -2,10 +2,10 @@ import type { Category, DayOfWeek, Task } from '../../shared/types';
 import { FIXED_DAYS } from '../schedule';
 import { isValidYmd, toYmd } from '../../shared/utils/date';
 import { isValidMinuteOfDay } from '../../shared/utils/timeOfDay';
+import { message } from '../../i18n/current';
 
 function normalizePositiveInteger(
   value: number | string | null | undefined,
-  field: string,
 ): number | null {
   if (value == null || (typeof value === 'string' && value.trim() === '')) {
     return null;
@@ -13,7 +13,7 @@ function normalizePositiveInteger(
 
   const numberValue = Number(value);
   if (!Number.isInteger(numberValue) || numberValue < 1) {
-    throw new Error(`${field} must be a positive whole number.`);
+    throw new Error(message('task.validation.positiveLimit'));
   }
 
   return numberValue;
@@ -26,7 +26,7 @@ function normalizeStartYmd(
   const startYmd = value == null || value.trim() === '' ? null : value.trim();
   if (startYmd == null) return null;
   if (!isValidYmd(startYmd)) {
-    throw new Error('Start date must be a valid calendar date.');
+    throw new Error(message('task.validation.invalidDate'));
   }
 
   const createdAtDate = new Date(createdAt);
@@ -36,7 +36,7 @@ function normalizeStartYmd(
 
   const createdAtYmd = toYmd(createdAtDate);
   if (startYmd < createdAtYmd) {
-    throw new Error('Start date cannot be earlier than created date.');
+    throw new Error(message('task.validation.startDateBeforeCreatedAt'));
   }
 
   return startYmd;
@@ -58,12 +58,12 @@ export function createTaskEntity(args: {
   if (!args.id.trim()) throw new Error('Routine id is required.');
 
   const title = args.title.trim();
-  if (!title) throw new Error('Title is required.');
-  if (title.length > 80) throw new Error('Title is too long (max 80 characters).');
+  if (!title) throw new Error(message('task.validation.titleRequired'));
+  if (title.length > 80) throw new Error(message('task.validation.titleTooLong'));
 
   const description = (args.description ?? '').trim();
   if (description.length > 2000) {
-    throw new Error('Description is too long (max 2000 characters).');
+    throw new Error(message('task.validation.descriptionTooLong'));
   }
 
   if (!['weekday', 'weekend', 'daily', 'custom'].includes(args.category)) {
@@ -84,7 +84,7 @@ export function createTaskEntity(args: {
       parsedDuration > 720
     ) {
       throw new Error(
-        'Default planned duration must be a whole number from 1 to 720 minutes.',
+        message('task.validation.durationInvalid'),
       );
     }
     durationMinutes = parsedDuration;
@@ -92,27 +92,21 @@ export function createTaskEntity(args: {
 
   const scheduledMinute = args.scheduledMinute ?? null;
   if (scheduledMinute != null && !isValidMinuteOfDay(scheduledMinute)) {
-    throw new Error('Enter a valid time of day.');
+    throw new Error(message('task.validation.invalidTime'));
   }
 
-  const completionLimit = normalizePositiveInteger(
-    args.completionLimit,
-    'Completion limit',
-  );
+  const completionLimit = normalizePositiveInteger(args.completionLimit);
   const startYmd = normalizeStartYmd(
     args.startYmd == null ? null : String(args.startYmd),
     args.nowIso,
   );
-  const occurrenceLimit = normalizePositiveInteger(
-    args.occurrenceLimit,
-    'Occurrence limit',
-  );
+  const occurrenceLimit = normalizePositiveInteger(args.occurrenceLimit);
 
   let daysOfWeek: readonly DayOfWeek[];
 
   if (args.category === 'custom') {
     const days = (args.customDays ?? []).filter(Boolean);
-    if (days.length === 0) throw new Error('Pick at least one day for custom.');
+    if (days.length === 0) throw new Error(message('task.validation.pickOneDay'));
     if (days.some((day) => !['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].includes(day))) {
       throw new Error('Invalid recurrence day.');
     }

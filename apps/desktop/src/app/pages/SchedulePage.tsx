@@ -36,6 +36,7 @@ import { PlanSourceBadge } from '../../features/plan/components/PlanSourceBadge'
 import { planSourceName } from '../../features/plan/planSource';
 import { localPlanSource } from '../../domain/plan/plan';
 import { Badge, Button, Dialog, Input } from '../../shared/ui';
+import { formatDuration } from '../../shared/utils/duration';
 import { formatTimeOfDay } from '../../shared/utils/timeOfDay';
 
 type PlanMutation = (input: {
@@ -65,19 +66,6 @@ export type SchedulePlanFocus = {
 };
 
 const EMPTY_SCHEDULE_SLOTS: CoreScheduleSlot[] = [];
-
-function formatDuration(
-  minutes: number,
-  t: (key: string, params?: Record<string, string | number>) => string,
-): string {
-  const value = Math.max(0, Math.floor(minutes || 0));
-  const hours = Math.floor(value / 60);
-  const remainder = value % 60;
-
-  if (hours <= 0) return `${value}${t('time.minuteShort')}`;
-  if (remainder === 0) return `${hours}${t('time.hourShort')}`;
-  return `${hours}${t('time.hourShort')} ${remainder}${t('time.minuteShort')}`;
-}
 
 function normalizeWeekStart(ymd: string): string {
   return toYmd(startOfWeekMonday(new Date(`${ymd}T12:00:00`)));
@@ -502,8 +490,8 @@ function WeeklyDateSelector(props: {
             </span>
             <span className="tabular-nums text-[var(--text-secondary)]">
               {t('schedule.weekSummary', {
-                days: plannedDayCount,
-                plans: activePlanCount,
+                days: t('schedule.plannedDays', { count: plannedDayCount }),
+                plans: t('schedule.planCount', { count: activePlanCount }),
               })}
             </span>
           </div>
@@ -790,27 +778,32 @@ export function SchedulePage(props: {
           </h1>
           <span className="hidden h-3.5 w-px bg-[var(--border-default)] sm:block" aria-hidden="true" />
           <div className="flex items-center gap-1">
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-7"
-              onClick={() => shiftMonth(-1)}
-              aria-label={t('schedule.prevMonth')}
-              title={t('schedule.prevMonth')}>
-              <ChevronLeft size={14} aria-hidden="true" />
-            </Button>
+            {/* A phone steps by week and picks other dates below. */}
+            <span className="hidden sm:contents">
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-7"
+                onClick={() => shiftMonth(-1)}
+                aria-label={t('schedule.prevMonth')}
+                title={t('schedule.prevMonth')}>
+                <ChevronLeft size={14} aria-hidden="true" />
+              </Button>
+            </span>
             <span className="min-w-0 truncate text-xs font-medium text-[var(--text-secondary)]">
               {formatMonthLabel(effectiveSelectedDateYmd, locale)}
             </span>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-7"
-              onClick={() => shiftMonth(1)}
-              aria-label={t('schedule.nextMonth')}
-              title={t('schedule.nextMonth')}>
-              <ChevronRight size={14} aria-hidden="true" />
-            </Button>
+            <span className="hidden sm:contents">
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-7"
+                onClick={() => shiftMonth(1)}
+                aria-label={t('schedule.nextMonth')}
+                title={t('schedule.nextMonth')}>
+                <ChevronRight size={14} aria-hidden="true" />
+              </Button>
+            </span>
           </div>
           <input
             type="date"
@@ -908,15 +901,6 @@ export function SchedulePage(props: {
                 <p className="text-sm text-[var(--text-muted)]">
                   {t('schedule.noPlansForDay')}
                 </p>
-                {canAddOnSelectedDay && (
-                  <Button
-                    variant="secondary"
-                    size="xs"
-                    onClick={() => onAddPlan(selectedDay.dateYmd)}>
-                    <Plus size={13} aria-hidden="true" />
-                    {t('plan.oneOff.add')}
-                  </Button>
-                )}
               </div>
             ) : (
               <div className="divide-y divide-[var(--border-subtle)]">

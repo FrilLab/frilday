@@ -1,21 +1,19 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { Locale } from './messages';
 import { LocaleContext } from './context';
-import { setCurrentLocale } from './current';
+import { currentLocale, setCurrentLocale } from './current';
 import { translate } from './translate';
 import { platformSettings } from '../infrastructure/platform';
 import { listenPreferencesChanged } from '../infrastructure/tauri/desktopShell';
 
-// (role: safe locale parser, type: (unknown)=>Locale)
-function parseLocale(value: unknown): Locale {
-  if (value === 'en' || value === 'ko' || value === 'ja') return value;
-  return 'en';
+function parseLocale(value: unknown): Locale | null {
+  return value === 'en' || value === 'ko' || value === 'ja' ? value : null;
 }
 
 export function LocaleProvider(props: {
   children: React.ReactNode; // (role: subtree, type: React.ReactNode)
 }) {
-  const [locale, setLocaleState] = useState<Locale>('en');
+  const [locale, setLocaleState] = useState<Locale>(currentLocale);
   const [localeLoaded, setLocaleLoaded] = useState<boolean>(false);
   const skipNextPersist = useRef(false);
 
@@ -23,11 +21,15 @@ export function LocaleProvider(props: {
     let alive = true;
 
     void (async () => {
-      const next = parseLocale(await platformSettings.get<Locale>('locale', 'en'));
-      if (alive) {
-        skipNextPersist.current = true;
-        setLocaleState(next);
-        setLocaleLoaded(true);
+      const saved = parseLocale(await platformSettings.get<unknown>('locale', null));
+      if (!alive) return;
+      const next = saved ?? currentLocale();
+      skipNextPersist.current = true;
+      setLocaleState(next);
+      setLocaleLoaded(true);
+      if (!saved) {
+        // The tray has no other way to learn the device language.
+        await platformSettings.setOnDesktopIfMissing('locale', next).catch(() => {});
       }
     })();
 
@@ -41,8 +43,10 @@ export function LocaleProvider(props: {
     let unlisten: (() => void) | null = null;
     void listenPreferencesChanged((event) => {
       if (!active || event.key !== 'locale') return;
+      const next = parseLocale(event.value);
+      if (!next) return;
       skipNextPersist.current = true;
-      setLocaleState(parseLocale(event.value));
+      setLocaleState(next);
     }).then((fn) => {
       if (active) unlisten = fn;
       else fn();
@@ -59,6 +63,10 @@ export function LocaleProvider(props: {
     skipNextPersist.current = false;
     setLocaleState(next);
   };
+
+  useEffect(() => {
+    document.documentElement.lang = locale;
+  }, [locale]);
 
   useEffect(() => {
     if (!localeLoaded) return;

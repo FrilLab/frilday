@@ -34,6 +34,7 @@ import {
   type CoreStatistics,
   type CoreTimeTotals,
 } from '../../infrastructure/tauri/core';
+import { message } from '../../i18n/current';
 
 const EMPTY_STATS: CoreStatistics = {
   week: {
@@ -74,9 +75,9 @@ function formatError(error: unknown): string {
   if (error instanceof Error) return error.message;
   if (typeof error === 'string') return error;
   try {
-    return JSON.stringify(error) || 'Unknown error';
+    return JSON.stringify(error) || message('error.unknown');
   } catch {
-    return 'Unknown error';
+    return message('error.unknown');
   }
 }
 
@@ -451,7 +452,7 @@ export function useAppModel() {
       minutes < MIN_DAILY_CAPACITY_MINUTES ||
       minutes > MAX_DAILY_CAPACITY_MINUTES
     ) {
-      setError('Daily planning capacity must be a whole number from 1 to 1440 minutes.');
+      setError(message('error.capacityRange'));
       return false;
     }
 
@@ -459,7 +460,7 @@ export function useAppModel() {
     setDailyPlanningCapacityMinutes(minutes);
     void platformSettings.set(DAILY_CAPACITY_SETTING_KEY, minutes).catch((error) => {
       setDailyPlanningCapacityMinutes(previous);
-      setError(`Failed to save daily planning capacity. ${formatError(error)}`);
+      setError(`${message('error.saveCapacity')} ${formatError(error)}`);
     });
     return true;
   };
@@ -490,7 +491,7 @@ export function useAppModel() {
     if (!updated) return false;
     notifier.notify({
       level: 'success',
-      message: 'Task updated',
+      message: t('toast.routineUpdated'),
     });
     return true;
   };
@@ -503,7 +504,7 @@ export function useAppModel() {
     setDailyMemo(input);
     notifier.notify({
       level: 'info',
-      message: 'Memo saved',
+      message: t('toast.memoSaved'),
     });
   };
 
@@ -587,7 +588,7 @@ export function useAppModel() {
     task: Task,
     options?: { skipSwitchConfirm?: boolean },
   ) => {
-    void startTimerForTask(task, 'Timer started', options);
+    void startTimerForTask(task, t('toast.timerStarted'), options);
   };
 
   const handleStopTimer = async (task: Task) => {
@@ -707,7 +708,7 @@ export function useAppModel() {
 
   const handleOpenMiniTimer = () => {
     void openMiniTimer().catch((error: unknown) => {
-      setError(`Failed to open Mini Timer. ${formatError(error)}`);
+      setError(`${message('error.openMiniTimer')} ${formatError(error)}`);
     });
   };
 

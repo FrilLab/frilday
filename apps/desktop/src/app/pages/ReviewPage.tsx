@@ -90,7 +90,7 @@ function SummaryMetric(props: {
   detail?: string;
 }) {
   return (
-    <div className="min-w-0 px-4 py-3 first:pl-0 last:pr-0 sm:px-5">
+    <div className="min-w-0 py-3 sm:px-5 sm:first:pl-0 sm:last:pr-0">
       <div className="text-xs font-medium text-[var(--text-secondary)]">
         {props.label}
       </div>
@@ -121,6 +121,7 @@ function ReviewSummary(props: {
   });
   const hasTargetedPlans = totals.targetedVarianceMinutes != null;
   const hasOpenEndedTime = totals.untargetedActualMinutes > 0;
+  const hasPlans = totals.plannedOccurrences > 0;
 
   return (
     <section
@@ -168,17 +169,23 @@ function ReviewSummary(props: {
           value={
             hasTargetedPlans
               ? formatReviewVariance(totals.targetedVarianceMinutes!, t)
-              : t('task.noTargetShort')
+              : hasPlans
+                ? t('task.noTargetShort')
+                : '—'
           }
           detail={
             hasTargetedPlans
               ? signedStatus(totals.targetedVarianceMinutes!, t)
-              : t('review.excludedFromTarget')
+              : hasPlans
+                ? t('review.excludedFromTarget')
+                : t('review.noPlansInPeriod')
           }
         />
       </div>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-[var(--border-subtle)] py-2 text-xs">
-        <span className="text-[var(--text-secondary)]">{completionContext}</span>
+        <span className="text-[var(--text-secondary)]">
+          {hasPlans ? completionContext : t('review.noPlansInPeriod')}
+        </span>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           {hasOpenEndedTime && (
             <span className="tabular-nums text-[var(--text-secondary)]">

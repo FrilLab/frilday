@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { isTauri } from './runtime';
+import { message } from '../../i18n/current';
 
 export type GoogleCalendarSummary = {
   id: string;
@@ -42,7 +43,7 @@ const DISCONNECTED_STATE: GoogleCalendarViewState = {
 
 function requireDesktop(): void {
   if (!isTauri()) {
-    throw new Error('Google Calendar integration is available in the desktop app.');
+    throw new Error(message('error.desktopOnly'));
   }
 }
 

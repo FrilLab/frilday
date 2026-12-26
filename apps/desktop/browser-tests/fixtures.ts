@@ -22,6 +22,8 @@ export class Phone {
   private now = new Date('2026-03-10T10:00:00+09:00').getTime();
   private readonly directory: string;
   private readonly origin: string;
+  /** The device language and region. */
+  locale = 'en-US';
 
   constructor(directory: string, origin: string) {
     this.directory = directory;
@@ -31,7 +33,7 @@ export class Phone {
   async open(): Promise<Page> {
     const context = await webkit.launchPersistentContext(this.directory, {
       ...devices['iPhone 15'],
-      locale: 'en-US',
+      locale: this.locale,
       timezoneId: 'Asia/Seoul',
     });
     this.context = context;
@@ -52,7 +54,7 @@ export class Phone {
     });
     const page = context.pages()[0] ?? (await context.newPage());
     await page.goto(this.origin);
-    await expect(page.getByRole('heading', { name: 'Today', level: 1 })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     // Stored for offline use from here on.
     await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
     return page;

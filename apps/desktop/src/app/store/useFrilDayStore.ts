@@ -64,6 +64,7 @@ import {
   resumeDesktopSession,
   startDesktopSession,
 } from '../../infrastructure/tauri/desktopShell';
+import { message } from '../../i18n/current';
 
 export type Filter = 'all' | Category;
 
@@ -174,7 +175,7 @@ function formatError(error: unknown): string {
   try {
     return JSON.stringify(error);
   } catch {
-    return 'Unknown error';
+    return message('error.unknown');
   }
 }
 
@@ -317,7 +318,7 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
       console.error('Failed to hydrate app data', error);
       set({
         hydrated: true,
-        errorMsg: `Failed to load app data. ${formatError(error)}`,
+        errorMsg: `${message('error.loadAppData')} ${formatError(error)}`,
       });
     }
   },
@@ -338,7 +339,7 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
       }
     } catch (error) {
       console.error('Failed to reload plans', error);
-      set({ errorMsg: `Failed to reload plans. ${formatError(error)}` });
+      set({ errorMsg: `${message('error.reloadPlans')} ${formatError(error)}` });
     }
   },
 
@@ -362,15 +363,15 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
     if (!planId && linkedRoutineId) {
       const routine = get().tasks.find((task) => task.id === linkedRoutineId);
       if (!routine) {
-        set({ errorMsg: 'Routine not found.' });
+        set({ errorMsg: message('error.routineNotFound') });
         return false;
       }
       if (!routine.isActive) {
-        set({ errorMsg: 'Archived routines cannot be scheduled.' });
+        set({ errorMsg: message('error.archivedRoutine') });
         return false;
       }
       if (!isValidYmd(input.date)) {
-        set({ errorMsg: 'Enter a valid calendar date.' });
+        set({ errorMsg: message('task.validation.invalidDate') });
         return false;
       }
       if (
@@ -381,14 +382,14 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
       ) {
         set({
           errorMsg:
-            'Planned duration must be a whole number from 1 to 720 minutes.',
+            message('task.validation.durationInvalid'),
         });
         return false;
       }
 
       const id = routinePlanId(linkedRoutineId, input.date);
       if (hasPlanHistory(get(), id, linkedRoutineId, input.date)) {
-        set({ errorMsg: 'Historical plans cannot be changed.' });
+        set({ errorMsg: message('error.pastPlan') });
         return false;
       }
 
@@ -400,7 +401,7 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
       if (conflictingPersisted) {
         set({
           errorMsg:
-            'This routine already has a plan on this date. Adjust the existing plan or use Title only.',
+            message('error.planExists'),
         });
         return false;
       }
@@ -415,7 +416,7 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
         });
       } catch (error) {
         set({
-          errorMsg: `Failed to validate the selected date. ${formatError(error)}`,
+          errorMsg: `${message('error.checkDate')} ${formatError(error)}`,
         });
         return false;
       }
@@ -423,7 +424,7 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
       if (hasVirtualOccurrence) {
         set({
           errorMsg:
-            'This routine is already scheduled on this date. Adjust the existing plan or use Title only.',
+            message('error.planExists'),
         });
         return false;
       }
@@ -439,7 +440,7 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
       ) {
         set({
           errorMsg:
-            'This routine already has a plan on this date. Adjust the existing plan or use Title only.',
+            message('error.planExists'),
         });
         return false;
       }
@@ -470,7 +471,7 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
       persist(async () => {
         await savePlan(plan);
         await syncPlanReminder({ ...plan, title: routine.title }, remind);
-      }, 'Failed to save plan.');
+      }, message('error.savePlan'));
       return true;
     }
 
@@ -478,11 +479,11 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
       ? get().plans.find((plan) => plan.id === planId && isOneOffPlan(plan))
       : undefined;
     if (planId && !current) {
-      set({ errorMsg: 'Plan not found.' });
+      set({ errorMsg: message('error.planNotFound') });
       return false;
     }
     if (current && hasPlanHistory(get(), current.id, current.id)) {
-      set({ errorMsg: 'Historical plans cannot be changed.' });
+      set({ errorMsg: message('error.pastPlan') });
       return false;
     }
 
@@ -491,7 +492,7 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
       plan = createOneOffPlan(current?.id ?? `one-off:${uid()}`, input);
     } catch (error) {
       set({
-        errorMsg: error instanceof Error ? error.message : 'Failed to save plan.',
+        errorMsg: error instanceof Error ? error.message : message('error.savePlan'),
       });
       return false;
     }
@@ -503,7 +504,7 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
     persist(async () => {
       await savePlan(plan);
       await syncPlanReminder(plan, remind);
-    }, 'Failed to save plan.');
+    }, message('error.savePlan'));
     return true;
   },
 
@@ -513,14 +514,14 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
     );
     if (!current) return true;
     if (hasPlanHistory(get(), planId, planId)) {
-      set({ errorMsg: 'Historical plans cannot be changed.' });
+      set({ errorMsg: message('error.pastPlan') });
       return false;
     }
     set({ plans: get().plans.filter((plan) => plan.id !== planId), errorMsg: '' });
     persist(async () => {
       await cancelReminderSchedule(planReminderId(planId), current.date);
       await deletePlan(planId);
-    }, 'Failed to remove plan.');
+    }, message('error.removePlan'));
     return true;
   },
 
@@ -536,7 +537,7 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
     );
     if (oneOff) {
       if (hasPlanHistory(get(), oneOff.id, oneOff.id)) {
-        set({ errorMsg: 'Historical plans cannot be changed.' });
+        set({ errorMsg: message('error.pastPlan') });
         return false;
       }
       try {
@@ -555,25 +556,25 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
           plans: [nextPlan, ...get().plans.filter((plan) => plan.id !== oneOff.id)],
           errorMsg: '',
         });
-        persist(() => savePlan(nextPlan), 'Failed to update plan.');
+        persist(() => savePlan(nextPlan), message('error.updatePlan'));
         return true;
       } catch (error) {
         set({
-          errorMsg: error instanceof Error ? error.message : 'Failed to update plan.',
+          errorMsg: error instanceof Error ? error.message : message('error.updatePlan'),
         });
         return false;
       }
     }
     const task = get().tasks.find((candidate) => candidate.id === taskId);
     if (!task) {
-      set({ errorMsg: 'Task not found.' });
+      set({ errorMsg: message('error.taskNotFound') });
       return false;
     }
     if (
       durationMinutes != null &&
       (!Number.isInteger(durationMinutes) || durationMinutes < 1 || durationMinutes > 720)
     ) {
-      set({ errorMsg: 'Planned duration must be a whole number from 1 to 720 minutes.' });
+      set({ errorMsg: message('task.validation.durationInvalid') });
       return false;
     }
 
@@ -588,7 +589,7 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
       ...(current?.movedToYmd ? [current.movedToYmd] : []),
     );
     if (hasHistory) {
-      set({ errorMsg: 'Historical plans cannot be changed.' });
+      set({ errorMsg: message('error.pastPlan') });
       return false;
     }
     if (durationMinutes == null && clearToNoTarget) {
@@ -611,7 +612,7 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
         plans: [nextPlan, ...get().plans.filter((plan) => plan.id !== nextPlan.id)],
         errorMsg: '',
       });
-      persist(() => savePlan(nextPlan), 'Failed to update plan.');
+      persist(() => savePlan(nextPlan), message('error.updatePlan'));
       return true;
     }
     if (durationMinutes == null && current?.status === 'moved') {
@@ -620,12 +621,12 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
         plans: [nextPlan, ...get().plans.filter((plan) => plan.id !== id)],
         errorMsg: '',
       });
-      persist(() => savePlan(nextPlan), 'Failed to restore plan.');
+      persist(() => savePlan(nextPlan), message('error.restorePlan'));
       return true;
     }
     if (durationMinutes == null && current) {
       set({ plans: get().plans.filter((plan) => plan.id !== id), errorMsg: '' });
-      persist(() => deletePlan(id), 'Failed to restore plan.');
+      persist(() => deletePlan(id), message('error.restorePlan'));
       return true;
     }
     if (durationMinutes == null) return true;
@@ -648,20 +649,20 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
       ...get().plans.filter((plan) => plan.id !== nextPlan.id),
     ];
     set({ plans: nextPlans, errorMsg: '' });
-    persist(() => savePlan(nextPlan), 'Failed to update plan.');
+    persist(() => savePlan(nextPlan), message('error.updatePlan'));
     return true;
   },
 
   skipPlan: ({ taskId, date }) => {
     const task = get().tasks.find((candidate) => candidate.id === taskId);
     if (!task) {
-      set({ errorMsg: 'Task not found.' });
+      set({ errorMsg: message('error.taskNotFound') });
       return false;
     }
     const id = routinePlanId(taskId, date);
     const current = get().plans.find((plan) => plan.id === id);
     if (hasPlanHistory(get(), id, taskId, date)) {
-      set({ errorMsg: 'Historical plans cannot be changed.' });
+      set({ errorMsg: message('error.pastPlan') });
       return false;
     }
     const nextPlan = createRoutinePlan({
@@ -676,7 +677,7 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
       plans: [nextPlan, ...get().plans.filter((plan) => plan.id !== nextPlan.id)],
       errorMsg: '',
     });
-    persist(() => savePlan(nextPlan), 'Failed to skip plan.');
+    persist(() => savePlan(nextPlan), message('error.skipPlan'));
     return true;
   },
 
@@ -693,7 +694,7 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
       ...(current.movedToYmd ? [current.movedToYmd] : []),
     );
     if (hasHistory) {
-      set({ errorMsg: 'Historical plans cannot be changed.' });
+      set({ errorMsg: message('error.pastPlan') });
       return false;
     }
 
@@ -703,23 +704,23 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
         plans: [nextPlan, ...get().plans.filter((plan) => plan.id !== id)],
         errorMsg: '',
       });
-      persist(() => savePlan(nextPlan), 'Failed to restore plan.');
+      persist(() => savePlan(nextPlan), message('error.restorePlan'));
       return true;
     }
 
     set({ plans: get().plans.filter((plan) => plan.id !== id), errorMsg: '' });
-    persist(() => deletePlan(id), 'Failed to restore plan.');
+    persist(() => deletePlan(id), message('error.restorePlan'));
     return true;
   },
 
   movePlan: async ({ taskId, planId, fromDate, destinationDate }) => {
     const task = get().tasks.find((candidate) => candidate.id === taskId);
     if (!task) {
-      set({ errorMsg: 'Task not found.' });
+      set({ errorMsg: message('error.taskNotFound') });
       return false;
     }
     if (!isValidYmd(fromDate) || !isValidYmd(destinationDate)) {
-      set({ errorMsg: 'Enter a valid calendar date.' });
+      set({ errorMsg: message('task.validation.invalidDate') });
       return false;
     }
     const sourceId = routinePlanId(taskId, fromDate);
@@ -735,12 +736,12 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
       });
 
     if (sourcePlan.routineId !== taskId || sourcePlan.date !== fromDate) {
-      set({ errorMsg: 'The selected plan does not belong to this routine.' });
+      set({ errorMsg: message('error.otherRoutinePlan') });
       return false;
     }
 
     if (sourcePlan.status === 'skipped') {
-      set({ errorMsg: 'Skipped plans cannot be moved.' });
+      set({ errorMsg: message('error.moveSkippedPlan') });
       return false;
     }
     if (
@@ -752,13 +753,13 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
         ...(sourcePlan.movedToYmd ? [sourcePlan.movedToYmd] : []),
       )
     ) {
-      set({ errorMsg: 'Historical plans cannot be changed.' });
+      set({ errorMsg: message('error.pastPlan') });
       return false;
     }
 
     if (fromDate === destinationDate) {
       if (sourcePlan.status !== 'moved') {
-        set({ errorMsg: 'Choose a different destination date.' });
+        set({ errorMsg: message('error.sameDate') });
         return false;
       }
 
@@ -772,7 +773,7 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
           plans: get().plans.filter((plan) => plan.id !== sourcePlan.id),
           errorMsg: '',
         });
-        persist(() => deletePlan(sourcePlan.id), 'Failed to restore plan.');
+        persist(() => deletePlan(sourcePlan.id), message('error.restorePlan'));
       } else {
         set({
           plans: [
@@ -781,7 +782,7 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
           ],
           errorMsg: '',
         });
-        persist(() => savePlan(restoredPlan), 'Failed to restore plan.');
+        persist(() => savePlan(restoredPlan), message('error.restorePlan'));
       }
       return true;
     }
@@ -794,7 +795,7 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
     );
     if (conflicts) {
       set({
-        errorMsg: 'This routine already has a plan on the destination date.',
+        errorMsg: message('error.dateTaken'),
       });
       return false;
     }
@@ -809,14 +810,14 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
       });
     } catch (error) {
       set({
-        errorMsg: `Failed to validate the destination date. ${formatError(error)}`,
+        errorMsg: `${message('error.checkDestination')} ${formatError(error)}`,
       });
       return false;
     }
 
     if (hasVirtualDestination) {
       set({
-        errorMsg: 'This routine already has a plan on the destination date.',
+        errorMsg: message('error.dateTaken'),
       });
       return false;
     }
@@ -830,7 +831,7 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
       plans: [nextPlan, ...get().plans.filter((plan) => plan.id !== sourcePlan.id)],
       errorMsg: '',
     });
-    persist(() => savePlan(nextPlan), 'Failed to move plan.');
+    persist(() => savePlan(nextPlan), message('error.movePlan'));
     return true;
   },
 
@@ -863,11 +864,11 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
       const nextTasks = [task, ...get().tasks];
 
       set({ tasks: nextTasks, errorMsg: '' });
-      persist(() => saveTask(task), 'Failed to save task.');
+      persist(() => saveTask(task), message('error.saveRoutine'));
       return true;
     } catch (e) {
       set({
-        errorMsg: e instanceof Error ? e.message : 'Failed to create task.',
+        errorMsg: e instanceof Error ? e.message : message('error.createRoutine'),
       });
       return false;
     }
@@ -887,7 +888,7 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
   }) => {
     const targetTask = get().tasks.find((task) => task.id === taskId);
     if (!targetTask) {
-      set({ errorMsg: 'Task not found.' });
+      set({ errorMsg: message('error.taskNotFound') });
       return false;
     }
 
@@ -908,11 +909,11 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
       );
 
       set({ tasks: nextTasks, errorMsg: '' });
-      persist(() => saveTask(nextTask), 'Failed to update task.');
+      persist(() => saveTask(nextTask), message('error.updateRoutine'));
       return true;
     } catch (error) {
       set({
-        errorMsg: error instanceof Error ? error.message : 'Failed to update task.',
+        errorMsg: error instanceof Error ? error.message : message('error.updateRoutine'),
       });
       return false;
     }
@@ -920,7 +921,7 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
 
   archiveTask: (taskId) => {
     if (hasOpenTimeEntry(get().timeEntries, taskId)) {
-      set({ errorMsg: 'Pause or finish the timer before archiving this task.' });
+      set({ errorMsg: message('error.archiveRunning') });
       return;
     }
 
@@ -931,7 +932,7 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
     set({ tasks: nextTasks, errorMsg: '' });
     persist(
       () => setTaskActive(taskId, false),
-      'Failed to archive task.',
+      message('error.archiveRoutine'),
     );
   },
 
@@ -943,7 +944,7 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
     set({ tasks: nextTasks, errorMsg: '' });
     persist(
       () => setTaskActive(taskId, true),
-      'Failed to restore task.',
+      message('error.restoreRoutine'),
     );
   },
 
@@ -959,7 +960,7 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
           effectivePlanDate(standalonePlan) !== date ||
           !planIsExecutable(standalonePlan)
         ) {
-          set({ errorMsg: 'This Plan is not available today.' });
+          set({ errorMsg: message('error.planUnavailableToday') });
           return;
         }
 
@@ -985,7 +986,7 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
         set({ completions: nextCompletions, errorMsg: '' });
         persist(
           () => setCompletion(taskId, date, completed, completed ? standalonePlan.id : null),
-          'Failed to update Plan completion.',
+          message('error.updateCompletion'),
         );
         return;
       }
@@ -1035,7 +1036,7 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
         if (autoArchived && toggledTask) {
           getNotifier().notify({
             level: 'info',
-            message: `Auto-archived: ${toggledTask.title}`,
+            message: message('toast.autoArchived', { title: toggledTask.title }),
           });
         }
 
@@ -1062,10 +1063,10 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
                 ? [setTaskActive(taskId, false)]
                 : []),
             ]).then(() => undefined),
-          'Failed to update completion.',
+          message('error.updateCompletion'),
         );
       } catch (error) {
-        set({ errorMsg: `Failed to update completion. ${formatError(error)}` });
+        set({ errorMsg: `${message('error.updateCompletion')} ${formatError(error)}` });
       }
     }),
 
@@ -1087,7 +1088,7 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
     };
 
     set({ taskDailyMemos: nextMemos, errorMsg: '' });
-    persist(() => saveTaskDailyMemo(memo), 'Failed to save memo.');
+    persist(() => saveTaskDailyMemo(memo), message('error.saveMemo'));
   },
 
   startTimer: ({ taskId, today }) =>
@@ -1112,7 +1113,7 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
           (standalonePlan
             ? standalonePlanToTask(standalonePlan)
             : null);
-        if (!task) throw new Error('Task not found.');
+        if (!task) throw new Error(message('error.taskNotFound'));
         const sourcePlanId = standalonePlan
           ? standalonePlan.id
           : routinePlanId(taskId, date);
@@ -1121,7 +1122,7 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
           sourcePlan?.status === 'moved' &&
           sourcePlan.movedToYmd !== date
         ) {
-          throw new Error('Moved plans cannot be started on their source date.');
+          throw new Error(message('error.startMovedPlan'));
         }
         const movedPlan = standalonePlan
           ? undefined
@@ -1143,13 +1144,13 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
           standalonePlan &&
           !planIsExecutable(standalonePlan)
         ) {
-          throw new Error('This Plan is no longer available.');
+          throw new Error(message('error.planGone'));
         }
         if (standalonePlan && effectivePlanDate(standalonePlan) !== date) {
-          throw new Error('This Plan is not scheduled for today.');
+          throw new Error(message('error.planNotToday'));
         }
         if (executionPlan.status === 'skipped') {
-          throw new Error('Skipped plans cannot be started.');
+          throw new Error(message('error.startSkippedPlan'));
         }
         if (!existingPlan) {
           await enqueuePersistence(() => savePlan(executionPlan));
@@ -1187,14 +1188,14 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
               startedAt: nowIso,
             });
         if (
-          !(await persistTimerEntries(nextTimeEntries, 'Failed to start timer.'))
+          !(await persistTimerEntries(nextTimeEntries, message('error.startTimer')))
         ) {
           return { ok: false, changed: false };
         }
         set({ timeEntries: nextTimeEntries, targetReached: [], errorMsg: '' });
         return { ok: true, changed: true };
       } catch (error) {
-        set({ errorMsg: `Failed to start timer. ${formatError(error)}` });
+        set({ errorMsg: `${message('error.startTimer')} ${formatError(error)}` });
         return { ok: false, changed: false };
       }
     }),
@@ -1218,7 +1219,7 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
           });
           return { ok: true, changed: output.changed };
         } catch (error) {
-          set({ errorMsg: `Failed to pause timer. ${formatError(error)}` });
+          set({ errorMsg: `${message('error.pauseTimer')} ${formatError(error)}` });
           return { ok: false, changed: false };
         }
       }
@@ -1240,14 +1241,14 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
           pausedAt: nowIso,
         });
         if (
-          !(await persistTimerEntries(nextTimeEntries, 'Failed to pause timer.'))
+          !(await persistTimerEntries(nextTimeEntries, message('error.pauseTimer')))
         ) {
           return { ok: false, changed: false };
         }
         set({ timeEntries: nextTimeEntries, targetReached: [], errorMsg: '' });
         return { ok: true, changed: true };
       } catch (error) {
-        set({ errorMsg: `Failed to pause timer. ${formatError(error)}` });
+        set({ errorMsg: `${message('error.pauseTimer')} ${formatError(error)}` });
         return { ok: false, changed: false };
       }
     }),
@@ -1271,7 +1272,7 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
           });
           return { ok: true, changed: output.changed };
         } catch (error) {
-          set({ errorMsg: `Failed to resume timer. ${formatError(error)}` });
+          set({ errorMsg: `${message('error.resumeTimer')} ${formatError(error)}` });
           return { ok: false, changed: false };
         }
       }
@@ -1293,14 +1294,14 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
           resumedAt: nowIso,
         });
         if (
-          !(await persistTimerEntries(nextTimeEntries, 'Failed to resume timer.'))
+          !(await persistTimerEntries(nextTimeEntries, message('error.resumeTimer')))
         ) {
           return { ok: false, changed: false };
         }
         set({ timeEntries: nextTimeEntries, targetReached: [], errorMsg: '' });
         return { ok: true, changed: true };
       } catch (error) {
-        set({ errorMsg: `Failed to resume timer. ${formatError(error)}` });
+        set({ errorMsg: `${message('error.resumeTimer')} ${formatError(error)}` });
         return { ok: false, changed: false };
       }
     }),
@@ -1324,7 +1325,7 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
           });
           return { ok: true, changed: output.changed };
         } catch (error) {
-          set({ errorMsg: `Failed to finish timer. ${formatError(error)}` });
+          set({ errorMsg: `${message('error.finishTimer')} ${formatError(error)}` });
           return { ok: false, changed: false };
         }
       }
@@ -1343,14 +1344,14 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
           endedAt: nowIso,
         });
         if (
-          !(await persistTimerEntries(nextTimeEntries, 'Failed to finish timer.'))
+          !(await persistTimerEntries(nextTimeEntries, message('error.finishTimer')))
         ) {
           return { ok: false, changed: false };
         }
         set({ timeEntries: nextTimeEntries, targetReached: [], errorMsg: '' });
         return { ok: true, changed: true };
       } catch (error) {
-        set({ errorMsg: `Failed to finish timer. ${formatError(error)}` });
+        set({ errorMsg: `${message('error.finishTimer')} ${formatError(error)}` });
         return { ok: false, changed: false };
       }
     }),

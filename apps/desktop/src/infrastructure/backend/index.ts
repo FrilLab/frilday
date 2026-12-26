@@ -1,5 +1,6 @@
 import { invoke as tauriInvoke } from '@tauri-apps/api/core';
 import { isTauri } from '../tauri/runtime';
+import { message } from '../../i18n/current';
 
 type Invoke = (command: string, payload?: Record<string, unknown>) => Promise<unknown>;
 
@@ -26,5 +27,5 @@ export async function invokeBackend<T>(
 ): Promise<T> {
   if (isTauri()) return tauriInvoke<T>(command, payload);
   if (webInvoke) return (await webInvoke(command, payload)) as T;
-  throw new Error('FrilDay storage is unavailable in this runtime.');
+  throw new Error(message('error.noStorage'));
 }

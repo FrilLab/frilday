@@ -70,6 +70,16 @@ All notable changes to FrilDay are recorded here.
 - Show the missing labels for adding a reminder and deleting a journal entry.
 - A reminder that the desktop system refuses to show is recorded as missed
   instead of delivered.
+- Errors and notices follow the chosen language. About 50 messages were always
+  in English. Technical details after a message can still be in English.
+- The first start uses the device language when it is Korean or Japanese. A
+  chosen language always wins.
+- Leaving a memo without changing it no longer saves it or shows a notice.
+- An empty Today screen offers adding a plan and creating a routine in one
+  place instead of showing the same message and button twice.
+- Durations read the same everywhere (1h 27m instead of 87m), English counts use
+  the singular for one, and Review says when a period has no plans.
+- The iPhone Schedule header fits in one row.
 
 ### Security
 

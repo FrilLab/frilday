@@ -33,9 +33,10 @@ The strict RustSec release gate is:
 cargo audit --file Cargo.lock --deny warnings
 ```
 
-Do not treat this gate as passing while issue #124's unmaintained zbus paths
-remain in the lockfile. The regular CI audit uses a less strict policy for pull
-requests; it does not replace this release gate.
+It passes since the unmaintained zbus crates were removed (#124, #156). Run it
+again for each release, because new advisories appear over time. The regular CI
+audit uses a less strict policy for pull requests; it does not replace this
+release gate.
 
 ## Kinds of artifact
 
