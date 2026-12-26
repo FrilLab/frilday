@@ -50,6 +50,9 @@ pub enum ExternalEventChange {
         calendar_id: String,
         event_id: String,
         occurrence_id: Option<String>,
+        /// The event still exists, on a date outside the import window. Only a
+        /// Plan inside the window is affected then.
+        outside_window: bool,
     },
 }
 
@@ -147,12 +150,13 @@ impl ExternalEventChange {
                 calendar_id: identity.calendar_id,
                 event_id: identity.event_id,
                 occurrence_id: identity.occurrence_id,
+                outside_window: false,
             },
         }
     }
 
     /// An event that moved out of the window must also stop being executable
-    /// on its old date.
+    /// on its old date. An event that never was in it changes nothing.
     pub fn within(self, window: ExternalImportWindow) -> Self {
         match self {
             Self::Upsert(event)
@@ -163,6 +167,7 @@ impl ExternalEventChange {
                     calendar_id: event.calendar_id,
                     event_id: event.event_id,
                     occurrence_id: event.occurrence_id,
+                    outside_window: true,
                 }
             }
             change => change,
@@ -363,7 +368,7 @@ pub fn reconcile_external_plans_with_changes(
         .collect::<HashMap<_, _>>();
 
     for change in changes {
-        let (identity, incoming_plan) = match change {
+        let (identity, incoming_plan, outside_window) = match change {
             ExternalEventChange::Upsert(event) => {
                 let identity = ExternalPlanIdentity::new(
                     event.provider_id.clone(),
@@ -390,6 +395,7 @@ pub fn reconcile_external_plans_with_changes(
                             ExternalReconciliationError::InvalidDate(error.to_string())
                         })?,
                     ),
+                    false,
                 )
             }
             ExternalEventChange::Remove {
@@ -397,6 +403,7 @@ pub fn reconcile_external_plans_with_changes(
                 calendar_id,
                 event_id,
                 occurrence_id,
+                outside_window,
             } => {
                 let identity = ExternalPlanIdentity::new(
                     provider_id.clone(),
@@ -405,7 +412,7 @@ pub fn reconcile_external_plans_with_changes(
                     occurrence_id.clone(),
                 )
                 .map_err(ExternalReconciliationError::InvalidIdentity)?;
-                (identity, None)
+                (identity, None, *outside_window)
             }
         };
         let plan_id = Plan::id_for_external_source(&identity);
@@ -437,7 +444,9 @@ pub fn reconcile_external_plans_with_changes(
                 next.push(incoming_plan);
             }
         } else if let Some(current) = positions.get(&plan_id).map(|index| &mut next[*index]) {
-            current.mark_source_unavailable();
+            if !outside_window || window.contains(current.date()) {
+                current.mark_source_unavailable();
+            }
         }
     }
 
@@ -986,6 +995,7 @@ mod tests {
             calendar_id: first.calendar_id.clone(),
             event_id: first.event_id.clone(),
             occurrence_id: first.occurrence_id.clone(),
+            outside_window: false,
         }];
         let selected = HashSet::from(["calendar-1".to_owned()]);
 
@@ -1319,5 +1329,41 @@ mod tests {
         let removed = apply(&mut data, &[read("calendar-1", &[], true)]);
         assert_eq!(removed.made_unavailable, 2);
         assert_eq!(data.plans[0].title.as_deref(), Some("A"));
+    }
+
+    #[test]
+    fn an_event_outside_the_window_only_affects_a_plan_inside_it() {
+        let window = |start, end| ExternalImportWindow::parse(start, end).unwrap();
+        let outside = |event_id: &str, window| CalendarRead {
+            calendar_id: "calendar-1".to_owned(),
+            changes: vec![ExternalEventChange::from_event(
+                identity("calendar-1", event_id),
+                Some(timed("A", 1_800)),
+                "FrilDay",
+                EventFilter::TaggedOrDedicated,
+            )
+            .within(window)],
+            window,
+            complete: true,
+        };
+        let mut stored = data(vec![]);
+        apply(&mut stored, &[read("calendar-1", &[("a", "A")], true)]);
+
+        // The next month: last month's Plan keeps its planned time.
+        let mut next_month = stored.clone();
+        let update = apply(
+            &mut next_month,
+            &[outside("a", window("2026-02-01", "2026-02-28"))],
+        );
+        assert_eq!(update, ExternalPlanUpdate::default());
+
+        // The event moved from the 20th, inside the window, to the 5th.
+        let mut moved = stored.clone();
+        moved.plans[0].date = "2026-01-20".to_owned();
+        let update = apply(
+            &mut moved,
+            &[outside("a", window("2026-01-19", "2026-01-25"))],
+        );
+        assert_eq!(update.made_unavailable, 1);
     }
 }

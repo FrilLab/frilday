@@ -138,13 +138,17 @@ The import convention is deterministic and intentionally small:
   Session or Completion history keeps its prior date, title, and planned
   duration; no calendar duration is written as actual tracked time.
 - Reconciliation only marks missing Google Plans unavailable inside the
-  requested window. Plans outside that window and local Plans are preserved.
+  requested window. Plans outside that window and local Plans are preserved,
+  also when the event itself is reported from outside it.
 
 Google Calendar sync stores one provider sync cursor per selected calendar in
 the versioned settings record. The first sync reads the complete event
 collection and filters it locally; successful later syncs use the provider's
 incremental `syncToken`. A `410 Gone`/expired cursor discards only that
-calendar's cursor and retries a complete rescan. Missing, cancelled, deleted,
+calendar's cursor and retries a complete rescan. A cursor is stored with the
+period it was read for, which reaches 30 days past the requested end. Once the
+requested period leaves it, the calendar is read in full again, because an
+incremental answer never mentions unchanged events. Missing, cancelled, deleted,
 untagged, invalid, and moved-out-of-window events become unavailable source
 states rather than deleted Plans. A full rescan only reconciles absence for
 the calendar that was fully read, while an incremental response applies only
@@ -152,8 +156,8 @@ the returned upserts/tombstones.
 
 Changing the selected-calendar set marks Plans from deselected calendars
 unavailable and clears their cursors so re-selection performs a fresh import.
-Sync writes Plans and cursor state only after all selected-calendar reads have
-succeeded. Network, auth, or provider errors retain the last successful local
+Sync writes Plans, in one transaction, and then cursor state, only after all
+selected-calendar reads have succeeded. Network, auth, or provider errors retain the last successful local
 Plans and cursor, record a last-sync error, and remain retryable through
 `Sync now`.
 

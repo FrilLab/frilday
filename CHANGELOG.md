@@ -45,6 +45,12 @@ All notable changes to FrilDay are recorded here.
 
 ### Fixed
 
+- Google Calendar events that already existed are imported when their week
+  comes up. Until now only events changed after the first sync arrived. The
+  first sync after this update reads each selected calendar again in full.
+- Reading a calendar again no longer marks imported plans of earlier periods as
+  unavailable, which removed their planned time from Review.
+- Accounts with more than one page of Google calendars show all of them.
 - Keep waiting for the Google sign-in redirect on macOS when it arrives just
   after the browser connects.
 - iPhone updates wait until a change in progress is stored, never reload another
