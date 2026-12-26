@@ -250,6 +250,7 @@ export const en = {
     prepareTimer: 'Visual timer',
     remainingShort: '{time} left',
     overtimeShort: '+{time} over',
+    targetCheckFailed: 'The timer target could not be checked.',
     clockWarning: 'System clock moved earlier than session start. Elapsed time is held safely.',
     statusAnnouncement: '{task}: {status}',
     overBy: 'Over by',

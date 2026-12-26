@@ -249,6 +249,7 @@ export const ko = {
     prepareTimer: '타이머 열기',
     remainingShort: '{time} 남음',
     overtimeShort: '+{time} 초과',
+    targetCheckFailed: '타이머 목표 시간을 확인하지 못했습니다.',
     clockWarning: '시스템 시계가 세션 시작 시각보다 이전으로 이동했습니다. 경과 시간이 안전하게 유지됩니다.',
     statusAnnouncement: '{task}: {status}',
     overBy: '초과 시간',
