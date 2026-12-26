@@ -248,6 +248,7 @@ export const ja = {
     prepareTimer: 'タイマーを開く',
     remainingShort: '残り {time}',
     overtimeShort: '+{time} 超過',
+    targetCheckFailed: 'タイマーの目標時間を確認できませんでした。',
     clockWarning: 'システム時計がセッション開始時刻より前に戻りました。経過時間は安全に保持されています。',
     statusAnnouncement: '{task}: {status}',
     overBy: '超過時間',

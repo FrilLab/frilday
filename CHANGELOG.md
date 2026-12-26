@@ -45,6 +45,9 @@ All notable changes to FrilDay are recorded here.
 
 ### Fixed
 
+- An error message, such as a failed save, stays until it is dismissed or the
+  next action succeeds. While a timer was running, it disappeared within a
+  second.
 - Google Calendar events that already existed are imported when their week
   comes up. Until now only events changed after the first sync arrived. The
   first sync after this update reads each selected calendar again in full.

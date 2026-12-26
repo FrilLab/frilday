@@ -31,6 +31,8 @@ import {
   createTaskEntity,
   updateTaskEntity,
 } from '../../domain/task/taskFactory';
+import { currentLocale } from '../../i18n/current';
+import { translate } from '../../i18n/translate';
 import { getNotifier } from '../di/notifierDI';
 import { upsertDailyMemo } from '../../domain/memo';
 import { createRoutinePlan, routinePlanId } from '../../domain/plan/plan';
@@ -283,6 +285,9 @@ const enqueueTimerMutation = createSerialQueue<TimerMutationResult>();
 // Monotonic sequence preventing stale async snapshot reads from overwriting a
 // newer authoritative session mutation.
 let latestTimeEntriesSeq = 0;
+// The last error the per-second target check reported, so that the check never
+// clears or replaces an error the person has not read yet.
+let targetCheckError = '';
 
 export const useFrilDayStore = create<FrilDayState>((set, get) => ({
   hydrated: false,
@@ -337,7 +342,8 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
     try {
       const { timeEntries } = await loadAppData();
       if (seq === latestTimeEntriesSeq) {
-        set({ timeEntries, targetReached: [], errorMsg: '' });
+        // Reading Sessions says nothing about an error reported elsewhere.
+        set({ timeEntries, targetReached: [] });
       }
     } catch (error) {
       console.error('Failed to sync sessions from desktop authority', error);
@@ -1357,18 +1363,24 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
         nowIso,
       });
     } catch (error) {
-      set({ errorMsg: `Failed to check timer target. ${formatError(error)}` });
+      const previous = targetCheckError;
+      targetCheckError = `${translate(currentLocale(), 'timer.targetCheckFailed')} ${formatError(error)}`;
+      const { errorMsg } = get();
+      if (errorMsg === '' || errorMsg === previous) {
+        set({ errorMsg: targetCheckError });
+      }
       return [];
     }
 
     set((state) => {
+      const errorMsg = state.errorMsg === targetCheckError ? '' : state.errorMsg;
       if (
-        state.errorMsg === '' &&
+        state.errorMsg === errorMsg &&
         sameTargetReached(state.targetReached, result.tasks)
       ) {
         return state;
       }
-      return { targetReached: result.tasks, errorMsg: '' };
+      return { targetReached: result.tasks, errorMsg };
     });
     return result.tasks;
   },
