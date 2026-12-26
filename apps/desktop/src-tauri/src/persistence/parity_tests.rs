@@ -9,7 +9,7 @@ use tauri::Manager;
 use super::*;
 use crate::session_authority::{
     finish_session_authoritative, pause_session_authoritative, resume_session_authoritative,
-    start_session_authoritative,
+    shorten_session_authoritative, start_session_authoritative,
 };
 use frilday_contract::commands;
 
@@ -62,6 +62,14 @@ async fn call(
             finish_session_authoritative(&pool, &authority, arg(args, "request"))
                 .await
                 .map(out)
+        }
+        "desktop_session_shorten" => {
+            shorten_session_authoritative(&pool, &authority, arg(args, "request"))
+                .await
+                .map(out)
+        }
+        "core_shorten_session" => {
+            crate::core_commands::core_shorten_session(arg(args, "request")).map(out)
         }
         "delete_plan" => delete_plan(pool, arg(args, "planId")).await.map(out),
         "delete_task" => delete_task(pool, arg(args, "taskId")).await.map(out),

@@ -21,6 +21,8 @@ pub enum SessionError {
     MultipleRunningSessions,
     OpenSessionAlreadyExists,
     DuplicateSessionId,
+    NotFinished,
+    NotShorter,
 }
 
 impl fmt::Display for SessionError {
@@ -49,6 +51,10 @@ impl fmt::Display for SessionError {
                 formatter.write_str("an open session must be finished before starting another")
             }
             Self::DuplicateSessionId => formatter.write_str("session ids must be unique"),
+            Self::NotFinished => formatter.write_str("only a finished session can be corrected"),
+            Self::NotShorter => {
+                formatter.write_str("a session can only be corrected to a shorter time")
+            }
         }
     }
 }
@@ -285,6 +291,32 @@ impl Session {
         self.finish(ended_at)
     }
 
+    /// Correct a finished Session that recorded too much time, such as a timer
+    /// left running. The end moves back by exactly the time removed, so the
+    /// start, the pauses and the difference between the two stay as recorded.
+    /// Time is never added, because only a timer may record work.
+    pub fn shorten_to(&mut self, actual: ActualDuration) -> Result<(), SessionError> {
+        let Some(ended_at) = self.ended_at else {
+            return Err(SessionError::NotFinished);
+        };
+        if actual >= self.actual_duration_at(ended_at) {
+            return Err(SessionError::NotShorter);
+        }
+        let corrected_millis = actual.minutes().saturating_mul(60_000);
+        let removed_millis = self.accumulated_millis.saturating_sub(corrected_millis);
+        self.accumulated_millis = corrected_millis;
+        // Without active time nothing separates the end from the start. Stored
+        // records rely on this: no active time means "use start to end".
+        self.ended_at = Some(if corrected_millis == 0 {
+            self.started_at
+        } else {
+            let removed = i64::try_from(removed_millis).unwrap_or(i64::MAX);
+            let moved = ended_at.unix_millis().saturating_sub(removed);
+            Timestamp::from_unix_millis(moved).max(self.started_at)
+        });
+        Ok(())
+    }
+
     pub fn actual_duration(&self) -> Option<ActualDuration> {
         self.ended_at
             .map(|ended_at| self.actual_duration_at(ended_at))
@@ -481,5 +513,110 @@ impl SessionLedger {
             return Err(SessionError::OpenSessionAlreadyExists);
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(minutes: i64) -> Timestamp {
+        Timestamp::from_unix_seconds(minutes * 60)
+    }
+
+    fn session() -> Session {
+        Session::start(
+            SessionId::new("session-1").unwrap(),
+            Some(RoutineId::new("routine-1").unwrap()),
+            None,
+            LocalDate::parse("2026-01-05").unwrap(),
+            at(0),
+        )
+        .unwrap()
+    }
+
+    fn paused_for_ten_minutes_then_finished() -> Session {
+        let mut session = session();
+        session.pause(at(20)).unwrap();
+        session.resume(at(30)).unwrap();
+        session.finish(at(90)).unwrap();
+        session
+    }
+
+    #[test]
+    fn shortening_moves_the_end_by_the_time_it_removes() {
+        let mut session = paused_for_ten_minutes_then_finished();
+        assert_eq!(session.actual_duration().unwrap().minutes(), 80);
+
+        session
+            .shorten_to(ActualDuration::from_minutes(45))
+            .unwrap();
+
+        assert_eq!(session.actual_duration().unwrap().minutes(), 45);
+        assert_eq!(session.started_at(), at(0));
+        assert_eq!(session.ended_at(), Some(at(55)));
+    }
+
+    #[test]
+    fn shortening_in_steps_ends_where_one_correction_would() {
+        let mut stepped = paused_for_ten_minutes_then_finished();
+        stepped
+            .shorten_to(ActualDuration::from_minutes(60))
+            .unwrap();
+        stepped
+            .shorten_to(ActualDuration::from_minutes(45))
+            .unwrap();
+        let mut direct = paused_for_ten_minutes_then_finished();
+        direct.shorten_to(ActualDuration::from_minutes(45)).unwrap();
+        assert_eq!(stepped, direct);
+    }
+
+    #[test]
+    fn shortening_to_nothing_ends_at_the_start() {
+        let mut session = paused_for_ten_minutes_then_finished();
+        session.shorten_to(ActualDuration::zero()).unwrap();
+        assert_eq!(session.accumulated_millis(), 0);
+        assert_eq!(session.ended_at(), Some(session.started_at()));
+    }
+
+    #[test]
+    fn a_correction_never_adds_time_or_touches_an_open_session() {
+        let mut finished = paused_for_ten_minutes_then_finished();
+        let before = finished.clone();
+        for minutes in [80, 81, u64::MAX] {
+            let result = finished.shorten_to(ActualDuration::from_minutes(minutes));
+            assert_eq!(result, Err(SessionError::NotShorter));
+        }
+        assert_eq!(finished, before);
+
+        let mut open = session();
+        assert_eq!(
+            open.shorten_to(ActualDuration::zero()),
+            Err(SessionError::NotFinished)
+        );
+        open.pause(at(20)).unwrap();
+        assert_eq!(
+            open.shorten_to(ActualDuration::zero()),
+            Err(SessionError::NotFinished)
+        );
+    }
+
+    #[test]
+    fn a_stored_session_with_more_active_time_than_its_span_keeps_a_valid_end() {
+        let mut session = Session::from_persisted(
+            SessionId::new("session-1").unwrap(),
+            Some(RoutineId::new("routine-1").unwrap()),
+            None,
+            LocalDate::parse("2026-01-05").unwrap(),
+            at(0),
+            Some(at(10)),
+            60 * 60_000,
+            None,
+            None,
+        )
+        .unwrap();
+        session.shorten_to(ActualDuration::from_minutes(5)).unwrap();
+        assert_eq!(session.ended_at(), Some(at(0)));
+        assert_eq!(session.actual_duration().unwrap().minutes(), 5);
     }
 }

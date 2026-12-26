@@ -2,9 +2,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 pub use frilday_contract::sessions::{
     build_session_snapshot, parse_iso_millis, DesktopSessionControlRequest,
-    DesktopSessionMutationOutput, DesktopSessionSnapshot, DesktopStartSessionRequest,
+    DesktopSessionMutationOutput, DesktopSessionSnapshot, DesktopShortenSessionRequest,
+    DesktopStartSessionRequest,
 };
-use frilday_contract::sessions::{control, start, SessionAction};
+use frilday_contract::sessions::{control, shorten, start, SessionAction};
 use sqlx::SqlitePool;
 use tauri::{AppHandle, State};
 use time::{macros::format_description, OffsetDateTime};
@@ -96,6 +97,21 @@ pub async fn finish_session_authoritative(
     control_session(pool, authority, SessionAction::Finish, request).await
 }
 
+pub async fn shorten_session_authoritative(
+    pool: &SqlitePool,
+    authority: &SessionAuthorityState,
+    request: DesktopShortenSessionRequest,
+) -> Result<DesktopSessionMutationOutput, String> {
+    let _guard = authority.lock().await;
+    initialize_schema(pool).await?;
+    let data = load_app_data_from_pool(pool).await?;
+    let now_iso = request
+        .timestamp_iso
+        .clone()
+        .unwrap_or_else(|| now_utc_millis_and_iso().1);
+    store_change(pool, shorten(data, &request, &now_iso)?).await
+}
+
 async fn control_session(
     pool: &SqlitePool,
     authority: &SessionAuthorityState,
@@ -183,6 +199,19 @@ pub async fn desktop_session_finish(
     let pool = database.inner().clone();
     let output =
         finish_session_authoritative(&pool, authority.inner(), request.unwrap_or_default()).await?;
+    desktop_shell::publish_session_change(&app, &output);
+    Ok(output)
+}
+
+#[tauri::command]
+pub async fn desktop_session_shorten(
+    app: AppHandle,
+    database: State<'_, SqlitePool>,
+    authority: State<'_, SessionAuthorityState>,
+    request: DesktopShortenSessionRequest,
+) -> Result<DesktopSessionMutationOutput, String> {
+    let pool = database.inner().clone();
+    let output = shorten_session_authoritative(&pool, authority.inner(), request).await?;
     desktop_shell::publish_session_change(&app, &output);
     Ok(output)
 }

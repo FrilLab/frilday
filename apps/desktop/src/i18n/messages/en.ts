@@ -49,6 +49,7 @@ export const en = {
     timerPaused: 'Timer paused',
     timerResumed: 'Timer resumed',
     timerFinished: 'Timer finished',
+    sessionCorrected: 'Session time corrected',
   },
   common: {
     todaySections: 'Today sections',
@@ -422,6 +423,17 @@ export const en = {
     associatedSessions: 'Sessions & notes',
     sessionCount: '{count} sessions',
     noSessionsInPeriod: 'No sessions recorded in this period.',
+    correction: {
+      action: 'Correct time',
+      title: 'Correct recorded time',
+      description: 'Use this when a timer was left running. The start stays the same, and the end moves back by the time you remove.',
+      minutes: 'Actual time (min)',
+      recorded: 'Recorded',
+      corrected: 'Corrected',
+      hint: 'Enter less than {duration}.',
+      irreversible: 'Time can only be shortened. A corrected session cannot be made longer again.',
+      failed: 'The session could not be corrected.',
+    },
     compareRoutines: 'Time investment by routine',
     nonAdditiveBasisNote: 'Shown per routine using each routine’s own denominator; do not sum averages calculated over different observation days.',
     status: {

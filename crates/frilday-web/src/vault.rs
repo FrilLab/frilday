@@ -147,6 +147,7 @@ fn run(state: &mut State, command: &str, payload: Value) -> Result<Value, String
         "core_pause_timer" => core!(core_pause_timer),
         "core_resume_timer" => core!(core_resume_timer),
         "core_target_reached" => core!(core_target_reached),
+        "core_shorten_session" => out(sessions::core_shorten_session(arg(&payload, "request")?)?),
         "initialize_app_database" => Ok(Value::Null),
         "load_app_data" => out(sorted(state.data.clone())),
         "preview_readable_backup" => {
@@ -187,6 +188,14 @@ fn run(state: &mut State, command: &str, payload: Value) -> Result<Value, String
         "desktop_session_pause" => control_session(state, SessionAction::Pause, &payload),
         "desktop_session_resume" => control_session(state, SessionAction::Resume, &payload),
         "desktop_session_finish" => control_session(state, SessionAction::Finish, &payload),
+        "desktop_session_shorten" => {
+            let request: sessions::DesktopShortenSessionRequest = arg(&payload, "request")?;
+            let now = request
+                .timestamp_iso
+                .clone()
+                .ok_or("The time of the change is missing")?;
+            apply_session(state, |data| sessions::shorten(data, &request, &now))
+        }
         "claim_timer_target_notification" => {
             let session_id: String = arg(&payload, "sessionId")?;
             out(state.timer_target_notifications.insert(session_id))

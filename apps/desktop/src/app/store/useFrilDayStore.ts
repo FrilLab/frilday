@@ -31,6 +31,8 @@ import {
   createTaskEntity,
   updateTaskEntity,
 } from '../../domain/task/taskFactory';
+import { currentLocale } from '../../i18n/current';
+import { translate } from '../../i18n/translate';
 import { getNotifier } from '../di/notifierDI';
 import { upsertDailyMemo } from '../../domain/memo';
 import { createRoutinePlan, routinePlanId } from '../../domain/plan/plan';
@@ -57,6 +59,7 @@ import {
 } from '../../infrastructure/tauri/core';
 import {
   finishDesktopSession,
+  shortenDesktopSession,
   pauseDesktopSession,
   resumeDesktopSession,
   startDesktopSession,
@@ -145,6 +148,10 @@ interface FrilDayState {
   pauseTimer: (input: { taskId: string; today: Date }) => Promise<TimerMutationResult>;
   resumeTimer: (input: { taskId: string; today: Date }) => Promise<TimerMutationResult>;
   finishTimer: (input: { taskId: string; today: Date }) => Promise<TimerMutationResult>;
+  shortenSession: (input: {
+    sessionId: string;
+    minutes: number;
+  }) => Promise<TimerMutationResult>;
   checkTargetReached: () => Promise<TargetReachedTask[]>;
 }
 
@@ -1340,6 +1347,24 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
         return { ok: true, changed: true };
       } catch (error) {
         set({ errorMsg: `Failed to finish timer. ${formatError(error)}` });
+        return { ok: false, changed: false };
+      }
+    }),
+
+  shortenSession: (input) =>
+    enqueueTimerMutation(async () => {
+      try {
+        const output = await shortenDesktopSession({
+          ...input,
+          timestampIso: new Date().toISOString(),
+        });
+        latestTimeEntriesSeq += 1;
+        set({ timeEntries: output.timeEntries, errorMsg: '' });
+        return { ok: true, changed: output.changed };
+      } catch (error) {
+        set({
+          errorMsg: `${translate(currentLocale(), 'review.correction.failed')} ${formatError(error)}`,
+        });
         return { ok: false, changed: false };
       }
     }),
