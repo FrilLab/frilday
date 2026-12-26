@@ -1851,17 +1851,21 @@ pub async fn save_task(
     task: TaskRecord,
 ) -> Result<(), String> {
     let pool = database.inner().clone();
+    save_task_in_pool(&pool, &task).await?;
+    desktop_shell::sync_session_snapshot_from_db(&app, &pool).await;
+    Ok(())
+}
+
+async fn save_task_in_pool(pool: &SqlitePool, task: &TaskRecord) -> Result<(), String> {
     let mut transaction = pool
         .begin()
         .await
         .map_err(|error| format!("Failed to begin app data transaction: {error}"))?;
-    insert_task(&mut transaction, &task).await?;
+    insert_task(&mut transaction, task).await?;
     transaction
         .commit()
         .await
-        .map_err(|error| format!("Failed to commit app data transaction: {error}"))?;
-    desktop_shell::sync_session_snapshot_from_db(&app, &pool).await;
-    Ok(())
+        .map_err(|error| format!("Failed to commit app data transaction: {error}"))
 }
 
 #[tauri::command]
@@ -1871,17 +1875,21 @@ pub async fn save_plan(
     plan: PlanRecord,
 ) -> Result<(), String> {
     let pool = database.inner().clone();
+    save_plan_in_pool(&pool, &plan).await?;
+    desktop_shell::sync_session_snapshot_from_db(&app, &pool).await;
+    Ok(())
+}
+
+async fn save_plan_in_pool(pool: &SqlitePool, plan: &PlanRecord) -> Result<(), String> {
     let mut transaction = pool
         .begin()
         .await
         .map_err(|error| format!("Failed to begin app data transaction: {error}"))?;
-    insert_plan(&mut transaction, &plan).await?;
+    insert_plan(&mut transaction, plan).await?;
     transaction
         .commit()
         .await
-        .map_err(|error| format!("Failed to commit app data transaction: {error}"))?;
-    desktop_shell::sync_session_snapshot_from_db(&app, &pool).await;
-    Ok(())
+        .map_err(|error| format!("Failed to commit app data transaction: {error}"))
 }
 
 #[tauri::command]
@@ -2791,6 +2799,9 @@ pub async fn set_setting(
     desktop_shell::notify_setting_changed(&app, &request.key, &request.value);
     Ok(())
 }
+
+#[cfg(test)]
+mod parity_tests;
 
 #[cfg(test)]
 mod tests {
