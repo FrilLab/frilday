@@ -185,7 +185,7 @@ export function ReadingSection({ date, onError }: { date: string; onError: (mess
         </ul>
       )}
 
-      <Dialog open={open} onClose={() => { setOpen(false); resetForm(); }} title={t('reading.library')} closeLabel={t('common.close')} maxWidthClassName="max-w-2xl">
+      <Dialog open={open} onClose={() => { setOpen(false); resetForm(); }} title={t('reading.library')} confirmDiscard={formOpen ? t('common.confirmDiscard') : undefined} closeLabel={t('common.close')} maxWidthClassName="max-w-2xl">
         <div className="mb-3 flex items-center justify-between gap-3">
           <p className="text-xs text-[var(--text-secondary)]">{t('reading.libraryDescription')}</p>
           {!formOpen && !showHistory && <Button size="xs" onClick={() => { resetForm(); setFormOpen(true); }}><Plus size={13} aria-hidden="true" />{t('reading.add')}</Button>}

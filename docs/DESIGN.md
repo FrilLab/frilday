@@ -116,6 +116,12 @@ All authoritative Review and Routine analytics calculations remain in
 `frilday-core`. Completion remains secondary. No opaque productivity score,
 gamification, social ranking or shame-based messaging.
 
+## Forms in dialogs
+
+A dialog that holds a form asks before it discards what was entered, whether it
+is closed by a tap outside, Escape or its close button. The form's own **Cancel**
+does not ask. Its buttons stay in view while the fields scroll.
+
 ## Mobile experience
 
 Desktop ships first. React Native mobile prioritizes touch, safe areas,

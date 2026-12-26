@@ -214,6 +214,74 @@ test('unreadable data is reported, kept and can be saved', async ({ app }) => {
   expect(await stored()).toBe('{"damaged":');
 });
 
+test('typed text is not lost by a tap beside the form', async ({ app, phone }) => {
+  const dialog = app.getByRole('dialog', { name: 'Add plan' });
+  const title = dialog.getByLabel('Title');
+  const open = () => app.getByRole('button', { name: 'Add plan' }).first().click();
+  const tapBeside = () => app.mouse.click(5, 5);
+  await open();
+  await tapBeside();
+  await expect(dialog).toBeHidden();
+  expect(phone.questions).toEqual([]);
+
+  await open();
+  await title.fill('Half a thought');
+  phone.agree = false;
+  await tapBeside();
+  await app.keyboard.press('Escape');
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await expect(title).toHaveValue('Half a thought');
+  expect(phone.questions).toEqual(Array(3).fill('Discard what you entered?'));
+
+  phone.agree = true;
+  await tapBeside();
+  await expect(dialog).toBeHidden();
+});
+
+test('forms show their fields and buttons on a phone', async ({ app }) => {
+  await addPlan(app, 'Read');
+  await app.getByRole('button', { name: 'Add plan' }).first().click();
+  const suggestions = app.getByRole('listbox', { name: 'Activity suggestions' });
+  await expect(app.getByLabel('Title')).toBeFocused();
+  // Counted at once: the list must not cover the date and time first.
+  expect(await suggestions.count()).toBe(0);
+  await app.getByLabel('Title').pressSequentially('R');
+  await expect(suggestions).toBeVisible();
+  await app.getByLabel('Title').fill('');
+  await app.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+
+  await openPage(app, 'Manage');
+  await app.getByRole('button', { name: 'Create routine' }).click();
+  const add = app.getByRole('dialog').getByRole('button', { name: 'Add', exact: true });
+  await expect(add).toBeInViewport({ ratio: 1 });
+});
+
+test('a repeating reminder is not ended by one tap and can return', async ({ app, phone }) => {
+  await app.getByRole('tab', { name: 'Reminders' }).click();
+  await app.getByRole('button', { name: 'Manage reminders' }).click();
+  const dialog = app.getByRole('dialog', { name: 'Manage reminders' });
+  await dialog.getByRole('button', { name: 'Add reminder' }).click();
+  await dialog.getByLabel('Private label (optional)').fill('Stretch');
+  await dialog.getByLabel('Local time').fill('18:00');
+  await dialog.getByLabel('Repeat').selectOption('daily');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.getByText('Stretch')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close' }).click();
+
+  const today = app.getByRole('tabpanel', { name: 'Reminders' });
+  phone.agree = false;
+  await today.getByRole('button', { name: 'Cancel reminder' }).click();
+  await expect.poll(() => phone.questions).toEqual(['"Stretch" repeats. Turn it off for every day?']);
+  await expect(today.getByText('Scheduled', { exact: true })).toBeVisible();
+
+  phone.agree = true;
+  await today.getByRole('button', { name: 'Cancel reminder' }).click();
+  await today.getByRole('button', { name: 'Manage reminders' }).click();
+  await expect(dialog.getByText('Off', { exact: true })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Turn on' }).click();
+  await expect(dialog.getByRole('button', { name: 'Turn off' })).toBeVisible();
+});
+
 test('a backup restores everything and the restore can be undone', async ({ app }) => {
   await addPlan(app, 'In the backup');
   await saveJournalMemo(app, 'Also in the backup');

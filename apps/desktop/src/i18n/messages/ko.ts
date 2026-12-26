@@ -50,6 +50,7 @@ export const ko = {
     timerStarted: '타이머를 시작했습니다',
     routineCreated: '루틴을 만들었습니다: {title}',
     routineRestored: '루틴을 복원했습니다',
+    routineArchived: '루틴을 보관했습니다. 관리에서 보관된 항목을 표시하면 복원할 수 있습니다.',
     timerPaused: '타이머를 일시정지했습니다',
     timerResumed: '타이머를 재개했습니다',
     timerFinished: '타이머를 마쳤습니다',
@@ -132,6 +133,7 @@ export const ko = {
     completion: '완료율',
     close: '닫기',
     cancel: '취소',
+    confirmDiscard: '입력한 내용을 버릴까요?',
   },
 
   task: {
@@ -234,13 +236,13 @@ export const ko = {
 
   plan: {
     oneOff: {
-      add: '일정 추가',
-      edit: '일정 편집',
+      add: '계획 추가',
+      edit: '계획 편집',
       titlePlaceholder: '예: 업무 매뉴얼 공부',
       date: '날짜',
       time: '시작 시각 (선택)',
       remind: '시작 시각에 알림',
-      deleteConfirm: '"{title}" 일정을 삭제할까요?',
+      deleteConfirm: '"{title}" 계획을 삭제할까요?',
     },
     source: {
       providers: {
@@ -562,6 +564,7 @@ export const ko = {
     planLink: '계획',
     sessionLink: '세션',
     noAssociation: '연결 없음',
+    deletedLink: '삭제됨',
     legacyMemo: '루틴 메모',
     noSearchResults: '검색 결과가 없습니다.',
     noEntries: '이 날짜에 일기 항목이 없습니다.',
@@ -598,6 +601,12 @@ export const ko = {
     custom: '예약 활동',
     snooze: '5분 미루기',
     cancel: '알림 취소',
+    off: '꺼짐',
+    turnOn: '켜기',
+    turnOff: '끄기',
+    confirmTurnOffRepeating: '"{title}" 알림은 반복됩니다. 모든 날의 알림을 끌까요?',
+    permissionDenied: '알림이 차단되어 있습니다. 시스템 설정에서 FrilDay 알림을 허용하세요.',
+    permissionUnsupported: '여기서는 알림을 사용할 수 없습니다. iPhone에서는 홈 화면의 FrilDay를 여세요.',
     snoozed: '미룸',
     status: {
       scheduled: '예정',

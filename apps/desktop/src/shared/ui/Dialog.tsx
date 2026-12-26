@@ -17,6 +17,11 @@ export interface DialogProps {
   initialFocusRef?: RefObject<HTMLElement | null>;
   onEscapeKeyDown?: (event: KeyboardEvent) => void;
   restoreFocus?: boolean;
+  /**
+   * Set while the dialog holds a form. Closing it any other way than the
+   * form's own buttons asks this first once something was entered.
+   */
+  confirmDiscard?: string;
 }
 
 export function Dialog({
@@ -33,20 +38,30 @@ export function Dialog({
   initialFocusRef,
   onEscapeKeyDown,
   restoreFocus = true,
+  confirmDiscard,
 }: DialogProps) {
   const titleId = useId();
   const descriptionId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
-  const onCloseRef = useRef(onClose);
+  const edited = useRef(false);
+  const requestClose = () => {
+    if (confirmDiscard && edited.current && !window.confirm(confirmDiscard)) return;
+    onClose();
+  };
+  const onCloseRef = useRef(requestClose);
   const onEscapeKeyDownRef = useRef(onEscapeKeyDown);
   const restoreFocusRef = useRef(restoreFocus);
 
   useEffect(() => {
-    onCloseRef.current = onClose;
+    onCloseRef.current = requestClose;
     onEscapeKeyDownRef.current = onEscapeKeyDown;
     restoreFocusRef.current = restoreFocus;
   });
+
+  useEffect(() => {
+    edited.current = false;
+  }, [open, confirmDiscard]);
 
   useEffect(() => {
     if (!open) return;
@@ -125,7 +140,7 @@ export function Dialog({
       )}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) {
-          onClose();
+          requestClose();
         }
       }}>
       <div
@@ -135,6 +150,9 @@ export function Dialog({
         aria-labelledby={titleId}
         aria-describedby={description ? descriptionId : undefined}
         tabIndex={-1}
+        onInput={() => {
+          edited.current = true;
+        }}
         className={clsx(
           'flex min-h-0 flex-col border-[var(--border-default)] bg-[var(--surface-elevated)] text-[var(--text-primary)] shadow-xl outline-none',
           variant === 'sheet'
@@ -161,7 +179,7 @@ export function Dialog({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
             aria-label={closeLabel}
             className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--text-secondary)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]">
             <X size={15} />

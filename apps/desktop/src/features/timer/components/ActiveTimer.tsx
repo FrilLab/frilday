@@ -500,7 +500,7 @@ export function ActiveTimer(props: ActiveTimerProps) {
                   ? t('timer.overtimeShort', {
                       time: formatTimerClock(view.overtimeSeconds),
                     })
-                  : t('timer.openEnded')}
+                  : t(view.targetReached ? 'timer.targetReached' : 'timer.openEnded')}
           </span>
         </TimerDial>
 

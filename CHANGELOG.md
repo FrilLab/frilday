@@ -58,6 +58,18 @@ All notable changes to FrilDay are recorded here.
 - Reading a calendar again no longer marks imported plans of earlier periods as
   unavailable, which removed their planned time from Review.
 - Accounts with more than one page of Google calendars show all of them.
+- A tap beside a form, Escape or its close button asks before discarding what was
+  entered. Journal entries, passages, plans, routines and reminders were lost
+  without a question.
+- Turning off a repeating reminder from Today asks first, because it ends the
+  reminder for every day. Reminders that are off are marked in Manage reminders
+  and can be turned on again.
+- Notifications that are blocked or unavailable say what to do instead of
+  offering a button without effect.
+- Title suggestions no longer cover the date and time when a plan form opens, and
+  the routine form keeps its buttons in view on a phone.
+- Journal links and memos show activity names and times instead of internal ids.
+- Archiving a routine confirms it and says where to restore it.
 - Keep waiting for the Google sign-in redirect on macOS when it arrives just
   after the browser connects.
 - iPhone updates wait until a change in progress is stored, never reload another

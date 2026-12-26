@@ -50,6 +50,7 @@ export const en = {
     timerStarted: 'Timer started',
     routineCreated: 'Routine created: {title}',
     routineRestored: 'Routine restored',
+    routineArchived: 'Routine archived. Show archived routines in Manage to restore it.',
     timerPaused: 'Timer paused',
     timerResumed: 'Timer resumed',
     timerFinished: 'Timer finished',
@@ -132,6 +133,7 @@ export const en = {
     completion: 'Completion',
     close: 'Close',
     cancel: 'Cancel',
+    confirmDiscard: 'Discard what you entered?',
   },
 
   task: {
@@ -575,6 +577,7 @@ export const en = {
     planLink: 'Plan',
     sessionLink: 'Session',
     noAssociation: 'No association',
+    deletedLink: 'Deleted',
     legacyMemo: 'Routine memo',
     noSearchResults: 'No entries match this search.',
     noEntries: 'No journal entries for this date.',
@@ -611,6 +614,12 @@ export const en = {
     custom: 'Scheduled activity',
     snooze: 'Snooze 5 min',
     cancel: 'Cancel reminder',
+    off: 'Off',
+    turnOn: 'Turn on',
+    turnOff: 'Turn off',
+    confirmTurnOffRepeating: '"{title}" repeats. Turn it off for every day?',
+    permissionDenied: 'Notifications are blocked. Allow them for FrilDay in the system settings.',
+    permissionUnsupported: 'Notifications are not available here. On iPhone, open FrilDay from the Home Screen.',
     snoozed: 'Snoozed',
     status: {
       scheduled: 'Scheduled',

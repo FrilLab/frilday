@@ -270,7 +270,9 @@ export function SessionHistoryPanel(props: {
                 {group.dayMemos.map((memo) => (
                   <li key={`memo-${memo.id}`} className="pointer-coarse:wrap-break-word whitespace-pre-wrap">
                     <span className="text-[var(--text-muted)]">
-                      {taskById.get(memo.taskId)?.title ?? memo.taskId}:{' '}
+                      {taskById.get(memo.taskId)?.title ??
+                        planById.get(memo.taskId)?.title ??
+                        t('review.unknownRoutine')}:{' '}
                     </span>
                     {memo.text}
                   </li>

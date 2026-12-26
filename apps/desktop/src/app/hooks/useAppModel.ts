@@ -511,6 +511,17 @@ export function useAppModel() {
   const getMemoText = (taskId: string, date: string): string =>
     getDailyMemoText(taskDailyMemos, taskId, date);
 
+  const handleArchive = (taskId: string) => {
+    archiveTask(taskId);
+    // Refused while its timer is open; the store then explains why.
+    const archived = useFrilDayStore
+      .getState()
+      .tasks.some((task) => task.id === taskId && !task.isActive);
+    if (archived) {
+      notifier.notify({ level: 'info', message: t('toast.routineArchived') });
+    }
+  };
+
   const handleRestore = (taskId: string) => {
     restoreTask(taskId);
     setShowArchived(false);
@@ -779,7 +790,7 @@ export function useAppModel() {
     toggleToday,
     handleSaveDailyMemo,
     getMemoText,
-    archiveTask,
+    handleArchive,
     handleRestore,
     handleResetManage,
 

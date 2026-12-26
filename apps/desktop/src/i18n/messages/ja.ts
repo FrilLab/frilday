@@ -50,6 +50,7 @@ export const ja = {
     timerStarted: 'タイマーを開始しました',
     routineCreated: 'ルーティンを作成しました: {title}',
     routineRestored: 'ルーティンを復元しました',
+    routineArchived: 'ルーティンをアーカイブしました。管理でアーカイブを表示すると復元できます。',
     timerPaused: 'タイマーを一時停止しました',
     timerResumed: 'タイマーを再開しました',
     timerFinished: 'タイマーを終了しました',
@@ -132,6 +133,7 @@ export const ja = {
     completion: '達成率',
     close: '閉じる',
     cancel: 'キャンセル',
+    confirmDiscard: '入力した内容を破棄しますか？',
   },
 
   task: {
@@ -562,6 +564,7 @@ export const ja = {
     planLink: 'Plan',
     sessionLink: 'セッション',
     noAssociation: '関連付けなし',
+    deletedLink: '削除済み',
     legacyMemo: 'ルーティンメモ',
     noSearchResults: '検索に一致する日記はありません。',
     noEntries: 'この日の日記はありません。',
@@ -598,6 +601,12 @@ export const ja = {
     custom: '予定された活動',
     snooze: '5分後に通知',
     cancel: 'リマインダーをキャンセル',
+    off: 'オフ',
+    turnOn: 'オンにする',
+    turnOff: 'オフにする',
+    confirmTurnOffRepeating: '「{title}」は繰り返しのリマインダーです。すべての日の通知をオフにしますか？',
+    permissionDenied: '通知がブロックされています。システム設定でFrilDayの通知を許可してください。',
+    permissionUnsupported: 'ここでは通知を利用できません。iPhoneではホーム画面のFrilDayを開いてください。',
     snoozed: 'スヌーズ中',
     status: {
       scheduled: '予定',
