@@ -15,9 +15,9 @@ use url::Url;
 
 use crate::{
     external_calendar::{
-        mark_external_plan_records_unavailable_for_selection,
-        reconcile_external_plan_records_with_changes, EventFilter, EventIdentity,
-        ExternalEventChange, ExternalImportWindow, ExternalReconciliationScope, TimedEvent,
+        covers, cursor_window, mark_external_plan_records_unavailable_for_selection,
+        reconcile_calendar_reads, store_import, CalendarRead, EventFilter, EventIdentity,
+        ExternalEventChange, ExternalImportWindow, TimedEvent,
     },
     oauth::{CallbackError, Loopback},
     persistence::{load_app_data_from_pool, save_plan_records},
@@ -27,9 +27,7 @@ const GOOGLE_CLIENT_ID_ENV: &str = "FRILDAY_GOOGLE_CLIENT_ID";
 const GOOGLE_CALENDAR_READONLY_SCOPES: &str = "https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/calendar.events.readonly";
 const GOOGLE_AUTH_ENDPOINT: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN_ENDPOINT: &str = "https://oauth2.googleapis.com/token";
-const GOOGLE_CALENDAR_LIST_ENDPOINT: &str =
-    "https://www.googleapis.com/calendar/v3/users/me/calendarList";
-const GOOGLE_CALENDAR_EVENTS_ENDPOINT: &str = "https://www.googleapis.com/calendar/v3/calendars/";
+const GOOGLE_CALENDAR_API: &str = "https://www.googleapis.com/calendar/v3/";
 const GOOGLE_PROVIDER_ID: &str = "googleCalendar";
 const GOOGLE_CALENDAR_CONFIG_KEY: &str = "integration.googleCalendar.config.v1";
 const KEYRING_SERVICE: &str = "com.frillab.frilday.google-calendar";
@@ -88,6 +86,30 @@ pub struct GoogleCalendarImportOutput {
 struct GoogleCalendarSyncState {
     #[serde(default)]
     next_sync_token: Option<String>,
+    /// The period whose events were stored when the token was issued. Absent in
+    /// states saved by older versions, which are then read again in full.
+    #[serde(default)]
+    start_ymd: Option<String>,
+    #[serde(default)]
+    end_ymd: Option<String>,
+}
+
+impl GoogleCalendarSyncState {
+    fn new(next_sync_token: String, window: ExternalImportWindow) -> Self {
+        Self {
+            next_sync_token: Some(next_sync_token),
+            start_ymd: Some(window.start.to_string()),
+            end_ymd: Some(window.end.to_string()),
+        }
+    }
+
+    /// The token, if it can answer for the requested period.
+    fn resume(&self, requested: ExternalImportWindow) -> Option<(&str, ExternalImportWindow)> {
+        let stored =
+            ExternalImportWindow::parse(self.start_ymd.as_deref()?, self.end_ymd.as_deref()?)
+                .ok()?;
+        covers(stored, requested).then_some((self.next_sync_token.as_deref()?, stored))
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -160,6 +182,7 @@ fn default_token_type() -> String {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct GoogleCalendarListResponse {
     #[serde(default)]
     items: Vec<GoogleCalendarDto>,
@@ -249,6 +272,7 @@ enum GoogleCalendarError {
     InvalidProviderResponse,
     SyncTokenExpired,
     InvalidSelection,
+    SelectionChanged,
     CallbackFailed,
     Database(String),
     Browser(String),
@@ -289,6 +313,7 @@ impl std::fmt::Display for GoogleCalendarError {
             Self::InvalidSelection => {
                 "Select only calendars that are available for Google Calendar import."
             }
+            Self::SelectionChanged => "The calendar selection changed. Sync again.",
             Self::CallbackFailed => {
                 "FrilDay could not receive the Google authorization callback. Try again."
             }
@@ -542,17 +567,46 @@ fn provider_error(response: &Response) -> GoogleCalendarError {
     }
 }
 
+/// Google Calendar with one access token. Tests replace the address.
+struct GoogleApi {
+    client: Client,
+    base: Url,
+    access_token: String,
+}
+
+impl GoogleApi {
+    fn new(client: Client, access_token: String) -> Result<Self, GoogleCalendarError> {
+        Ok(Self {
+            client,
+            base: Url::parse(GOOGLE_CALENDAR_API)
+                .map_err(|_| GoogleCalendarError::InvalidProviderResponse)?,
+            access_token,
+        })
+    }
+
+    fn endpoint(&self, path: &[&str]) -> Result<Url, GoogleCalendarError> {
+        let mut endpoint = self.base.clone();
+        endpoint
+            .path_segments_mut()
+            .map_err(|_| GoogleCalendarError::InvalidProviderResponse)?
+            .pop_if_empty()
+            .extend(path);
+        Ok(endpoint)
+    }
+}
+
 async fn list_calendars(
-    client: &Client,
-    access_token: &str,
+    api: &GoogleApi,
 ) -> Result<Vec<GoogleCalendarSummary>, GoogleCalendarError> {
+    let endpoint = api.endpoint(&["users", "me", "calendarList"])?;
     let mut calendars = Vec::new();
     let mut page_token: Option<String> = None;
 
     for _ in 0..20 {
-        let mut request = client
-            .get(GOOGLE_CALENDAR_LIST_ENDPOINT)
-            .bearer_auth(access_token)
+        let mut request = api
+            .client
+            .get(endpoint.clone())
+            .bearer_auth(&api.access_token)
             .query(&[("minAccessRole", "reader"), ("showDeleted", "false")]);
         if let Some(token) = page_token.as_deref() {
             request = request.query(&[("pageToken", token)]);
@@ -583,17 +637,6 @@ async fn list_calendars(
     Err(GoogleCalendarError::InvalidProviderResponse)
 }
 
-fn event_endpoint(calendar_id: &str) -> Result<Url, GoogleCalendarError> {
-    let mut endpoint = Url::parse(GOOGLE_CALENDAR_EVENTS_ENDPOINT)
-        .map_err(|_| GoogleCalendarError::InvalidProviderResponse)?;
-    endpoint
-        .path_segments_mut()
-        .map_err(|_| GoogleCalendarError::InvalidProviderResponse)?
-        .push(calendar_id)
-        .push("events");
-    Ok(endpoint)
-}
-
 #[derive(Debug)]
 struct GoogleCalendarEventBatch {
     events: Vec<GoogleCalendarEventDto>,
@@ -601,19 +644,19 @@ struct GoogleCalendarEventBatch {
 }
 
 async fn list_events(
-    client: &Client,
-    access_token: &str,
+    api: &GoogleApi,
     calendar_id: &str,
     sync_token: Option<&str>,
 ) -> Result<GoogleCalendarEventBatch, GoogleCalendarError> {
-    let endpoint = event_endpoint(calendar_id)?;
+    let endpoint = api.endpoint(&["calendars", calendar_id, "events"])?;
     let mut events = Vec::new();
     let mut page_token: Option<String> = None;
 
     for _ in 0..20 {
-        let mut request = client
+        let mut request = api
+            .client
             .get(endpoint.clone())
-            .bearer_auth(access_token)
+            .bearer_auth(&api.access_token)
             .query(&[
                 ("singleEvents", "true"),
                 ("showDeleted", "true"),
@@ -660,20 +703,41 @@ async fn list_events(
     Err(GoogleCalendarError::InvalidProviderResponse)
 }
 
-async fn sync_calendar_events(
-    client: &Client,
-    access_token: &str,
-    calendar_id: &str,
-    sync_token: Option<&str>,
-) -> Result<(GoogleCalendarEventBatch, bool), GoogleCalendarError> {
-    match list_events(client, access_token, calendar_id, sync_token).await {
-        Ok(batch) => Ok((batch, sync_token.is_none())),
-        Err(GoogleCalendarError::SyncTokenExpired) if sync_token.is_some() => {
-            let batch = list_events(client, access_token, calendar_id, None).await?;
-            Ok((batch, true))
+/// Read what changed since the stored position, or everything when there is
+/// none that covers the requested period.
+async fn read_calendar(
+    api: &GoogleApi,
+    calendar: &GoogleCalendarSummary,
+    state: Option<&GoogleCalendarSyncState>,
+    requested: ExternalImportWindow,
+) -> Result<(CalendarRead, usize, GoogleCalendarSyncState), GoogleCalendarError> {
+    let mut incremental = None;
+    if let Some((token, stored)) = state.and_then(|state| state.resume(requested)) {
+        match list_events(api, &calendar.id, Some(token)).await {
+            Ok(batch) => incremental = Some((batch, stored)),
+            Err(GoogleCalendarError::SyncTokenExpired) => {}
+            Err(error) => return Err(error),
         }
-        Err(error) => Err(error),
     }
+    let complete = incremental.is_none();
+    let (batch, window) = match incremental {
+        Some(read) => read,
+        None => (
+            list_events(api, &calendar.id, None).await?,
+            cursor_window(requested),
+        ),
+    };
+    let (changes, skipped) = normalize_events(calendar, batch.events, window);
+    Ok((
+        CalendarRead {
+            calendar_id: calendar.id.clone(),
+            changes,
+            window,
+            complete,
+        },
+        skipped,
+        GoogleCalendarSyncState::new(batch.next_sync_token, window),
+    ))
 }
 
 fn event_identity(event: &GoogleCalendarEventDto) -> Option<(String, Option<String>)> {
@@ -761,7 +825,7 @@ async fn refresh_calendars_with_pool(
         }
         Err(error) => return Err(error),
     };
-    let calendars = match list_calendars(&client, &access_token).await {
+    let calendars = match list_calendars(&GoogleApi::new(client, access_token)?).await {
         Ok(value) => value,
         Err(GoogleCalendarError::ReauthorizationRequired) => {
             let _ = delete_stored_token();
@@ -823,8 +887,7 @@ async fn import_events_with_pool(
         .map_err(|_| GoogleCalendarError::InvalidProviderResponse)?;
     let window =
         ExternalImportWindow::new(start, end).map_err(|_| GoogleCalendarError::InvalidSelection)?;
-    let mut config = load_config(pool).await?;
-    if config.selected_calendar_ids.is_empty() {
+    if load_config(pool).await?.selected_calendar_ids.is_empty() {
         return Err(GoogleCalendarError::InvalidSelection);
     }
 
@@ -840,107 +903,78 @@ async fn import_events_with_pool(
         }
         Err(error) => return Err(error),
     };
+    let api = GoogleApi::new(client, access_token)?;
+    let result = import_with_api(pool, &api, window).await;
+    if matches!(result, Err(GoogleCalendarError::ReauthorizationRequired)) {
+        let _ = delete_stored_token();
+        mark_reauthorization_required(pool).await?;
+    }
+    result
+}
 
-    let selected_calendar_ids = config
-        .selected_calendar_ids
-        .iter()
-        .cloned()
-        .collect::<HashSet<_>>();
-    let mut changes = Vec::new();
-    let mut full_rescan_calendar_ids = HashSet::new();
+/// Read every selected calendar, then store the result. A failure stores
+/// nothing, so the next sync starts from the same Plans and positions.
+async fn import_with_api(
+    pool: &SqlitePool,
+    api: &GoogleApi,
+    window: ExternalImportWindow,
+) -> Result<GoogleCalendarImportOutput, GoogleCalendarError> {
+    let config = load_config(pool).await?;
+    let mut reads = Vec::new();
+    let mut sync_states = HashMap::new();
     let mut skipped_event_count = 0;
-    let mut incremental_calendar_count = 0;
-    let mut full_rescan_calendar_count = 0;
-    let mut removed_event_count = 0;
     for calendar_id in &config.selected_calendar_ids {
         let calendar = config
             .calendars
             .iter()
             .find(|calendar| &calendar.id == calendar_id)
             .ok_or(GoogleCalendarError::InvalidSelection)?;
-        let sync_token = config
-            .sync_states
-            .get(calendar_id)
-            .and_then(|state| state.next_sync_token.as_deref());
-        let (batch, full_rescan) =
-            match sync_calendar_events(&client, &access_token, calendar_id, sync_token).await {
-                Ok(batch) => batch,
-                Err(GoogleCalendarError::ReauthorizationRequired) => {
-                    let _ = delete_stored_token();
-                    mark_reauthorization_required(pool).await?;
-                    return Err(GoogleCalendarError::ReauthorizationRequired);
-                }
-                Err(error) => return Err(error),
-            };
-        if full_rescan {
-            full_rescan_calendar_ids.insert(calendar_id.clone());
-            full_rescan_calendar_count += 1;
-        } else {
-            incremental_calendar_count += 1;
-        }
-        config.sync_states.insert(
-            calendar_id.clone(),
-            GoogleCalendarSyncState {
-                next_sync_token: Some(batch.next_sync_token),
-            },
-        );
-        let (calendar_changes, skipped) = normalize_events(calendar, batch.events, window);
-        removed_event_count += calendar_changes
-            .iter()
-            .filter(|change| change.is_removal())
-            .count();
-        changes.extend(calendar_changes);
+        let (read, skipped, state) =
+            read_calendar(api, calendar, config.sync_states.get(calendar_id), window).await?;
+        reads.push(read);
         skipped_event_count += skipped;
+        sync_states.insert(calendar_id.clone(), state);
     }
 
-    let app_data = load_app_data_from_pool(pool)
-        .await
-        .map_err(GoogleCalendarError::Database)?;
-    let reconciled = reconcile_external_plan_records_with_changes(
-        &app_data.plans,
-        &changes,
-        &app_data.completions,
-        &app_data.time_entries,
-        ExternalReconciliationScope {
-            provider_id: GOOGLE_PROVIDER_ID,
-            selected_calendar_ids: &selected_calendar_ids,
-            full_rescan_calendar_ids: &full_rescan_calendar_ids,
-            window,
-        },
-    )
-    .map_err(GoogleCalendarError::Database)?;
-    save_plan_records(pool, &reconciled)
-        .await
-        .map_err(GoogleCalendarError::Database)?;
-
-    config.last_sync_at = Some(
-        OffsetDateTime::now_utc()
-            .format(&Rfc3339)
-            .unwrap_or_else(|_| "1970-01-01T00:00:00Z".to_owned()),
-    );
-    config.last_sync_error = None;
-    save_config(pool, &config).await?;
-
-    let plan_count = reconciled
-        .iter()
-        .filter(|plan| {
-            plan.source.kind == "externalCalendar"
-                && plan.source.provider_id.as_deref() == Some(GOOGLE_PROVIDER_ID)
-        })
-        .count();
-    Ok(GoogleCalendarImportOutput {
-        imported_event_count: changes
+    // Reading takes a while, and the selection can change meanwhile.
+    let mut current = load_config(pool).await?;
+    if current.selected_calendar_ids != config.selected_calendar_ids {
+        return Err(GoogleCalendarError::SelectionChanged);
+    }
+    // Plans first: if saving the positions fails, the next sync repeats the
+    // same changes, which stores nothing twice.
+    let output = store_import(pool, |data| {
+        let update = reconcile_calendar_reads(data, GOOGLE_PROVIDER_ID, &reads)?;
+        let existing = data
+            .plans
             .iter()
-            .filter(|change| matches!(change, ExternalEventChange::Upsert(_)))
-            .count(),
-        skipped_event_count,
-        plan_count,
-        start_ymd: start.to_string(),
-        end_ymd: end.to_string(),
-        incremental_calendar_count,
-        full_rescan_calendar_count,
-        removed_event_count,
+            .filter(|plan| plan.source.provider_id.as_deref() == Some(GOOGLE_PROVIDER_ID))
+            .count();
+        let full_rescan_calendar_count = reads.iter().filter(|read| read.complete).count();
+        let output = GoogleCalendarImportOutput {
+            imported_event_count: reads
+                .iter()
+                .flat_map(|read| &read.changes)
+                .filter(|change| !change.is_removal())
+                .count(),
+            skipped_event_count,
+            plan_count: existing + update.added,
+            start_ymd: window.start.to_string(),
+            end_ymd: window.end.to_string(),
+            incremental_calendar_count: reads.len() - full_rescan_calendar_count,
+            full_rescan_calendar_count,
+            removed_event_count: update.made_unavailable,
+        };
+        Ok((update.changed, output))
     })
+    .await
+    .map_err(GoogleCalendarError::Database)?;
+
+    current.sync_states.extend(sync_states);
+    current.last_sync_at = OffsetDateTime::now_utc().format(&Rfc3339).ok();
+    current.last_sync_error = None;
+    save_config(pool, &current).await?;
+    Ok(output)
 }
 
 async fn record_sync_error(pool: &SqlitePool, error: &GoogleCalendarError) {
@@ -1004,7 +1038,9 @@ pub async fn google_calendar_begin_auth(
             .map_err(|error| error.to_string())?;
     store_token(&token).map_err(|error| error.to_string())?;
 
-    let calendars = match list_calendars(&client, &token.access_token).await {
+    let api =
+        GoogleApi::new(client, token.access_token.clone()).map_err(|error| error.to_string())?;
+    let calendars = match list_calendars(&api).await {
         Ok(value) => value,
         Err(GoogleCalendarError::ReauthorizationRequired) => {
             let _ = delete_stored_token();
@@ -1163,7 +1199,11 @@ mod tests {
         core_commands::{
             core_review, core_start_timer, core_statistics, core_stop_timer, core_time_totals,
         },
-        external_calendar::NormalizedExternalEvent,
+        external_calendar::{
+            reconcile_external_plan_records_with_changes, ExternalReconciliationScope,
+            NormalizedExternalEvent,
+        },
+        http::mock::{Reply, Request, Server},
         persistence::{initialize_schema, AppData},
     };
     use serde_json::{json, Value};
@@ -1687,5 +1727,219 @@ mod tests {
             normalized.occurrence_id.as_deref(),
             Some("2026-01-12T20:00:00+09:00")
         );
+    }
+
+    fn window(start: &str, end: &str) -> ExternalImportWindow {
+        ExternalImportWindow::parse(start, end).unwrap()
+    }
+
+    fn tagged(id: &str, title: &str, date: &str) -> Value {
+        json!({
+            "id": id, "status": "confirmed", "summary": format!("[frilday] {title}"),
+            "start": { "dateTime": format!("{date}T09:00:00+09:00") },
+            "end": { "dateTime": format!("{date}T10:00:00+09:00") }
+        })
+    }
+
+    fn events(items: &[Value], token: &str) -> Reply {
+        Reply::new(
+            200,
+            json!({ "items": items, "nextSyncToken": token }).to_string(),
+        )
+    }
+
+    fn api(server: &Server) -> GoogleApi {
+        GoogleApi {
+            client: crate::http::client().unwrap(),
+            base: Url::parse(&server.origin).unwrap(),
+            access_token: "access".to_owned(),
+        }
+    }
+
+    /// A stored connection with the given calendars selected.
+    async fn connected(calendar_ids: &[&str]) -> SqlitePool {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        initialize_schema(&pool).await.unwrap();
+        let config = GoogleCalendarConfig {
+            selected_calendar_ids: calendar_ids.iter().map(|id| (*id).to_owned()).collect(),
+            calendars: calendar_ids
+                .iter()
+                .map(|id| GoogleCalendarSummary {
+                    id: (*id).to_owned(),
+                    ..calendar("Work")
+                })
+                .collect(),
+            auth_status: "connected".to_owned(),
+            ..GoogleCalendarConfig::default()
+        };
+        save_config(&pool, &config).await.unwrap();
+        pool
+    }
+
+    async fn plans(pool: &SqlitePool) -> Vec<String> {
+        let mut lines = load_app_data_from_pool(pool)
+            .await
+            .unwrap()
+            .plans
+            .iter()
+            .map(|plan| {
+                format!(
+                    "{} {} {}",
+                    plan.date,
+                    plan.title.as_deref().unwrap(),
+                    plan.source.availability
+                )
+            })
+            .collect::<Vec<_>>();
+        lines.sort();
+        lines
+    }
+
+    fn is_incremental(request: &Request) -> bool {
+        request.target.contains("syncToken=")
+    }
+
+    #[test]
+    fn every_page_of_the_calendar_list_is_read() {
+        tauri::async_runtime::block_on(async {
+            let server = Server::start(|_, request| {
+                let body = if request.target.contains("pageToken=second") {
+                    json!({ "items": [{ "id": "b", "summary": "FrilDay" }] })
+                } else {
+                    json!({ "items": [{ "id": "a", "summary": "Work" }], "nextPageToken": "second" })
+                };
+                Reply::new(200, body.to_string())
+            });
+            let ids = list_calendars(&api(&server))
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|calendar| calendar.id)
+                .collect::<Vec<_>>();
+            assert_eq!(ids, ["a", "b"]);
+        });
+    }
+
+    #[test]
+    fn events_that_existed_before_a_later_period_are_still_imported() {
+        tauri::async_runtime::block_on(async {
+            let pool = connected(&["work"]).await;
+            let server = Server::start(|_, request| {
+                if is_incremental(request) {
+                    // Google reports changes only, never the untouched events.
+                    events(&[], "next")
+                } else {
+                    events(
+                        &[
+                            tagged("near", "Near", "2026-01-06"),
+                            tagged("soon", "Soon", "2026-01-20"),
+                            tagged("later", "Later", "2026-03-10"),
+                        ],
+                        "first",
+                    )
+                }
+            });
+            let api = api(&server);
+            let sync = async |start, end| {
+                let output = import_with_api(&pool, &api, window(start, end))
+                    .await
+                    .unwrap();
+                (
+                    output.full_rescan_calendar_count,
+                    output.incremental_calendar_count,
+                )
+            };
+
+            assert_eq!(sync("2026-01-05", "2026-01-11").await, (1, 0));
+            assert_eq!(
+                plans(&pool).await,
+                ["2026-01-06 Near present", "2026-01-20 Soon present"]
+            );
+            // Two weeks later the stored position still covers the period.
+            assert_eq!(sync("2026-01-19", "2026-01-25").await, (0, 1));
+            // Past that it does not, so everything is read again.
+            assert_eq!(sync("2026-03-09", "2026-03-15").await, (1, 0));
+            assert_eq!(
+                plans(&pool).await,
+                [
+                    "2026-01-06 Near present",
+                    "2026-01-20 Soon present",
+                    "2026-03-10 Later present"
+                ]
+            );
+        });
+    }
+
+    #[test]
+    fn a_position_saved_by_an_older_version_is_read_again_in_full() {
+        tauri::async_runtime::block_on(async {
+            let pool = connected(&["work"]).await;
+            let mut config = load_config(&pool).await.unwrap();
+            config.sync_states = serde_json::from_value(json!({
+                "work": { "nextSyncToken": "old" }
+            }))
+            .unwrap();
+            save_config(&pool, &config).await.unwrap();
+            let server = Server::start(|_, request| {
+                assert!(!is_incremental(request));
+                events(&[tagged("missed", "Missed", "2026-01-06")], "new")
+            });
+            import_with_api(&pool, &api(&server), window("2026-01-05", "2026-01-11"))
+                .await
+                .unwrap();
+            assert_eq!(plans(&pool).await, ["2026-01-06 Missed present"]);
+        });
+    }
+
+    #[test]
+    fn an_expired_position_falls_back_to_a_full_read_that_finds_removals() {
+        tauri::async_runtime::block_on(async {
+            let pool = connected(&["work"]).await;
+            let full_reads = std::sync::atomic::AtomicUsize::new(0);
+            let server = Server::start(move |_, request| {
+                if is_incremental(request) {
+                    return Reply::new(410, "");
+                }
+                if full_reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                    events(&[tagged("a", "Study", "2026-01-06")], "first")
+                } else {
+                    events(&[], "second")
+                }
+            });
+            let api = api(&server);
+            let period = window("2026-01-05", "2026-01-11");
+            import_with_api(&pool, &api, period).await.unwrap();
+            let output = import_with_api(&pool, &api, period).await.unwrap();
+            assert_eq!(output.full_rescan_calendar_count, 1);
+            assert_eq!(output.removed_event_count, 1);
+            assert_eq!(plans(&pool).await, ["2026-01-06 Study unavailable"]);
+        });
+    }
+
+    #[test]
+    fn a_failure_in_one_calendar_stores_nothing_from_the_others() {
+        tauri::async_runtime::block_on(async {
+            let pool = connected(&["work", "broken"]).await;
+            let before = load_config(&pool).await.unwrap();
+            let server = Server::start(|_, request| {
+                if request.target.contains("/broken/") {
+                    Reply::new(503, "")
+                } else {
+                    events(&[tagged("a", "Study", "2026-01-06")], "first")
+                }
+            });
+            let result =
+                import_with_api(&pool, &api(&server), window("2026-01-05", "2026-01-11")).await;
+            assert!(matches!(
+                result,
+                Err(GoogleCalendarError::ProviderUnavailable)
+            ));
+            assert!(plans(&pool).await.is_empty());
+            assert_eq!(load_config(&pool).await.unwrap(), before);
+        });
     }
 }

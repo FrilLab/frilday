@@ -204,10 +204,7 @@ impl TryFrom<ImportRequest> for ImportPeriod {
         }
         Ok(Self {
             window,
-            cursor_window: ExternalImportWindow {
-                start: window.start,
-                end: add_days(window.end, CURSOR_SLACK_DAYS).unwrap_or(window.end),
-            },
+            cursor_window: cursor_window(window),
             local: request.local_time_zone.offsets()?,
             local_time_zone: request.local_time_zone,
         })
@@ -233,10 +230,8 @@ impl ImportPeriod {
         let stored = ExternalImportWindow::parse(&state.start_ymd, &state.end_ymd).ok()?;
         (state.time_zone.is_some()
             && state.time_zone == self.local_time_zone.id
-            && stored.start <= self.window.start
-            && stored.end >= self.window.end
-            && days_between(stored.start, self.window.start) <= CURSOR_SLACK_DAYS)
-            .then_some((state.cursor.as_str(), stored))
+            && covers(stored, self.window))
+        .then_some((state.cursor.as_str(), stored))
     }
 
     /// UTC seconds from the first to just after the last local day.
@@ -257,6 +252,23 @@ impl ImportPeriod {
             duration_seconds: end.checked_sub(start)?,
         })
     }
+}
+
+/// The period to read when the result comes with an incremental position.
+pub(crate) fn cursor_window(window: ExternalImportWindow) -> ExternalImportWindow {
+    ExternalImportWindow {
+        start: window.start,
+        end: add_days(window.end, CURSOR_SLACK_DAYS).unwrap_or(window.end),
+    }
+}
+
+/// Whether a position read for `stored` can answer for `requested`. An
+/// incremental reply never mentions unchanged events, so everything in the
+/// requested period must have been read before.
+pub(crate) fn covers(stored: ExternalImportWindow, requested: ExternalImportWindow) -> bool {
+    stored.start <= requested.start
+        && stored.end >= requested.end
+        && days_between(stored.start, requested.start) <= CURSOR_SLACK_DAYS
 }
 
 fn add_days(date: LocalDate, days: i64) -> Option<LocalDate> {
