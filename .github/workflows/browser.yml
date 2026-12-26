@@ -67,7 +67,7 @@ jobs:
         run: bun run build:web
 
       - name: Install WebKit
-        # A stalled download once held a pull request for over ten minutes.
+        # A slow Ubuntu mirror once stretched this from 30 seconds to over ten minutes.
         timeout-minutes: 5
         run: bunx playwright install --with-deps webkit
 
