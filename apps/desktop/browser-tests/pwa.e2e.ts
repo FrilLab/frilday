@@ -55,6 +55,28 @@ test('an update waits for the person and keeps a running timer', async ({ app, p
   await expect(app.getByRole('timer').first()).toHaveText(/^12:\d\d$/);
 });
 
+test('a half-published update is not installed', async ({ app, host }) => {
+  await addPlan(app, 'Work during a deployment');
+  const registration = (check: 'update' | 'waiting') =>
+    app.evaluate(async (name) => {
+      const current = await navigator.serviceWorker.ready;
+      if (name === 'waiting') return current.waiting !== null;
+      const next = await current.update();
+      const worker = next.installing;
+      if (!worker) return 'none';
+      return new Promise<string>((resolve) => {
+        worker.addEventListener('statechange', () => resolve(worker.state));
+      });
+    }, check);
+
+  host.publishNextBuild(/^assets\/.*\.js$/);
+  expect(await registration('update')).toBe('redundant');
+  expect(await registration('waiting')).toBe(false);
+  await host.stop();
+  await app.reload();
+  await expect(app.getByRole('region', { name: 'Work during a deployment' })).toBeVisible();
+});
+
 test('unreadable data is reported, kept and can be saved', async ({ app }) => {
   await addPlan(app, 'Before the damage');
   const stored = (state?: string) =>

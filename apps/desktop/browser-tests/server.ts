@@ -26,12 +26,17 @@ async function hostHeaders(): Promise<Record<string, string>> {
   );
 }
 
-/** A static host for `dist-web` that can go away and can publish a new build. */
+/**
+ * A static host for `dist-web` that can go away and publish a new build. Like
+ * Cloudflare Pages, it redirects /index.html to / and answers a missing file with
+ * the start page and status 200.
+ */
 export class Host {
   readonly origin: string;
   private readonly port: number;
   private server: Server | null = null;
   private build = '';
+  private missing = /^$/;
 
   constructor(port: number) {
     this.port = port;
@@ -43,19 +48,22 @@ export class Host {
     this.server = createServer((request, response) => {
       const path = normalize(new URL(request.url ?? '/', this.origin).pathname);
       const name = path === '/' ? 'index.html' : path.slice(1);
-      readFile(join(ROOT, name)).then(
-        (file) => {
-          response.writeHead(200, {
-            ...headers,
-            'Content-Type': TYPES[extname(name)] ?? 'application/octet-stream',
-          });
-          response.end(
-            name === 'sw.js' && this.build
-              ? file.toString().replace(/'frilday-[0-9a-f]{16}'/, `'frilday-${this.build}'`)
-              : file,
-          );
-        },
-        () => response.writeHead(404).end(),
+      if (path === '/index.html') {
+        response.writeHead(308, { ...headers, Location: '/' }).end();
+        return;
+      }
+      const send = (file: Buffer, type: string) => {
+        response.writeHead(200, { ...headers, 'Content-Type': type });
+        response.end(
+          name === 'sw.js' && this.build
+            ? file.toString().replace(/'frilday-[0-9a-f]{16}'/, `'frilday-${this.build}'`)
+            : file,
+        );
+      };
+      const found = this.missing.test(name) ? Promise.reject() : readFile(join(ROOT, name));
+      found.then(
+        (file) => send(file, TYPES[extname(name)] ?? 'application/octet-stream'),
+        async () => send(await readFile(join(ROOT, 'index.html')), TYPES['.html']),
       );
     });
     await new Promise<void>((resolve) => this.server?.listen(this.port, resolve));
@@ -69,7 +77,8 @@ export class Host {
   }
 
   /** The same files under a new version, as the next deployment would be. */
-  publishNextBuild(): void {
+  publishNextBuild(missing = /^$/): void {
     this.build = 'feedfacefeedface';
+    this.missing = missing;
   }
 }

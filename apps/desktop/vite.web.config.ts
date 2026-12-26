@@ -42,14 +42,18 @@ function installableApp(): Plugin {
         .filter((path) => !NOT_CACHED.has(path))
         .sort();
       const hash = createHash('sha256');
-      for (const file of files) hash.update(file).update(readFileSync(join(OUT_DIR, file)));
+      const hashed = files.map((file) => {
+        const contents = readFileSync(join(OUT_DIR, file));
+        hash.update(file).update(contents);
+        return [`./${file}`, createHash('sha256').update(contents).digest('hex')];
+      });
       const worker = readFileSync('web/sw.js', 'utf8');
       hash.update(worker);
       writeFileSync(
         join(OUT_DIR, 'sw.js'),
         worker
           .replace('frilday-__VERSION__', `frilday-${hash.digest('hex').slice(0, 16)}`)
-          .replace('__FILES__', JSON.stringify(files.map((file) => `./${file}`))),
+          .replace('__FILES__', JSON.stringify(hashed)),
       );
     },
   };
