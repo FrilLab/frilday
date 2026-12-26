@@ -1,0 +1,75 @@
+name: Browser
+
+# Uses the built PWA in WebKit. Runs every night instead of on every pull
+# request, except for the files that only these checks cover.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/browser.yml
+      - apps/desktop/browser-tests/**
+      - apps/desktop/playwright.config.ts
+      - apps/desktop/vite.web.config.ts
+      - apps/desktop/web/**
+  schedule:
+    - cron: "37 17 * * *" # 02:37 in Seoul
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  browser:
+    name: Browser
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: apps/desktop
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.5"
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+
+      - name: Install the locked wasm-bindgen CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(cargo metadata --locked --format-version 1 --manifest-path ../../Cargo.toml |
+            jq -er '[.packages[] | select(.name == "wasm-bindgen") | .version] | if length == 1 then .[0] else error("expected one version") end')"
+          if [[ "$(wasm-bindgen --version 2>/dev/null || true)" != "wasm-bindgen $version" ]]; then
+            cargo install wasm-bindgen-cli --version "$version" --locked --force
+          fi
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build the PWA
+        run: bun run build:web
+
+      - name: Install WebKit
+        # A stalled download once held a pull request for over ten minutes.
+        timeout-minutes: 5
+        run: bunx playwright install --with-deps webkit
+
+      - name: Use the PWA offline at iPhone size
+        run: bun run test:web

@@ -30,6 +30,8 @@ All notable changes to FrilDay are recorded here.
 - Missing Apple credentials no longer stop the Windows and Linux release
   builds. A draft release still needs a signed and notarized macOS app.
 - CI rejects Clippy warnings.
+- The browser checks of the iPhone client run every night in their own workflow
+  instead of on every pull request.
 - Refresh the desktop application icon on macOS, Windows and Linux, and load
   the macOS menu bar icon from a PNG template image that follows light and dark
   mode.

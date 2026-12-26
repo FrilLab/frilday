@@ -107,9 +107,18 @@ CI builds the PWA, checks both bundles, and runs the unit tests for storage,
 updates, sharing and backups. Backup files exported by the web client restore
 into the desktop SQLite database and export again byte for byte.
 
-CI also opens the built PWA in Playwright's WebKit at iPhone size. The test host
-sends the headers from `_headers`, redirects `/index.html` to `/` and answers a
-missing file with the start page, like Cloudflare Pages. CI checks that:
+The **Browser** workflow opens the built PWA in Playwright's WebKit at iPhone
+size. It runs every night, and on pull requests that change the service worker,
+the web build or these tests. Start it by hand for any other branch before
+merging a change to a main screen:
+
+```sh
+gh workflow run browser.yml --ref <branch>
+```
+
+The test host sends the headers from `_headers`, redirects `/index.html` to `/`
+and answers a missing file with the start page, like Cloudflare Pages. It checks
+that:
 
 - a day can be planned, timed and reviewed after the host is gone, with the
   browser quit for 25 minutes while the timer runs;

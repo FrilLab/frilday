@@ -27,6 +27,9 @@ cargo test --workspace --locked
 
 CI runs the same strict Clippy command on every pull request.
 
+The browser checks run every night, not on every pull request. Run the **Browser**
+workflow on the release commit and wait for it to pass before tagging.
+
 The strict RustSec release gate is:
 
 ```sh
