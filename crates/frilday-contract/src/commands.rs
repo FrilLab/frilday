@@ -11,13 +11,13 @@ use frilday_core::{
     completion_stats_for_week_with_plans, eligible_dates_between, pause_session_for_routine,
     resolve_standalone_plans, resume_session_for_routine, review_for_range, running_routine_id,
     start_session, stop_session_for_routine, target_reached_sessions_at_with_plans,
-    toggle_routine_completion_for_plan, AverageMetric, Completion, ExternalPlanAvailability,
-    ExternalPlanIdentity, LocalDate, Plan, PlanId, PlanSource, PlanStatus, PlannedDuration,
-    ReviewDay, ReviewPeriod, ReviewTotals, Routine, RoutineAnalytics, RoutineAnalyticsPeriod,
-    RoutineAnalyticsPeriodKind, RoutineAnalyticsSummary, RoutineAverages, RoutineCategory,
-    RoutineComparisonItem, RoutineDayPoint, RoutineDayStatus, RoutineId, RoutinePeriodDelta,
-    RoutinePlanTarget, RoutineStatsTarget, RoutineTrendBucket, RoutinesComparison, ScheduleRule,
-    Session, SessionId, Timestamp,
+    toggle_routine_completion_for_plan, AverageMetric, ComparisonRange, Completion,
+    ExternalPlanAvailability, ExternalPlanIdentity, LocalDate, Plan, PlanId, PlanSource,
+    PlanStatus, PlannedDuration, ReviewDay, ReviewPeriod, ReviewTotals, Routine, RoutineAnalytics,
+    RoutineAnalyticsPeriod, RoutineAnalyticsPeriodKind, RoutineAnalyticsSummary, RoutineAverages,
+    RoutineCategory, RoutineComparisonItem, RoutineDayPoint, RoutineDayStatus, RoutineId,
+    RoutinePeriodDelta, RoutinePlanTarget, RoutineStatsTarget, RoutineTrendBucket,
+    RoutinesComparison, ScheduleRule, Session, SessionId, Timestamp,
 };
 use serde::{Deserialize, Serialize};
 
@@ -798,9 +798,11 @@ pub fn core_routines_comparison(
         &persisted_plans,
         &completions,
         &sessions,
-        start,
-        end,
-        today,
+        ComparisonRange {
+            start,
+            end,
+            as_of_date: today,
+        },
         Timestamp::from_unix_millis(request.now_millis),
     );
     Ok(routines_comparison_to_output(&comparison))

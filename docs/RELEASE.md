@@ -25,6 +25,8 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --locked
 ```
 
+CI runs the same strict Clippy command on every pull request.
+
 The strict RustSec release gate is:
 
 ```sh
@@ -35,72 +37,77 @@ Do not treat this gate as passing while issue #124's unmaintained zbus paths
 remain in the lockfile. The regular CI audit uses a less strict policy for pull
 requests; it does not replace this release gate.
 
-Clippy also remains a release check. It currently reports two existing
-`too_many_arguments` findings in `external_calendar.rs`; do not suppress them
-or count the strict Clippy gate as passing.
+## Kinds of artifact
 
-## macOS arm64 package
+| Kind | File name | Where from | Trust |
+| --- | --- | --- | --- |
+| Development | `FrilDay_0.1.0-dev.<commit>_...` | `build-macos-dev.sh`, or a manual workflow run | Unsigned, or ad-hoc signed on macOS. For the person who built it. |
+| Release | `FrilDay_0.1.0_...` | A `v*` tag | macOS signed and notarized. Windows and Linux are not code signed. All have checksums and provenance. |
 
-The validated local build command creates the application bundle:
+Never publish or pass on a development build as a release.
+
+## macOS for personal use
 
 ```sh
 cd apps/desktop
-bunx tauri build --bundles app
-cd ../..
+bun install --frozen-lockfile
+bash scripts/build-macos-dev.sh                      # Apple silicon
+bash scripts/build-macos-dev.sh x86_64-apple-darwin  # Intel
 ```
 
-The bundle is written to
-`target/release/bundle/macos/FrilDay.app`. To make a drag-to-Applications DMG
-and verify its checksum:
+This writes an ad-hoc signed DMG and its checksum to `target/dev-artifacts`.
+Export a backup in Settings → Data, quit FrilDay, then open the DMG and drag
+FrilDay to Applications. The database stays in
+`~/Library/Application Support/com.frillab.frilday`, so replacing the app keeps
+your data.
+
+A DMG built on the same Mac opens normally. One that was downloaded is
+quarantined, and macOS blocks it because it is not notarized. Because each
+ad-hoc build has a different signature, macOS can ask again for calendar and
+keychain access after an update.
+
+## Development builds for every platform
+
+A maintainer can run the **Desktop release** workflow by hand from any branch:
 
 ```sh
-stage_dir="$(mktemp -d)"
-mkdir -p target/release/bundle/dmg
-cp -R target/release/bundle/macos/FrilDay.app "$stage_dir/FrilDay.app"
-ln -s /Applications "$stage_dir/Applications"
-hdiutil create -volname FrilDay -srcfolder "$stage_dir" -ov -format UDZO \
-  target/release/bundle/dmg/FrilDay_0.1.0_aarch64.dmg
-hdiutil verify target/release/bundle/dmg/FrilDay_0.1.0_aarch64.dmg
-shasum -a 256 target/release/bundle/dmg/FrilDay_0.1.0_aarch64.dmg \
-  > target/release/bundle/dmg/FrilDay_0.1.0_aarch64.dmg.sha256
+gh workflow run release.yml --ref <branch>
 ```
 
-This host has only validated an arm64 macOS app launch and DMG integrity. It
-has not validated installation through Gatekeeper or migration from a real
-legacy database. Windows and Linux installers and both mobile platforms remain
-unverified.
+It runs the same checks as a release and keeps macOS arm64 and x64, Windows x64
+(NSIS) and Linux x64 (AppImage and DEB) files on the workflow run for 14 days.
+It never creates a release.
 
 ## Signing and publication
 
-The local bundle is ad-hoc signed and is not a distributable signed release.
 For macOS direct distribution, configure Developer ID signing and notarization
-in release CI using repository secrets. Tauri accepts `APPLE_CERTIFICATE`,
-`APPLE_CERTIFICATE_PASSWORD`, and `APPLE_SIGNING_IDENTITY`; notarization can
-use the App Store Connect API variables `APPLE_API_KEY`, `APPLE_API_ISSUER`,
-and `APPLE_API_KEY_PATH`. Never commit certificate or API private-key material.
-See the [Tauri macOS signing guide](https://tauri.app/distribute/sign/macos/).
+with repository secrets. The workflow needs all of `APPLE_CERTIFICATE`,
+`APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_API_KEY`,
+`APPLE_API_ISSUER` and `APPLE_API_KEY_P8_BASE64`. Never commit certificate or
+API private-key material. See the
+[Tauri macOS signing guide](https://tauri.app/distribute/sign/macos/).
 
-The manual release start is a maintainer-pushed `v*` tag. The
-`.github/workflows/release.yml` workflow checks tag/version alignment, runs
-frontend and Rust release checks including strict RustSec audit, then builds
-macOS arm64 DMG, Windows x64 NSIS, and Linux x64 AppImage/DEB artifacts. It
-generates SHA-256 files and GitHub build provenance. The workflow requires
-`APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`,
-`APPLE_API_KEY`, `APPLE_API_ISSUER`, and `APPLE_API_KEY_P8_BASE64` secrets before
-building. It creates or updates a draft GitHub Release only; there is no
-automatic publish step. The maintainer must review the signed artifacts,
-checksums, release notes and platform evidence, then publish the draft manually.
+A release starts with a maintainer-pushed `v*` tag.
+`.github/workflows/release.yml` then:
 
-This release workflow has not run yet. Local strict Clippy now passes after
-grouping the provider and calendar scope in the reconciliation API. The strict
-Cargo audit remains blocked by issue #124, and Apple signing/notarization
-secrets are not available in this environment.
+1. checks that the tag matches every version, and runs the frontend and Rust
+   checks, including strict Clippy and RustSec;
+2. builds macOS arm64 and x64, Windows x64, and Linux x64, with SHA-256 files
+   and GitHub build provenance;
+3. creates or updates a **draft** GitHub Release.
 
-The current release gate is incomplete: strict Cargo audit, signed and
-notarized macOS installation, Windows/Linux package smoke tests, the
-remaining local daily-life features, backup/restore validation and mobile
-delivery all remain open. See the linked GitHub issues from the release PR
-before preparing a public release.
+Without the Apple secrets, the tag still builds Windows and Linux, macOS is
+built as a development artifact, and the draft step fails on purpose. The
+maintainer reviews the artifacts, checksums, notes and platform evidence, and
+publishes the draft by hand. Nothing is published automatically.
+
+## Status
+
+- No tag has been pushed and no release exists.
+- The Apple signing secrets are not configured, so signing, notarization and
+  Gatekeeper installation are untested.
+- Windows and Linux installers have not been installed on a real machine.
+- The gates in [ROADMAP.md](ROADMAP.md) for #28, #54, #99 and #100 are open.
 
 ## Mobile store readiness (checked 2026-12-22)
 

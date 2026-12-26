@@ -112,7 +112,7 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
-          components: rustfmt
+          components: rustfmt, clippy
 
       - name: Check workspace lockfile layout
         shell: bash
@@ -156,6 +156,9 @@ jobs:
 
       - name: Check formatting
         run: cargo fmt --all -- --check
+
+      - name: Lint workspace
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
       - name: Test workspace
         run: cargo test --workspace --locked

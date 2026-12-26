@@ -180,14 +180,20 @@ pub enum ReminderOccurrenceState {
     Cancelled,
 }
 
+/// The device's local date and minute, with the instant they were read at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReminderClock {
+    pub date: LocalDate,
+    pub minute_of_day: u16,
+    pub now: Timestamp,
+}
+
 pub fn reminder_due_state(
     schedule: &ReminderSchedule,
     occurrence_date: LocalDate,
     occurrence_state: ReminderOccurrenceState,
     snoozed_until: Option<Timestamp>,
-    current_date: LocalDate,
-    current_minute_of_day: u16,
-    now: Timestamp,
+    clock: ReminderClock,
     late_window_minutes: u16,
 ) -> ReminderDueState {
     if !schedule.is_scheduled_on(occurrence_date) {
@@ -205,19 +211,19 @@ pub fn reminder_due_state(
         return ReminderDueState::Resolved;
     }
     if let Some(snoozed_until) = snoozed_until {
-        return if now >= snoozed_until {
+        return if clock.now >= snoozed_until {
             ReminderDueState::Due { delayed: false }
         } else {
             ReminderDueState::BeforeDue
         };
     }
-    if occurrence_date < current_date {
+    if occurrence_date < clock.date {
         return ReminderDueState::Missed;
     }
-    if occurrence_date > current_date || current_minute_of_day < schedule.minute_of_day {
+    if occurrence_date > clock.date || clock.minute_of_day < schedule.minute_of_day {
         return ReminderDueState::BeforeDue;
     }
-    let lateness = current_minute_of_day - schedule.minute_of_day;
+    let lateness = clock.minute_of_day - schedule.minute_of_day;
     if lateness > late_window_minutes {
         ReminderDueState::Missed
     } else {
@@ -275,9 +281,11 @@ mod tests {
                 date,
                 occurrence_state,
                 snoozed,
-                date,
-                minute,
-                now,
+                ReminderClock {
+                    date,
+                    minute_of_day: minute,
+                    now,
+                },
                 5,
             )
         };

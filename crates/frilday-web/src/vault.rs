@@ -696,9 +696,11 @@ fn reminders(state: &mut State, payload: &Value, reconcile: bool) -> Result<Valu
             occurrence
                 .snoozed_until_millis
                 .map(Timestamp::from_unix_millis),
-            date,
-            minute,
-            Timestamp::from_unix_millis(now),
+            frilday_core::ReminderClock {
+                date,
+                minute_of_day: minute,
+                now: Timestamp::from_unix_millis(now),
+            },
             LATE_WINDOW_MINUTES,
         );
         let scheduled = status == ReminderOccurrenceState::Scheduled;

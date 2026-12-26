@@ -59,7 +59,7 @@ impl ReviewTotals {
     /// activities never inflate target attainment.
     pub fn execution_ratio(self) -> Option<f64> {
         (self.planned_minutes > 0)
-            .then(|| self.targeted_actual_minutes as f64 / self.planned_minutes as f64)
+            .then_some(self.targeted_actual_minutes as f64 / self.planned_minutes as f64)
     }
 
     pub const fn planned_occurrences(self) -> u64 {

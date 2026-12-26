@@ -909,6 +909,14 @@ pub fn analyze_routine(
     }
 }
 
+/// An inclusive period and the day it is observed on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ComparisonRange {
+    pub start: LocalDate,
+    pub end: LocalDate,
+    pub as_of_date: LocalDate,
+}
+
 /// Compare time investment across multiple Routines over a single consistent
 /// inclusive period. Each Routine receives its own execution-day,
 /// scheduled-day, and calendar-day metrics evaluated up to `as_of_date`.
@@ -917,11 +925,14 @@ pub fn compare_routines_for_range(
     persisted_plans: &[Plan],
     completions: &[Completion],
     sessions: &[Session],
-    start: LocalDate,
-    end: LocalDate,
-    as_of_date: LocalDate,
+    range: ComparisonRange,
     now: Timestamp,
 ) -> RoutinesComparison {
+    let ComparisonRange {
+        start,
+        end,
+        as_of_date,
+    } = range;
     let observed_end = if end < start || as_of_date < start {
         None
     } else {
@@ -1443,7 +1454,7 @@ fn evaluate_period(
         .filter(|&planned| planned > 0)
         .map(|planned| targeted_actual_minutes as f64 / planned as f64);
     let target_attainment_rate_pct = (targeted_scheduled_days > 0)
-        .then(|| (target_achieved_days as f64 / targeted_scheduled_days as f64) * 100.0);
+        .then_some((target_achieved_days as f64 / targeted_scheduled_days as f64) * 100.0);
 
     let averages = RoutineAverages {
         execution_day: AverageMetric::calculate(total_actual_minutes, executed_days),
@@ -2298,9 +2309,11 @@ mod tests {
             &[],
             &[],
             &sessions,
-            d("2026-01-05"),
-            d("2026-01-11"),
-            d("2026-01-11"),
+            ComparisonRange {
+                start: d("2026-01-05"),
+                end: d("2026-01-11"),
+                as_of_date: d("2026-01-11"),
+            },
             Timestamp::from_unix_seconds(1_768_150_000),
         );
 
