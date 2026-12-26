@@ -69,6 +69,7 @@ database file stay in place otherwise.
 ## P2 — Mobile delivery (#88), gated by #28
 
 - [#97](https://github.com/FrilLab/frilday/issues/97): React Native binding spike and mobile delivery.
+  The proposed [binding ADR](adr/0002-native-mobile-binding.md) is preparation only.
 - [#101](https://github.com/FrilLab/frilday/issues/101): mandatory desktop/mobile parity validation.
 
 Native desktop and mobile remain the product clients. The former general web
