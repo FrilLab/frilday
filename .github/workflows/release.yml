@@ -331,7 +331,9 @@ jobs:
             $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
             "$hash  $($_.Name)"
           }
-          $lines | Set-Content -Encoding ascii (Join-Path $assetDir 'SHA256SUMS-windows-x64.txt')
+          # With Windows line endings, sha256sum and shasum look for the wrong name.
+          $sums = Join-Path $assetDir 'SHA256SUMS-windows-x64.txt'
+          [IO.File]::WriteAllText($sums, (($lines -join "`n") + "`n"))
 
       - name: Build Linux installers
         if: matrix.platform == 'linux-x64'
