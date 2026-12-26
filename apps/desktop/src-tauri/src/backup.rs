@@ -15,12 +15,12 @@ use sqlx::{
     SqlitePool,
 };
 use tauri::{AppHandle, Manager, State};
-use tauri_plugin_opener::OpenerExt;
 
 use crate::{
     desktop_shell, external_calendar,
     persistence::{get_setting_value, load_app_data_from_pool, replace_app_data, AppData},
     session_authority::SessionAuthorityState,
+    system_open,
 };
 
 #[derive(Debug, Clone, Serialize)]
@@ -56,7 +56,7 @@ pub async fn export_readable_backup(
         .map_err(|error| format!("Failed to find the Downloads folder: {error}"))?;
     let path = write_new_file(&directory, &file_name, &contents)?;
     // Showing the file is a convenience; the export already succeeded.
-    let _ = app.opener().reveal_item_in_dir(&path);
+    let _ = system_open::reveal(&path);
     Ok(BackupExportOutput {
         path: path.display().to_string(),
         summary: backup::summarize(&backup::parse(&contents)?),

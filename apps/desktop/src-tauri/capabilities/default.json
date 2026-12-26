@@ -8,7 +8,6 @@
   ],
   "permissions": [
     "core:default",
-    "store:default",
-    "notification:default"
+    "store:default"
   ]
 }

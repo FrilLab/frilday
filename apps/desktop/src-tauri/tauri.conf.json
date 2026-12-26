@@ -33,6 +33,11 @@
     }
   },
   "bundle": {
+    "linux": {
+      "deb": {
+        "depends": ["libdbus-1-3"]
+      }
+    },
     "active": true,
     "targets": "all",
     "icon": [

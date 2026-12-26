@@ -46,8 +46,13 @@ All notable changes to FrilDay are recorded here.
 - On a phone, long words no longer push screens sideways, controls are at least
   44 points tall, and dialogs stay clear of the system areas.
 - Show the missing labels for adding a reminder and deleting a journal entry.
+- A reminder that the desktop system refuses to show is recorded as missed
+  instead of delivered.
 
 ### Security
 
+- Remove the unmaintained `zbus_names`, `zvariant` and `zvariant_derive` crates.
+  Notifications now go through `notify-rust` directly, and Linux credentials
+  through the Secret Service without the kernel keyring in front of it.
 - Update the locked frontend dependency resolutions so `bun audit
   --audit-level=low` reports no known vulnerabilities.

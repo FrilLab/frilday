@@ -30,11 +30,11 @@ sha2 = "0.11"
 sqlx = { version = "0.9.1", default-features = false, features = ["derive", "json", "runtime-tokio", "sqlite-bundled"] }
 tokio = { version = "1", features = ["rt"] }
 log = "0.4"
+notify-rust = "4.19"
+open = "5.3"
 tauri = { version = "2.13.0", features = ["tray-icon"] }
 tauri-plugin-log = "2"
-tauri-plugin-opener = "2.5.4"
 tauri-plugin-store = "2.4.2"
-tauri-plugin-notification = "2.3.3"
 url = "2.5"
 time = { version = "0.3", features = ["formatting", "macros", "parsing"] }
 
@@ -51,8 +51,7 @@ tauri-plugin-global-shortcut = "~2.4.1"
 [target.'cfg(target_os = "windows")'.dependencies]
 keyring = { version = "3.6.3", default-features = false, features = ["windows-native"] }
 
-[target.'cfg(target_os = "linux")'.dependencies]
-keyring = { version = "3.6.3", default-features = false, features = ["linux-native-sync-persistent", "crypto-rust"] }
-
-[target.'cfg(any(target_os = "freebsd", target_os = "openbsd"))'.dependencies]
-keyring = { version = "3.6.3", default-features = false, features = ["sync-secret-service", "crypto-rust"] }
+[target.'cfg(not(any(target_os = "macos", target_os = "windows")))'.dependencies]
+dbus = "0.9"
+dbus-secret-service-keyring-store = { version = "1.1", features = ["crypto-rust"] }
+keyring-core = "1.1"

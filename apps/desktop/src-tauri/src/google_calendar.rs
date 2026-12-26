@@ -4,16 +4,15 @@ use std::{
 };
 
 use frilday_core::LocalDate;
-use keyring::Entry;
 use reqwest::{Client, Response, StatusCode};
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 use tauri::State;
-use tauri_plugin_opener::OpenerExt;
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 use url::Url;
 
 use crate::{
+    credentials,
     external_calendar::{
         mark_external_plan_records_unavailable_for_selection,
         reconcile_external_plan_records_with_changes, EventFilter, EventIdentity,
@@ -21,6 +20,7 @@ use crate::{
     },
     oauth::{CallbackError, Loopback},
     persistence::{load_app_data_from_pool, save_plan_records},
+    system_open,
 };
 
 const GOOGLE_CLIENT_ID_ENV: &str = "FRILDAY_GOOGLE_CLIENT_ID";
@@ -339,8 +339,9 @@ fn prepare_authorization(client_id: &str) -> Result<PreparedAuthorization, Googl
     })
 }
 
-fn secure_token_entry() -> Result<Entry, GoogleCalendarError> {
-    Entry::new(KEYRING_SERVICE, KEYRING_ACCOUNT).map_err(|_| GoogleCalendarError::SecureStorage)
+fn secure_token_entry() -> Result<credentials::Entry, GoogleCalendarError> {
+    credentials::entry(KEYRING_SERVICE, KEYRING_ACCOUNT)
+        .map_err(|_| GoogleCalendarError::SecureStorage)
 }
 
 fn load_stored_token() -> Result<Option<StoredGoogleToken>, GoogleCalendarError> {
@@ -349,7 +350,7 @@ fn load_stored_token() -> Result<Option<StoredGoogleToken>, GoogleCalendarError>
         Ok(value) => serde_json::from_str(&value)
             .map(Some)
             .map_err(|_| GoogleCalendarError::SecureStorage),
-        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(credentials::Error::NoEntry) => Ok(None),
         Err(_) => Err(GoogleCalendarError::SecureStorage),
     }
 }
@@ -365,7 +366,7 @@ fn store_token(token: &StoredGoogleToken) -> Result<(), GoogleCalendarError> {
 fn delete_stored_token() -> Result<(), GoogleCalendarError> {
     let entry = secure_token_entry()?;
     match entry.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Ok(()) | Err(credentials::Error::NoEntry) => Ok(()),
         Err(_) => Err(GoogleCalendarError::SecureStorage),
     }
 }
@@ -975,16 +976,14 @@ pub async fn google_calendar_get_state(
 
 #[tauri::command]
 pub async fn google_calendar_begin_auth(
-    app: tauri::AppHandle,
     database: State<'_, SqlitePool>,
 ) -> Result<GoogleCalendarViewState, String> {
     let pool = database.inner().clone();
     let client_id =
         configured_client_id().ok_or_else(|| GoogleCalendarError::NotConfigured.to_string())?;
     let prepared = prepare_authorization(&client_id).map_err(|error| error.to_string())?;
-    app.opener()
-        .open_url(prepared.authorization_url.as_str(), None::<&str>)
-        .map_err(|error| GoogleCalendarError::Browser(error.to_string()).to_string())?;
+    system_open::browser(prepared.authorization_url.as_str())
+        .map_err(|error| GoogleCalendarError::Browser(error).to_string())?;
 
     let loopback = prepared.loopback;
     let code_verifier = loopback.code_verifier.clone();
