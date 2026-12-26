@@ -55,6 +55,9 @@ All notable changes to FrilDay are recorded here.
   after the browser connects.
 - iPhone updates wait until a change in progress is stored, never reload another
   open window, and can be tried again if they do not finish.
+- The iPhone client opens again after the first visit on hosts that redirect
+  `/index.html` to `/`, such as Cloudflare Pages. It also checks every downloaded
+  file, so a partly published update is never installed.
 - On a phone, long words no longer push screens sideways, controls are at least
   44 points tall, and dialogs stay clear of the system areas.
 - Show the missing labels for adding a reminder and deleting a journal entry.

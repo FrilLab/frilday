@@ -45,6 +45,21 @@ Once authorized, for example on Cloudflare Pages:
 4. Turn off anything the host adds to pages, such as analytics or script
    optimization. The policy blocks foreign scripts, and a changed file fails the
    offline installation because every file is checked against its hash.
+5. Open the site twice in a browser. The second time, the page comes from the
+   offline copy.
+
+On Cloudflare Pages, use
+[Direct Upload](https://developers.cloudflare.com/pages/get-started/direct-upload/)
+with the built folder, either by drag and drop in the dashboard or with:
+
+```sh
+npx wrangler login
+npx wrangler pages project create <project>        # once
+npx wrangler pages deploy apps/desktop/dist-web --project-name <project>
+```
+
+Then add the address under the project's custom domains. Do not add Functions or a
+Worker.
 
 Keep the address stable. Browser data belongs to the exact origin, so moving to
 another address starts empty until you restore a backup there.
@@ -92,11 +107,28 @@ CI builds the PWA, checks both bundles, and runs the unit tests for storage,
 updates, sharing and backups. Backup files exported by the web client restore
 into the desktop SQLite database and export again byte for byte.
 
-Local runs also used Playwright's WebKit at iPhone sizes, and Chromium: offline
-reload, a running timer across closing the browser, backup, restore and undo,
-updates with a running timer, full and damaged storage, and layout in three
-languages and both themes. These runs are not in CI. They do not replace the
-checks below, because Playwright's WebKit is not Safari on iOS.
+CI also opens the built PWA in Playwright's WebKit at iPhone size. The test host
+sends the headers from `_headers`, redirects `/index.html` to `/` and answers a
+missing file with the start page, like Cloudflare Pages. CI checks that:
+
+- a day can be planned, timed and reviewed after the host is gone, with the
+  browser quit for 25 minutes while the timer runs;
+- an update waits for **Update** and keeps a running timer;
+- an update that is only partly published is not installed;
+- unreadable data is reported, left unchanged and can be saved;
+- a backup restores everything, and the restore can be undone;
+- no main page scrolls sideways in English, Korean or Japanese.
+
+Run the same checks after `build:web`:
+
+```sh
+bunx playwright install webkit   # once
+bun run test:web
+```
+
+They do not replace the checks below, because Playwright's WebKit is not Safari
+on iOS. Real storage limits, the Home Screen, the lock screen and the share sheet
+need an iPhone.
 
 ### Real iPhone checklist
 

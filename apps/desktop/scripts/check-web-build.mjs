@@ -1,5 +1,6 @@
 // Checks both builds after `bun run build` and `bun run build:web`: the PWA is
 // complete and installable, and the desktop bundle contains none of it.
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 
@@ -48,10 +49,12 @@ const worker = read('sw.js');
 check(!/__(?:VERSION|FILES)__/.test(worker.replace(/^\/\/.*$/gm, '')), 'sw.js has an unreplaced placeholder');
 check(/'frilday-[0-9a-f]{16}'/.test(worker), 'sw.js has no build version');
 const cached = JSON.parse(/const FILES = (\[.*\]);/.exec(worker)?.[1] ?? '[]');
-const shell = files.filter((name) => name !== 'sw.js' && name !== '_headers').map((name) => `./${name}`);
+const shell = files
+  .filter((name) => name !== 'sw.js' && name !== '_headers')
+  .map((name) => [`./${name}`, createHash('sha256').update(readFileSync(join(web, name))).digest('hex')]);
 check(
   JSON.stringify([...cached].sort()) === JSON.stringify(shell.sort()),
-  'sw.js does not list exactly the built files',
+  'sw.js does not list exactly the built files and their hashes',
 );
 
 const manifest = JSON.parse(read('manifest.webmanifest'));
