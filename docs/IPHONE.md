@@ -92,11 +92,26 @@ CI builds the PWA, checks both bundles, and runs the unit tests for storage,
 updates, sharing and backups. Backup files exported by the web client restore
 into the desktop SQLite database and export again byte for byte.
 
-Local runs also used Playwright's WebKit at iPhone sizes, and Chromium: offline
-reload, a running timer across closing the browser, backup, restore and undo,
-updates with a running timer, full and damaged storage, and layout in three
-languages and both themes. These runs are not in CI. They do not replace the
-checks below, because Playwright's WebKit is not Safari on iOS.
+CI also opens the built PWA in Playwright's WebKit at iPhone size, served with
+the headers from `_headers`, and checks that:
+
+- a day can be planned, timed and reviewed after the host is gone, with the
+  browser quit for 25 minutes while the timer runs;
+- an update waits for **Update** and keeps a running timer;
+- unreadable data is reported, left unchanged and can be saved;
+- a backup restores everything, and the restore can be undone;
+- no main page scrolls sideways in English, Korean or Japanese.
+
+Run the same checks after `build:web`:
+
+```sh
+bunx playwright install webkit   # once
+bun run test:web
+```
+
+They do not replace the checks below, because Playwright's WebKit is not Safari
+on iOS. Real storage limits, the Home Screen, the lock screen and the share sheet
+need an iPhone.
 
 ### Real iPhone checklist
 

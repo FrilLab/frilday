@@ -99,6 +99,12 @@ jobs:
       - name: Check both bundles
         run: bun run check:web
 
+      - name: Install WebKit
+        run: bunx playwright install --with-deps webkit
+
+      - name: Use the PWA offline at iPhone size
+        run: bun run test:web
+
   rust:
     name: Rust
     runs-on: ubuntu-latest

@@ -1,0 +1,140 @@
+import {
+  addPlan,
+  expect,
+  openPage,
+  saveJournalMemo,
+  sharedFile,
+  startTimer,
+  test,
+} from './fixtures.ts';
+
+test('plans, times and reviews a day without the host', async ({ app, phone, host }) => {
+  await host.stop();
+  await app.reload();
+  await addPlan(app, 'Offline work');
+  await startTimer(app);
+
+  // Quit for 25 minutes, then opened again while still offline.
+  await phone.close();
+  await phone.pass(25);
+  const reopened = await phone.open();
+  await expect(reopened.getByRole('timer').first()).toHaveText(/^25:\d\d$/);
+
+  await reopened.getByRole('button', { name: 'Pause', exact: true }).click();
+  await phone.pass(10);
+  await reopened.getByRole('button', { name: 'Resume', exact: true }).click();
+  await phone.pass(5);
+  await reopened.getByRole('button', { name: 'Finish', exact: true }).click();
+  await saveJournalMemo(reopened, 'Written offline');
+
+  // The 10 paused minutes are not tracked.
+  await openPage(reopened, 'Review');
+  await reopened.getByRole('button', { name: 'Day', exact: true }).click();
+  const summary = reopened.getByRole('region', { name: /time summary$/ });
+  await expect(summary).toContainText(/Planned\s*30m/);
+  await expect(summary).toContainText(/Actual\s*30m/);
+  await expect(reopened.getByText('Written offline')).toBeVisible();
+});
+
+test('an update waits for the person and keeps a running timer', async ({ app, phone, host }) => {
+  await addPlan(app, 'Work across an update');
+  await startTimer(app);
+  await phone.pass(12);
+
+  host.publishNextBuild();
+  await app.reload();
+  const update = app.getByRole('button', { name: 'Update', exact: true });
+  await expect(update).toBeVisible();
+  const caches = () => app.evaluate(() => window.caches.keys());
+  expect(await caches()).toContain('frilday-feedfacefeedface');
+  expect(await caches()).toHaveLength(2);
+
+  await update.click();
+  await expect(update).toBeHidden();
+  await expect.poll(caches).toEqual(['frilday-feedfacefeedface']);
+  await expect(app.getByRole('timer').first()).toHaveText(/^12:\d\d$/);
+});
+
+test('unreadable data is reported, kept and can be saved', async ({ app }) => {
+  await addPlan(app, 'Before the damage');
+  const stored = (state?: string) =>
+    app.evaluate(
+      (next) =>
+        new Promise<unknown>((resolve, reject) => {
+          const open = indexedDB.open('frilday');
+          open.onerror = () => reject(open.error);
+          open.onsuccess = () => {
+            const work = open.result.transaction('vault', 'readwrite');
+            const store = work.objectStore('vault');
+            if (next !== undefined) store.put(next, 'state');
+            const read = store.get('state');
+            work.oncomplete = () => {
+              open.result.close();
+              resolve(read.result);
+            };
+          };
+        }),
+      state,
+    );
+  await stored('{"damaged":');
+  await app.reload();
+
+  await expect(app.getByRole('alert')).toContainText('cannot read the stored data');
+  await app.getByRole('button', { name: 'Try again' }).click();
+  await expect(app.getByRole('alert')).toContainText('cannot read the stored data');
+  expect(await sharedFile(app, 'Save a copy of the data')).toBe('{"damaged":');
+  expect(await stored()).toBe('{"damaged":');
+});
+
+test('a backup restores everything and the restore can be undone', async ({ app }) => {
+  await addPlan(app, 'In the backup');
+  await saveJournalMemo(app, 'Also in the backup');
+  await openPage(app, 'Settings');
+  const backup = await sharedFile(app, 'Export');
+
+  await openPage(app, 'Today');
+  await addPlan(app, 'After the backup');
+  await openPage(app, 'Settings');
+  await app.locator('input[type=file]').first().setInputFiles({
+    name: 'frilday-backup.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(backup),
+  });
+  await app.getByRole('button', { name: 'Replace my data' }).click();
+  await expect(app.getByRole('dialog')).toBeHidden();
+
+  await openPage(app, 'Today');
+  await expect(app.getByText('In the backup').first()).toBeVisible();
+  await expect(app.getByText('After the backup')).toHaveCount(0);
+
+  await openPage(app, 'Settings');
+  await app.getByRole('button', { name: 'Bring it back' }).click();
+  await openPage(app, 'Today');
+  await expect(app.getByText('After the backup').first()).toBeVisible();
+});
+
+for (const language of ['en', 'ko', 'ja']) {
+  test(`no page scrolls sideways in ${language}`, async ({ app }) => {
+    await addPlan(app, 'A fairly long plan title that has to fit on a narrow phone screen');
+    await startTimer(app);
+    await openPage(app, 'Settings');
+    await app.getByRole('combobox', { name: 'Language' }).selectOption(language);
+    const pages = app.getByRole('navigation').getByRole('button');
+    await expect(pages).toHaveCount(5);
+    for (const page of await pages.all()) {
+      await page.click();
+      await expect(page).toHaveAttribute('aria-current', 'page');
+      const wide = await app.evaluate(() =>
+        [...document.querySelectorAll('html, body, main, main *')]
+          .filter((element) => element.scrollWidth > element.clientWidth + 1)
+          .filter(
+            (element) =>
+              element.matches('html, body, main') ||
+              /auto|scroll/.test(getComputedStyle(element).overflowX),
+          )
+          .map((element) => element.outerHTML.slice(0, 120)),
+      );
+      expect(wide, (await page.getAttribute('aria-label')) ?? '').toEqual([]);
+    }
+  });
+}
