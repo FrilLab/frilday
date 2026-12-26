@@ -11,18 +11,18 @@ mod http;
 mod ics_import;
 mod microsoft_calendar;
 mod migration;
+mod notifications;
 mod oauth;
 mod persistence;
 mod plugins;
 mod quick_actions;
 mod session_authority;
+mod system_open;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_store::Builder::new().build())
-        .plugin(tauri_plugin_notification::init())
-        .plugin(tauri_plugin_opener::init())
         .on_window_event(desktop_shell::handle_window_event)
         .invoke_handler(tauri::generate_handler![
             persistence::initialize_app_database,
@@ -76,6 +76,7 @@ pub fn run() {
             session_authority::desktop_session_pause,
             session_authority::desktop_session_resume,
             session_authority::desktop_session_finish,
+            notifications::desktop_show_notification,
             desktop_shell::desktop_get_capabilities,
             desktop_shell::desktop_open_mini_timer,
             desktop_shell::desktop_close_mini_timer,

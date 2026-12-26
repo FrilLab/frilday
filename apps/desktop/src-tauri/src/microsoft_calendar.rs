@@ -9,7 +9,6 @@ use reqwest::{Client, StatusCode};
 use serde::{de::DeserializeOwned, Deserialize};
 use sqlx::SqlitePool;
 use tauri::State;
-use tauri_plugin_opener::OpenerExt;
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 use url::Url;
 
@@ -23,6 +22,7 @@ use crate::{
     http,
     oauth::{CallbackError, Loopback},
     persistence::load_app_data_from_pool,
+    system_open,
 };
 
 const PROVIDER: Provider = Provider {
@@ -646,15 +646,13 @@ pub async fn microsoft_calendar_get_state(
 
 #[tauri::command]
 pub async fn microsoft_calendar_connect(
-    app: tauri::AppHandle,
     database: State<'_, SqlitePool>,
 ) -> Result<ProviderState, String> {
     let sign_in = async {
         let service = Service::new(configured_client_id()?)?;
         let loopback = Loopback::bind().map_err(|_| Error::AuthorizationFailed)?;
         let url = authorization_url(&service, &loopback)?;
-        app.opener()
-            .open_url(url.as_str(), None::<&str>)
+        system_open::browser(url.as_str())
             .map_err(|_| Error::Other("Could not open the browser.".to_owned()))?;
         let (loopback, code) = tokio::task::spawn_blocking(move || {
             let code = loopback.wait("Microsoft Outlook");

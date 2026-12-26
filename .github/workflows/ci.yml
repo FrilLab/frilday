@@ -147,10 +147,18 @@ jobs:
             libxdo-dev \
             libssl-dev \
             libayatana-appindicator3-dev \
-            librsvg2-dev
+            librsvg2-dev \
+            dbus \
+            gnome-keyring \
+            libdbus-1-dev \
+            libglib2.0-bin \
+            python3-dbusmock
 
       - name: Check formatting
         run: cargo fmt --all -- --check
 
       - name: Test workspace
         run: cargo test --workspace --locked
+
+      - name: Check notifications and stored secrets on a D-Bus session
+        run: bash apps/desktop/scripts/test-linux-session.sh

@@ -1,12 +1,14 @@
+import { invoke } from '@tauri-apps/api/core';
 import { isTauri } from '../tauri/runtime';
 
 export type NotifyPermission = 'granted' | 'denied' | 'prompt' | 'unsupported';
 
+// Desktop systems do not tell the app whether its notifications are allowed;
+// people change that in the system settings.
 export async function getNotifyPermission(): Promise<NotifyPermission> {
   try {
     if (isTauri()) {
-      const notification = await import('@tauri-apps/plugin-notification');
-      return (await notification.isPermissionGranted()) ? 'granted' : 'prompt';
+      return 'granted';
     }
     if (typeof window === 'undefined' || !('Notification' in window)) return 'unsupported';
     if (Notification.permission === 'granted' || Notification.permission === 'denied') {
@@ -21,11 +23,7 @@ export async function getNotifyPermission(): Promise<NotifyPermission> {
 export async function requestNotifyPermission(): Promise<NotifyPermission> {
   try {
     if (isTauri()) {
-      const notification = await import('@tauri-apps/plugin-notification');
-      const result = await notification.requestPermission();
-      if (result === 'granted' || result === 'denied') return result;
-      if (result === 'default') return 'prompt';
-      return 'unsupported';
+      return 'granted';
     }
 
     if (typeof window === 'undefined' || !('Notification' in window)) {
@@ -47,11 +45,7 @@ export async function sendTimerDoneNotification(payload: {
   body: string;
 }): Promise<boolean> {
   if (isTauri()) {
-    const notification = await import('@tauri-apps/plugin-notification');
-    await notification.sendNotification({
-      title: payload.title,
-      body: payload.body,
-    });
+    await invoke('desktop_show_notification', payload);
     return true;
   }
 

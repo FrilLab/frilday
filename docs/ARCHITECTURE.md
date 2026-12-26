@@ -225,7 +225,8 @@ rules as Google Calendar, and is read-only and optional.
   connect there.
 
 Credentials are kept in the operating system credential store under
-`com.frillab.frilday.<provider>`. Non-secret settings are kept in
+`com.frillab.frilday.<provider>`. On Linux that is the Secret Service only, with
+no fallback when it is missing or locked. Non-secret settings are kept in
 `integration.<provider>.config.v1` and are not part of a readable backup.
 An Android calendar source is deferred to
 [#97](https://github.com/FrilLab/frilday/issues/97) and will use

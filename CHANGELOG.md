@@ -39,6 +39,8 @@ All notable changes to FrilDay are recorded here.
 
 ### Fixed
 
+- A reminder that the desktop system refuses to show is recorded as missed
+  instead of delivered.
 - Keep waiting for the Google sign-in redirect on macOS when it arrives just
   after the browser connects.
 - iPhone updates wait until a change in progress is stored, never reload another
@@ -49,5 +51,8 @@ All notable changes to FrilDay are recorded here.
 
 ### Security
 
+- Remove the unmaintained `zbus_names`, `zvariant` and `zvariant_derive` crates.
+  Notifications now go through `notify-rust` directly, and Linux credentials
+  through the Secret Service without the kernel keyring in front of it.
 - Update the locked frontend dependency resolutions so `bun audit
   --audit-level=low` reports no known vulnerabilities.
