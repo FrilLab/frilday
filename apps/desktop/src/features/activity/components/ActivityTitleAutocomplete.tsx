@@ -143,7 +143,8 @@ export function ActivityTitleAutocomplete(
         maxLength={maxLength}
         value={value}
         placeholder={placeholder}
-        onFocus={() => setOpen(true)}
+        // Not on focus: dialogs focus this first, and the list covers the next fields.
+        onClick={() => setOpen(true)}
         onBlur={() => {
           setOpen(false);
           setActiveIndex(-1);

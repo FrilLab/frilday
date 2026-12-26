@@ -213,7 +213,7 @@ export default function App() {
               onEditOneOff={openPlanEditor}
               onSkipPlan={m.skipPlan}
               onRestorePlan={m.restorePlan}
-              onArchive={m.archiveTask}
+              onArchive={m.handleArchive}
               onError={m.setError}
               onStartTimer={m.handleStartTimer}
               onStopTimer={m.handleStopTimer}
@@ -247,7 +247,7 @@ export default function App() {
               onToggleToday={(task: Task) =>
                 m.toggleToday({ taskId: task.id, today: m.today })
               }
-              onArchive={m.archiveTask}
+              onArchive={m.handleArchive}
               onRestore={m.handleRestore}
               onError={m.setError}
               timeEntries={m.timeEntries}

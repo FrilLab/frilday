@@ -238,6 +238,7 @@ export function ManagePage(props: {
         open={createOpen}
         onClose={() => setCreateOpen(false)}
         title={t('task.createTask')}
+        confirmDiscard={t('common.confirmDiscard')}
         closeLabel={t('common.close')}>
         <TaskForm
           suggestions={activitySuggestions}
@@ -252,6 +253,7 @@ export function ManagePage(props: {
         open={editingTask != null}
         onClose={() => setEditingTask(null)}
         title={t('task.editTask')}
+        confirmDiscard={t('common.confirmDiscard')}
         closeLabel={t('common.close')}>
         {editingTask && (
           <TaskForm

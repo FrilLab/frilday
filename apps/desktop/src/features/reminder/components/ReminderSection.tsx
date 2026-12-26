@@ -1,7 +1,7 @@
 import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { AlarmClock, Bell, Clock3, Pencil, Plus, X } from 'lucide-react';
 import { LocaleContext } from '../../../i18n/context';
-import { platformNotifications } from '../../../infrastructure/platform';
+import { platformNotifications, type NotifyPermission } from '../../../infrastructure/platform';
 import {
   cancelReminderSchedule,
   listRemindersForDate,
@@ -54,7 +54,7 @@ export function ReminderSection({ date, onError }: { date: string; onError: (mes
   const [tasks, setTasks] = useState<Task[]>([]);
   const [plans, setPlans] = useState<Plan[]>([]);
   const [readings, setReadings] = useState<ReadingItem[]>([]);
-  const [permission, setPermission] = useState('prompt');
+  const [permission, setPermission] = useState<NotifyPermission>('prompt');
   const [editing, setEditing] = useState<ReminderSchedule | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [targetKind, setTargetKind] = useState<ReminderTargetKind>('custom');
@@ -183,20 +183,43 @@ export function ReminderSection({ date, onError }: { date: string; onError: (mes
     }
   };
 
-  const cancel = async (scheduleId: string) => {
+  const cancel = async (schedule: ReminderSchedule) => {
+    // One tap on today's row would otherwise end a reminder for every day.
+    if (
+      schedule.ruleKind !== 'once' &&
+      !window.confirm(t('reminder.confirmTurnOffRepeating', { title: targetLabel(schedule) }))
+    ) return;
     try {
-      await cancelReminderSchedule(scheduleId, date);
+      await cancelReminderSchedule(schedule.id, date);
       await refresh();
     } catch (error) {
       onError(error instanceof Error ? error.message : String(error));
     }
   };
 
+  const turnOn = async (schedule: ReminderSchedule) => {
+    try {
+      await saveReminderSchedule({ ...schedule, isEnabled: true, updatedAtMillis: nowMillis() });
+      await refresh();
+    } catch (error) {
+      onError(error instanceof Error ? error.message : String(error));
+    }
+  };
+
+  const permissionText = {
+    granted: 'reminder.permissionGranted',
+    prompt: 'reminder.permissionNeeded',
+    denied: 'reminder.permissionDenied',
+    unsupported: 'reminder.permissionUnsupported',
+  }[permission];
+
+  const planTitle = (plan?: Plan) => plan?.title ?? tasks.find((task) => task.id === plan?.routineId)?.title;
+
   const targetLabel = (schedule: ReminderSchedule) => {
     if (schedule.label) return schedule.label;
     if (schedule.targetKind === 'routine') return tasks.find((task) => task.id === schedule.targetId)?.title ?? t('reminder.routine');
     if (schedule.targetKind === 'reading') return readings.find((item) => item.id === schedule.targetId)?.title ?? t('reminder.reading');
-    if (schedule.targetKind === 'plan') return t('reminder.plan');
+    if (schedule.targetKind === 'plan') return planTitle(plans.find((plan) => plan.id === schedule.targetId)) ?? t('reminder.plan');
     if (schedule.targetKind === 'review') return t('reminder.review');
     return t('reminder.custom');
   };
@@ -213,7 +236,7 @@ export function ReminderSection({ date, onError }: { date: string; onError: (mes
     : targetKind === 'reading'
       ? readings.filter((item) => !item.isArchived).map((item) => ({ id: item.id, label: item.title || item.originalText.slice(0, 60) }))
       : targetKind === 'plan'
-        ? plans.map((plan) => ({ id: plan.id, label: `${plan.title || tasks.find((task) => task.id === plan.routineId)?.title || plan.id} · ${plan.date}` }))
+        ? plans.map((plan) => ({ id: plan.id, label: `${planTitle(plan) ?? t('reminder.plan')} · ${plan.date}` }))
       : [];
 
   return (
@@ -223,12 +246,12 @@ export function ReminderSection({ date, onError }: { date: string; onError: (mes
         <Button size="xs" variant="ghost" onClick={() => setOpen(true)}>{t('reminder.manage')}</Button>
       </div>
       {sortedViews.length === 0 ? <p className="mt-3 text-sm text-[var(--text-muted)]">{t('reminder.noneToday')}</p> : (
-        <ul className="mt-2 divide-y divide-[var(--border-subtle)]">{sortedViews.map((view) => <li key={`${view.schedule.id}-${view.occurrence.date}`} className="flex flex-wrap items-center gap-2 py-2"><Clock3 size={13} className="shrink-0 text-[var(--text-muted)]" aria-hidden="true" /><span className="w-11 shrink-0 font-mono text-xs tabular-nums text-[var(--text-muted)]">{formatTime(view.schedule.minuteOfDay)}</span><span className="min-w-28 flex-1 truncate text-sm text-[var(--text-primary)]">{targetLabel(view.schedule)}</span><span className="shrink-0 text-xs text-[var(--text-secondary)]">{statusLabel(view)}</span>{['delivered', 'delayed', 'missed', 'permissionDenied'].includes(view.occurrence.status) && <Button size="xs" variant="ghost" onClick={() => void snooze(view)}>{t('reminder.snooze')}</Button>}{view.schedule.isEnabled && <Button size="icon" variant="ghost" aria-label={t('reminder.cancel')} onClick={() => void cancel(view.schedule.id)}><X size={13} aria-hidden="true" /></Button>}</li>)}</ul>
+        <ul className="mt-2 divide-y divide-[var(--border-subtle)]">{sortedViews.map((view) => <li key={`${view.schedule.id}-${view.occurrence.date}`} className="flex flex-wrap items-center gap-2 py-2"><Clock3 size={13} className="shrink-0 text-[var(--text-muted)]" aria-hidden="true" /><span className="w-11 shrink-0 font-mono text-xs tabular-nums text-[var(--text-muted)]">{formatTime(view.schedule.minuteOfDay)}</span><span className="min-w-28 flex-1 truncate text-sm text-[var(--text-primary)]">{targetLabel(view.schedule)}</span><span className="shrink-0 text-xs text-[var(--text-secondary)]">{statusLabel(view)}</span>{['delivered', 'delayed', 'missed', 'permissionDenied'].includes(view.occurrence.status) && <Button size="xs" variant="ghost" onClick={() => void snooze(view)}>{t('reminder.snooze')}</Button>}{view.schedule.isEnabled && <Button size="icon" variant="ghost" aria-label={t('reminder.cancel')} title={t('reminder.cancel')} onClick={() => void cancel(view.schedule)}><X size={13} aria-hidden="true" /></Button>}</li>)}</ul>
       )}
 
-      <Dialog open={open} onClose={() => { setOpen(false); resetForm(); }} title={t('reminder.manage')} closeLabel={t('common.close')} maxWidthClassName="max-w-2xl">
+      <Dialog open={open} onClose={() => { setOpen(false); resetForm(); }} title={t('reminder.manage')} confirmDiscard={formOpen ? t('common.confirmDiscard') : undefined} closeLabel={t('common.close')} maxWidthClassName="max-w-2xl">
         <p className="mb-3 text-xs text-[var(--text-secondary)]">{t('reminder.localLimit')}</p>
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><span className="text-xs text-[var(--text-secondary)]">{permission === 'granted' ? t('reminder.permissionGranted') : t('reminder.permissionNeeded')}</span>{permission !== 'granted' && <Button size="xs" onClick={() => void allowNotification()}><Bell size={13} aria-hidden="true" />{t('reminder.enableNotifications')}</Button>}{!editing && !formOpen && <Button size="xs" onClick={() => { resetForm(); setFormOpen(true); }}><Plus size={13} aria-hidden="true" />{t('reminder.add')}</Button>}</div>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><span className="text-xs text-[var(--text-secondary)]">{t(permissionText)}</span>{permission === 'prompt' && <Button size="xs" onClick={() => void allowNotification()}><Bell size={13} aria-hidden="true" />{t('reminder.enableNotifications')}</Button>}{!editing && !formOpen && <Button size="xs" onClick={() => { resetForm(); setFormOpen(true); }}><Plus size={13} aria-hidden="true" />{t('reminder.add')}</Button>}</div>
         {formOpen ? (
           <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void save(); }}>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -243,7 +266,7 @@ export function ReminderSection({ date, onError }: { date: string; onError: (mes
             <div className="flex justify-end gap-2 border-t border-[var(--border-subtle)] pt-3"><Button size="sm" onClick={() => { resetForm(); setFormOpen(false); }}>{t('common.cancel')}</Button><Button size="sm" variant="primary" type="submit" disabled={busy || (targetNeedsId && !targetId) || (ruleKind === 'weekdays' && days.length === 0)}>{t('common.save')}</Button></div>
           </form>
         ) : (
-          <div className="space-y-2">{schedules.map((schedule) => <div key={schedule.id} className="flex items-center gap-2 border-b border-[var(--border-subtle)] py-2"><span className="w-12 font-mono text-[11px] tabular-nums text-[var(--text-muted)]">{formatTime(schedule.minuteOfDay)}</span><span className="min-w-0 flex-1 truncate text-xs text-[var(--text-primary)]">{targetLabel(schedule)}</span><span className="text-[11px] text-[var(--text-muted)]">{schedule.ruleKind === 'once' ? schedule.startDate : schedule.ruleKind === 'daily' ? t('common.daily') : schedule.daysOfWeek.map((day) => t(`time.day.${day}`)).join(', ')}</span>{schedule.isEnabled && <Button size="icon" variant="ghost" aria-label={t('common.edit')} onClick={() => { edit(schedule); setFormOpen(true); }}><Pencil size={13} aria-hidden="true" /></Button>}</div>)}{schedules.length === 0 && <p className="py-4 text-center text-xs text-[var(--text-muted)]">{t('reminder.noneScheduled')}</p>}</div>
+          <div className="space-y-2">{schedules.map((schedule) => <div key={schedule.id} className="flex items-center gap-2 border-b border-[var(--border-subtle)] py-2"><span className="w-12 font-mono text-[11px] tabular-nums text-[var(--text-muted)]">{formatTime(schedule.minuteOfDay)}</span><span className="min-w-0 flex-1 truncate text-xs text-[var(--text-primary)]">{targetLabel(schedule)}</span><span className="text-[11px] text-[var(--text-muted)]">{schedule.ruleKind === 'once' ? schedule.startDate : schedule.ruleKind === 'daily' ? t('common.daily') : schedule.daysOfWeek.map((day) => t(`time.day.${day}`)).join(', ')}</span>{schedule.isEnabled ? <Button size="xs" variant="ghost" onClick={() => void cancel(schedule)}>{t('reminder.turnOff')}</Button> : <><span className="text-[11px] text-[var(--text-secondary)]">{t('reminder.off')}</span>{(schedule.ruleKind !== 'once' || schedule.startDate >= date) && <Button size="xs" onClick={() => void turnOn(schedule)}>{t('reminder.turnOn')}</Button>}</>}<Button size="icon" variant="ghost" aria-label={`${t('common.edit')}: ${targetLabel(schedule)}`} onClick={() => { edit(schedule); setFormOpen(true); }}><Pencil size={13} aria-hidden="true" /></Button></div>)}{schedules.length === 0 && <p className="py-4 text-center text-xs text-[var(--text-muted)]">{t('reminder.noneScheduled')}</p>}</div>
         )}
       </Dialog>
     </section>

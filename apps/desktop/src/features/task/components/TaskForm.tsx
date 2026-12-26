@@ -556,7 +556,8 @@ export function TaskForm({
         )}
       </div>
 
-      <div className="flex items-center justify-end gap-2 border-t border-[var(--border-subtle)] pt-3">
+      {/* Stays in view while the fields scroll, as on a phone. */}
+      <div className="sticky bottom-0 -mx-4 -mb-3.5 flex items-center justify-end gap-2 border-t border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-4 py-2.5">
         {onCancel && (
           <Button variant="secondary" size="sm" onClick={onCancel}>
             {t('common.cancel')}

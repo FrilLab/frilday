@@ -17,6 +17,9 @@ import { Host } from './server.ts';
  */
 export class Phone {
   readonly problems: string[] = [];
+  /** Questions the app asked, and whether they are answered with OK. */
+  readonly questions: string[] = [];
+  agree = true;
   private context: BrowserContext | null = null;
   // Mid-morning, so moving the clock forward never crosses midnight.
   private now = new Date('2026-03-10T10:00:00+09:00').getTime();
@@ -41,7 +44,10 @@ export class Phone {
         this.problems.push(message.text());
       }
     });
-    context.on('dialog', (dialog) => void dialog.accept());
+    context.on('dialog', (dialog) => {
+      this.questions.push(dialog.message());
+      void (this.agree ? dialog.accept() : dialog.dismiss());
+    });
     await context.clock.install({ time: this.now });
     // The share sheet belongs to the system, so keep what it was given.
     await context.addInitScript(() => {

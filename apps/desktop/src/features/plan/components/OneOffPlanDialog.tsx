@@ -59,6 +59,9 @@ export function OneOffPlanDialog(props: {
   const [remind, setRemind] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // An error from before the dialog opened is not about this plan.
+  const [earlierError, setEarlierError] = useState(externalError);
+  const saveError = externalError === earlierError ? null : externalError;
 
   const planId = plan?.id;
   useEffect(() => {
@@ -95,6 +98,7 @@ export function OneOffPlanDialog(props: {
     }
 
     setSaving(true);
+    setEarlierError(undefined);
     try {
       const saved = await onSave({
         planId,
@@ -121,6 +125,7 @@ export function OneOffPlanDialog(props: {
       title={plan ? t('plan.oneOff.edit') : t('plan.oneOff.add')}
       closeLabel={t('common.close')}
       maxWidthClassName="max-w-md"
+      confirmDiscard={t('common.confirmDiscard')}
       initialFocusRef={titleRef}>
       <form
         className="space-y-3.5"
@@ -272,9 +277,9 @@ export function OneOffPlanDialog(props: {
           {t('plan.oneOff.remind')}
         </label>
 
-        {(error || externalError) && (
+        {(error || saveError) && (
           <p className="text-xs text-[var(--status-danger-fg)]" role="alert">
-            {error || externalError}
+            {error || saveError}
           </p>
         )}
 

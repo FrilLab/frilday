@@ -12,8 +12,7 @@ function makeId(): string {
   return crypto.randomUUID();
 }
 
-function exportMarkdown(entries: JournalEntry[], memos: TaskDailyMemo[], tasks: Task[]): string {
-  const taskTitles = new Map(tasks.map((task) => [task.id, task.title]));
+function exportMarkdown(entries: JournalEntry[], memos: TaskDailyMemo[], activityName: (id: string) => string): string {
   const dates = new Set([...entries.map((entry) => entry.date), ...memos.map((memo) => memo.date)]);
   const orderedDates = [...dates].sort((left, right) => right.localeCompare(left));
   return [
@@ -24,7 +23,7 @@ function exportMarkdown(entries: JournalEntry[], memos: TaskDailyMemo[], tasks: 
       '',
       ...entries.filter((entry) => entry.date === date).flatMap((entry) => [entry.text, '', '---', '']),
       ...memos.filter((memo) => memo.date === date).flatMap((memo) => [
-        `### ${taskTitles.get(memo.taskId) ?? memo.taskId}`,
+        `### ${activityName(memo.taskId)}`,
         '',
         memo.text,
         '',
@@ -36,7 +35,7 @@ function exportMarkdown(entries: JournalEntry[], memos: TaskDailyMemo[], tasks: 
 }
 
 export function JournalSection({ date, onError }: { date: string; onError: (message: string) => void }) {
-  const { t } = useContext(LocaleContext);
+  const { locale, t } = useContext(LocaleContext);
   const [open, setOpen] = useState(false);
   const [selectedDate, setSelectedDate] = useState(date);
   const [entries, setEntries] = useState<JournalEntry[]>([]);
@@ -169,8 +168,24 @@ export function JournalSection({ date, onError }: { date: string; onError: (mess
     }
   };
 
+  // Memos and Sessions of a one-off Plan name the Plan as their activity.
+  const activityName = (id: string | null) =>
+    tasks.find((task) => task.id === id)?.title ??
+    plans.find((plan) => plan.id === id)?.title ??
+    t('journal.deletedLink');
+  const planName = (plan?: Plan) =>
+    plan ? `${plan.title ?? activityName(plan.routineId)} · ${plan.date}` : t('journal.deletedLink');
+  const clock = (iso: string) =>
+    new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
+  const sessionName = (session?: TimeEntry) =>
+    session
+      ? `${activityName(session.taskId)} · ${session.date} ${clock(session.startedAt)}`
+      : t('journal.deletedLink');
+  const newestPlans = [...plans].sort((left, right) => right.date.localeCompare(left.date));
+  const newestSessions = [...sessions].sort((left, right) => right.startedAt.localeCompare(left.startedAt));
+
   const exportEntries = () => {
-    const markdown = exportMarkdown(entries, memos, tasks);
+    const markdown = exportMarkdown(entries, memos, activityName);
     const fileName = `FrilDay-Journal-${new Date().toISOString().slice(0, 10)}.md`;
     if (platformRuntime.isWebClient()) {
       void handOffFile(fileName, markdown, 'text/markdown');
@@ -184,7 +199,6 @@ export function JournalSection({ date, onError }: { date: string; onError: (mess
     URL.revokeObjectURL(url);
   };
 
-  const routineName = (id: string | null) => tasks.find((task) => task.id === id)?.title ?? id;
 
   return (
     <section aria-labelledby="journal-today-title" className="mx-auto w-full max-w-3xl px-4 py-5 sm:px-6">
@@ -198,7 +212,7 @@ export function JournalSection({ date, onError }: { date: string; onError: (mess
       </div>
       {entries.filter((entry) => entry.date === date).length > 0 && <ul className="mt-4 divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]">{entries.filter((entry) => entry.date === date).map((entry) => <li key={entry.id} className="wrap-break-word whitespace-pre-wrap py-3 text-sm leading-relaxed text-[var(--text-primary)]">{entry.text}</li>)}</ul>}
 
-      <Dialog open={open} onClose={() => { setOpen(false); resetForm(); }} title={t('journal.title')} closeLabel={t('common.close')} maxWidthClassName="max-w-3xl">
+      <Dialog open={open} onClose={() => { setOpen(false); resetForm(); }} title={t('journal.title')} confirmDiscard={formOpen ? t('common.confirmDiscard') : undefined} closeLabel={t('common.close')} maxWidthClassName="max-w-3xl">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           {!search && <div className="flex items-center gap-1"><Button size="icon" variant="ghost" aria-label={t('journal.previousDate')} onClick={() => setSelectedDate((value) => shiftJournalDate(value, -1))}><ChevronLeft size={15} aria-hidden="true" /></Button><input type="date" aria-label={t('journal.date')} value={selectedDate} onChange={(event) => { if (event.target.value) setSelectedDate(event.target.value); }} className="h-8 rounded-md border border-[var(--border-default)] bg-[var(--surface-base)] px-2 text-xs text-[var(--text-primary)]" /><Button size="icon" variant="ghost" aria-label={t('journal.nextDate')} onClick={() => setSelectedDate((value) => shiftJournalDate(value, 1))}><ChevronRight size={15} aria-hidden="true" /></Button></div>}
           <label className="search-field flex h-8 min-w-40 flex-1 items-center gap-2 rounded-md border border-[var(--border-default)] bg-[var(--surface-base)] px-2 sm:max-w-xs"><Search size={13} className="text-[var(--text-muted)]" aria-hidden="true" /><input type="search" aria-label={t('journal.search')} placeholder={t('journal.searchPlaceholder')} value={search} onChange={(event) => setSearch(event.target.value)} className="min-w-0 flex-1 bg-transparent text-xs text-[var(--text-primary)] outline-none" /></label>
@@ -211,15 +225,15 @@ export function JournalSection({ date, onError }: { date: string; onError: (mess
             <label className="block text-xs text-[var(--text-secondary)]">{t('journal.entry')}<textarea autoFocus required maxLength={20000} rows={6} value={entryText} onChange={(event) => setEntryText(event.target.value)} className="mt-1 w-full resize-y rounded-md border border-[var(--border-default)] bg-[var(--surface-base)] p-2 text-sm text-[var(--text-primary)]" /></label>
             <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
               <label className="text-xs text-[var(--text-secondary)]">{t('journal.routineLink')}<select value={routineId} onChange={(event) => setRoutineId(event.target.value)} className="mt-1 h-8 w-full rounded-md border border-[var(--border-default)] bg-[var(--surface-base)] px-2 text-xs text-[var(--text-primary)]"><option value="">{t('journal.noAssociation')}</option>{tasks.map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}</select></label>
-              <label className="text-xs text-[var(--text-secondary)]">{t('journal.planLink')}<select value={planId} onChange={(event) => setPlanId(event.target.value)} className="mt-1 h-8 w-full rounded-md border border-[var(--border-default)] bg-[var(--surface-base)] px-2 text-xs text-[var(--text-primary)]"><option value="">{t('journal.noAssociation')}</option>{plans.map((plan) => <option key={plan.id} value={plan.id}>{plan.title || routineName(plan.routineId) || plan.id} · {plan.date}</option>)}</select></label>
-              <label className="text-xs text-[var(--text-secondary)]">{t('journal.sessionLink')}<select value={sessionId} onChange={(event) => setSessionId(event.target.value)} className="mt-1 h-8 w-full rounded-md border border-[var(--border-default)] bg-[var(--surface-base)] px-2 text-xs text-[var(--text-primary)]"><option value="">{t('journal.noAssociation')}</option>{sessions.map((session) => <option key={session.id} value={session.id}>{routineName(session.taskId) ?? session.taskId} · {session.date}</option>)}</select></label>
+              <label className="text-xs text-[var(--text-secondary)]">{t('journal.planLink')}<select value={planId} onChange={(event) => setPlanId(event.target.value)} className="mt-1 h-8 w-full rounded-md border border-[var(--border-default)] bg-[var(--surface-base)] px-2 text-xs text-[var(--text-primary)]"><option value="">{t('journal.noAssociation')}</option>{newestPlans.map((plan) => <option key={plan.id} value={plan.id}>{planName(plan)}</option>)}</select></label>
+              <label className="text-xs text-[var(--text-secondary)]">{t('journal.sessionLink')}<select value={sessionId} onChange={(event) => setSessionId(event.target.value)} className="mt-1 h-8 w-full rounded-md border border-[var(--border-default)] bg-[var(--surface-base)] px-2 text-xs text-[var(--text-primary)]"><option value="">{t('journal.noAssociation')}</option>{newestSessions.map((session) => <option key={session.id} value={session.id}>{sessionName(session)}</option>)}</select></label>
             </div>
             <div className="flex justify-end gap-2 border-t border-[var(--border-subtle)] pt-3"><Button size="sm" onClick={() => resetForm()}>{t('common.cancel')}</Button><Button size="sm" variant="primary" type="submit" disabled={busy || !entryText.trim()}>{t('common.save')}</Button></div>
           </form>
         ) : (
           <div className="space-y-3">
-            {entriesForView.map((entry) => <article key={entry.id} className="border-b border-[var(--border-subtle)] pb-3"><div className="flex items-start justify-between gap-3"><div className="min-w-0 flex-1 pointer-coarse:wrap-break-word"><p className="mb-1 text-[11px] tabular-nums text-[var(--text-muted)]">{entry.date}</p><p className="whitespace-pre-wrap text-sm leading-relaxed text-[var(--text-primary)]">{entry.text}</p><div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-[var(--text-muted)]">{entry.routineId && <span>{t('journal.routineLink')}: {routineName(entry.routineId)}</span>}{entry.planId && <span>{t('journal.planLink')}: {plans.find((plan) => plan.id === entry.planId)?.title || entry.planId}</span>}{entry.sessionId && <span>{t('journal.sessionLink')}: {sessions.find((session) => session.id === entry.sessionId)?.startedAt || entry.sessionId}</span>}</div></div><div className="flex shrink-0 gap-1"><Button size="xs" variant="ghost" onClick={() => edit(entry)}>{t('common.edit')}</Button><Button size="icon" variant="ghost" aria-label={t('journal.delete')} onClick={() => void remove(entry)}><Trash2 size={13} aria-hidden="true" /></Button></div></div></article>)}
-            {memosForView.map((memo) => <article key={`memo-${memo.id}`} className="pointer-coarse:wrap-break-word border-b border-[var(--border-subtle)] pb-3"><p className="mb-1 text-[11px] tabular-nums text-[var(--text-muted)]">{memo.date} · {t('journal.legacyMemo')} · {routineName(memo.taskId)}</p><p className="whitespace-pre-wrap text-sm leading-relaxed text-[var(--text-secondary)]">{memo.text}</p></article>)}
+            {entriesForView.map((entry) => <article key={entry.id} className="border-b border-[var(--border-subtle)] pb-3"><div className="flex items-start justify-between gap-3"><div className="min-w-0 flex-1 pointer-coarse:wrap-break-word"><p className="mb-1 text-[11px] tabular-nums text-[var(--text-muted)]">{entry.date}</p><p className="whitespace-pre-wrap text-sm leading-relaxed text-[var(--text-primary)]">{entry.text}</p><div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-[var(--text-muted)]">{entry.routineId && <span>{t('journal.routineLink')}: {activityName(entry.routineId)}</span>}{entry.planId && <span>{t('journal.planLink')}: {planName(plans.find((plan) => plan.id === entry.planId))}</span>}{entry.sessionId && <span>{t('journal.sessionLink')}: {sessionName(sessions.find((session) => session.id === entry.sessionId))}</span>}</div></div><div className="flex shrink-0 gap-1"><Button size="xs" variant="ghost" onClick={() => edit(entry)}>{t('common.edit')}</Button><Button size="icon" variant="ghost" aria-label={t('journal.delete')} onClick={() => void remove(entry)}><Trash2 size={13} aria-hidden="true" /></Button></div></div></article>)}
+            {memosForView.map((memo) => <article key={`memo-${memo.id}`} className="pointer-coarse:wrap-break-word border-b border-[var(--border-subtle)] pb-3"><p className="mb-1 text-[11px] tabular-nums text-[var(--text-muted)]">{memo.date} · {t('journal.legacyMemo')} · {activityName(memo.taskId)}</p><p className="whitespace-pre-wrap text-sm leading-relaxed text-[var(--text-secondary)]">{memo.text}</p></article>)}
             {entriesForView.length === 0 && memosForView.length === 0 && <p className="py-6 text-center text-xs text-[var(--text-muted)]">{search ? t('journal.noSearchResults') : t('journal.noEntries')}</p>}
           </div>
         )}
