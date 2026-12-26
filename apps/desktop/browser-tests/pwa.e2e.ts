@@ -59,7 +59,7 @@ test('a timer left running can be corrected', async ({ app, phone }) => {
   await expect(dialog).toContainText('45m');
   await save.click();
   await expect(dialog).toBeHidden();
-  await expect(app.getByText('1 sessions · 45m')).toBeVisible();
+  await expect(app.getByText(/^1 sessions? · 45m$/)).toBeVisible();
 
   await app.reload();
   await openPage(app, 'Review');
