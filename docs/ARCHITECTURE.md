@@ -284,6 +284,13 @@ See [ROADMAP.md](ROADMAP.md) for dependencies and validation gates and
 `frilday-core` and the readable backup format. It has no SQLite, Tauri or
 browser dependency. Clients supply storage and transport.
 
+Each client stores data in its own way, so one scripted day checks that they
+agree: `crates/frilday-contract/tests/fixtures/daily-loop-v1.json` lists the
+commands, the records they must leave and the schedule and Review that follow.
+The desktop replays it through SQLite and the web client through its vault. A new
+client must replay it too. Like the UI, it stores the day's Plan before it starts
+a Session.
+
 A readable backup is versioned JSON holding every user-owned collection and the
 `locale`, timer notification and daily capacity settings. It is not encrypted;
 the UI says so before export. It never contains credentials, calendar connection
