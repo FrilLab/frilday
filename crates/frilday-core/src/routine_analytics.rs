@@ -1454,7 +1454,7 @@ fn evaluate_period(
         .filter(|&planned| planned > 0)
         .map(|planned| targeted_actual_minutes as f64 / planned as f64);
     let target_attainment_rate_pct = (targeted_scheduled_days > 0)
-        .then(|| (target_achieved_days as f64 / targeted_scheduled_days as f64) * 100.0);
+        .then_some((target_achieved_days as f64 / targeted_scheduled_days as f64) * 100.0);
 
     let averages = RoutineAverages {
         execution_day: AverageMetric::calculate(total_actual_minutes, executed_days),
