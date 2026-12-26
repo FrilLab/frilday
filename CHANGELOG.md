@@ -19,8 +19,8 @@ All notable changes to FrilDay are recorded here.
 - The iPhone client explains storage protection and its limits, and names the
   cause when storage is full, unreadable or changed in another window. Data it
   cannot read is never deleted, and a copy can be saved.
-- A CI job that builds the iPhone client, confirms that the desktop bundle
-  contains none of its code, and uses the client offline at iPhone size.
+- A CI job that builds the iPhone client and confirms that the desktop bundle
+  contains none of its code.
 
 ### Changed
 
