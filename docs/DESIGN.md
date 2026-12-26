@@ -107,7 +107,10 @@ navigation:
   clear denominators, unavailable states for zero denominators, partial-period
   markers, and horizontal cross-routine comparison bars.
 - **History** lists chronological date-based Session records alongside
-  associated Journal, memo, and Daily Reading entries.
+  associated Journal, memo, and Daily Reading entries. A finished Session can
+  be corrected there to a shorter time. The dialog shows the recorded and the
+  corrected range side by side before saving, because the change cannot be
+  undone.
 
 All authoritative Review and Routine analytics calculations remain in
 `frilday-core`. Completion remains secondary. No opaque productivity score,

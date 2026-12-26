@@ -36,6 +36,38 @@ test('plans, times and reviews a day without the host', async ({ app, phone, hos
   await expect(reopened.getByText('Written offline')).toBeVisible();
 });
 
+test('a timer left running can be corrected', async ({ app, phone }) => {
+  await addPlan(app, 'Left running');
+  await startTimer(app);
+  await phone.pass(180);
+  await app.getByRole('button', { name: 'Finish', exact: true }).click();
+
+  await openPage(app, 'Review');
+  await app.getByRole('tab', { name: 'History', exact: true }).click();
+  await app.getByRole('button', { name: 'Correct time: Left running' }).click();
+  const dialog = app.getByRole('dialog', { name: 'Correct recorded time' });
+  const save = dialog.getByRole('button', { name: 'Save', exact: true });
+  await expect(dialog).toContainText('3h');
+  await expect(save).toBeDisabled();
+
+  // Time can never be added.
+  await dialog.getByLabel('Actual time (min)').fill('181');
+  await expect(dialog).toContainText('Enter less than 3h.');
+  await expect(save).toBeDisabled();
+
+  await dialog.getByLabel('Actual time (min)').fill('45');
+  await expect(dialog).toContainText('45m');
+  await save.click();
+  await expect(dialog).toBeHidden();
+  await expect(app.getByText(/^1 sessions? · 45m$/)).toBeVisible();
+
+  await app.reload();
+  await openPage(app, 'Review');
+  await app.getByRole('button', { name: 'Day', exact: true }).click();
+  const summary = app.getByRole('region', { name: /time summary$/ });
+  await expect(summary).toContainText(/Actual\s*45m/);
+});
+
 test('an update waits for the person and keeps a running timer', async ({ app, phone, host }) => {
   await addPlan(app, 'Work across an update');
   await startTimer(app);

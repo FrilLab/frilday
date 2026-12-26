@@ -1,5 +1,5 @@
 import { useContext, useEffect, useMemo, useState } from 'react';
-import { BookOpen, NotebookPen } from 'lucide-react';
+import { BookOpen, NotebookPen, Pencil } from 'lucide-react';
 import { LocaleContext } from '../../../i18n/context';
 import { loadAppData } from '../../../infrastructure/storage';
 import type {
@@ -12,6 +12,8 @@ import type {
   TimeEntry,
 } from '../../../shared/types';
 import { formatReviewMinutes } from '../../../app/pages/reviewModel';
+import { Button } from '../../../shared/ui';
+import { CorrectSessionDialog } from './CorrectSessionDialog';
 
 function formatClock(iso: string, locale: string): string {
   const date = new Date(iso);
@@ -40,6 +42,7 @@ export function SessionHistoryPanel(props: {
   startYmd: string;
   endYmd: string;
   onSelectRoutineAnalytics: (routineId: string) => void;
+  onShortenSession: (sessionId: string, minutes: number) => Promise<boolean>;
 }) {
   const {
     hydrated,
@@ -49,9 +52,14 @@ export function SessionHistoryPanel(props: {
     startYmd,
     endYmd,
     onSelectRoutineAnalytics,
+    onShortenSession,
   } = props;
   const { locale, t } = useContext(LocaleContext);
 
+  const [correcting, setCorrecting] = useState<{
+    entry: TimeEntry;
+    title: string;
+  } | null>(null);
   const [journals, setJournals] = useState<JournalEntry[]>([]);
   const [memos, setMemos] = useState<TaskDailyMemo[]>([]);
   const [readings, setReadings] = useState<ReadingItem[]>([]);
@@ -137,6 +145,13 @@ export function SessionHistoryPanel(props: {
       });
   }, [timeEntries, journals, memos, readingAcks, readingById, startYmd, endYmd]);
 
+  const formatRange = (entry: TimeEntry) =>
+    entry.endedAt == null
+      ? `${formatClock(entry.startedAt, locale)} – ${
+          entry.pausedAt ? t('timer.paused') : t('timer.running')
+        }`
+      : `${formatClock(entry.startedAt, locale)} – ${formatClock(entry.endedAt, locale)}`;
+
   if (groupedDates.length === 0) {
     return (
       <p className="py-8 text-sm text-[var(--text-secondary)]">
@@ -172,14 +187,6 @@ export function SessionHistoryPanel(props: {
                 const title =
                   task?.title ?? plan?.title ?? t('review.unknownRoutine');
                 const isOpen = entry.endedAt == null;
-                const timeRange = isOpen
-                  ? `${formatClock(entry.startedAt, locale)} – ${
-                      entry.pausedAt ? t('timer.paused') : t('timer.running')
-                    }`
-                  : `${formatClock(entry.startedAt, locale)} – ${formatClock(
-                      entry.endedAt!,
-                      locale,
-                    )}`;
 
                 return (
                   <li
@@ -204,10 +211,20 @@ export function SessionHistoryPanel(props: {
                         </span>
                       )}
                       <span className="tabular-nums text-[var(--text-muted)]">
-                        {timeRange}
+                        {formatRange(entry)}
                       </span>
                     </div>
-                    <span className="shrink-0 tabular-nums font-medium text-[var(--text-primary)]">
+                    <span className="flex shrink-0 items-center gap-1 tabular-nums font-medium text-[var(--text-primary)]">
+                      {!isOpen && entry.minutes > 0 && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          title={t('review.correction.action')}
+                          aria-label={`${t('review.correction.action')}: ${title}`}
+                          onClick={() => setCorrecting({ entry, title })}>
+                          <Pencil size={12} aria-hidden="true" />
+                        </Button>
+                      )}
                       {isOpen
                         ? entry.pausedAt
                           ? t('timer.paused')
@@ -263,6 +280,15 @@ export function SessionHistoryPanel(props: {
           )}
         </section>
       ))}
+      {correcting && (
+        <CorrectSessionDialog
+          entry={correcting.entry}
+          title={correcting.title}
+          formatRange={formatRange}
+          onShorten={onShortenSession}
+          onClose={() => setCorrecting(null)}
+        />
+      )}
     </div>
   );
 }

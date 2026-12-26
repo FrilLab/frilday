@@ -26,6 +26,7 @@ function renderReview(locale: 'en' | 'ko' | 'ja'): string {
         todayYmd: '2026-12-16',
         onOpenRoutine: () => {},
         onOpenPlan: () => {},
+        onShortenSession: async () => true,
       }),
     ),
   );

@@ -306,6 +306,7 @@ export default function App() {
                 }
                 m.setTab('manage');
               }}
+              onShortenSession={m.handleShortenSession}
               onOpenPlan={(taskId, dateYmd) => {
                 setSchedulePlanFocus({ taskId, dateYmd });
                 m.setTab('schedule');

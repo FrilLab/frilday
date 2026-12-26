@@ -311,6 +311,26 @@ export async function finishDesktopSession(input?: {
   });
 }
 
+export async function shortenDesktopSession(input: {
+  sessionId: string;
+  minutes: number;
+  timestampIso: string;
+}): Promise<DesktopSessionMutationOutput> {
+  return invokeBackend<DesktopSessionMutationOutput>('desktop_session_shorten', {
+    request: input,
+  });
+}
+
+/** What shortening would store. The rule stays in Rust; nothing is saved. */
+export async function previewShortenedSession(
+  timeEntry: TimeEntry,
+  minutes: number,
+): Promise<TimeEntry> {
+  return invokeBackend<TimeEntry>('core_shorten_session', {
+    request: { timeEntry, minutes },
+  });
+}
+
 export async function listenSessionStateChanged(
   handler: (payload: SessionStateChangedEvent) => void,
 ): Promise<() => void> {

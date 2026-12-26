@@ -49,6 +49,7 @@ export const ko = {
     timerPaused: '타이머를 일시정지했습니다',
     timerResumed: '타이머를 재개했습니다',
     timerFinished: '타이머를 마쳤습니다',
+    sessionCorrected: '세션 시간을 바로잡았습니다',
   },
   common: {
     todaySections: '오늘 화면 구역',
@@ -420,6 +421,17 @@ export const ko = {
     associatedSessions: '세션 및 메모',
     sessionCount: '세션 {count}건',
     noSessionsInPeriod: '이 기간에 기록된 세션이 없습니다.',
+    correction: {
+      action: '시간 바로잡기',
+      title: '기록된 시간 바로잡기',
+      description: '타이머를 켜 둔 채 잊었을 때 사용하세요. 시작 시각은 그대로이고, 줄인 시간만큼 종료 시각이 앞당겨집니다.',
+      minutes: '실제 시간(분)',
+      recorded: '기록된 값',
+      corrected: '바로잡은 값',
+      hint: '{duration}보다 짧게 입력하세요.',
+      irreversible: '시간은 줄일 수만 있습니다. 줄인 세션은 다시 늘릴 수 없습니다.',
+      failed: '세션 시간을 바로잡지 못했습니다.',
+    },
     compareRoutines: '루틴별 시간 투자 비교',
     nonAdditiveBasisNote: '각 루틴의 분모 기준으로 표시됩니다. 서로 다른 관찰일을 가진 평균을 하나의 일일 예산으로 합산하지 마세요.',
     status: {

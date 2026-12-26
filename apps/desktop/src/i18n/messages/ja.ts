@@ -49,6 +49,7 @@ export const ja = {
     timerPaused: 'タイマーを一時停止しました',
     timerResumed: 'タイマーを再開しました',
     timerFinished: 'タイマーを終了しました',
+    sessionCorrected: 'セッションの時間を修正しました',
   },
   common: {
     todaySections: '今日のセクション',
@@ -420,6 +421,17 @@ export const ja = {
     associatedSessions: 'セッションとメモ',
     sessionCount: '{count}件のセッション',
     noSessionsInPeriod: 'この期間に記録されたセッションはありません。',
+    correction: {
+      action: '時間を修正',
+      title: '記録された時間を修正',
+      description: 'タイマーを止め忘れたときに使います。開始時刻はそのままで、減らした時間だけ終了時刻が早まります。',
+      minutes: '実際の時間（分）',
+      recorded: '記録',
+      corrected: '修正後',
+      hint: '{duration}より短い時間を入力してください。',
+      irreversible: '時間は短くすることしかできません。修正したセッションを再び長くすることはできません。',
+      failed: 'セッションの時間を修正できませんでした。',
+    },
     compareRoutines: 'ルーティン別の時間投資比較',
     nonAdditiveBasisNote: '各ルーティン固有の分母で算出されています。異なる観察日に基づく平均を単一の1日予算として合算しないでください。',
     status: {

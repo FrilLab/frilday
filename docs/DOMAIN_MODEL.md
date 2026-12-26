@@ -182,6 +182,13 @@ contracts and are now represented by Rust tests and Tauri adapter tests:
   compatibility field; core calculations derive actual time from lifecycle
   state. Reaching the planned duration never finishes a running session, so
   overtime is retained until the user pauses or finishes it.
+- A finished Session that recorded too much time, such as a timer left running,
+  can be corrected to a shorter actual duration. `ended_at` moves back and
+  `accumulated_millis` shrinks by the same amount, so the start and any paused
+  time stay as recorded. Correcting to zero minutes ends the Session at its
+  start. Open Sessions cannot be corrected, and no Session can be made longer:
+  only a timer records work. The correction changes no other Session, Plan or
+  Completion.
 - Weekly completion statistics count each active routine at most once when it
   has any completion in the week. Period statistics count executable scheduled
   Plan instances; skipped Plan exceptions are excluded from both period and

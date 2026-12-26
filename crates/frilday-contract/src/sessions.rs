@@ -7,7 +7,8 @@ use std::collections::HashMap;
 
 use frilday_core::{
     open_session, pause_session_for_routine, resume_session_for_routine, start_session,
-    stop_session_for_routine, LocalDate, PlanId, RoutineId, Session, SessionId, Timestamp,
+    stop_session_for_routine, ActualDuration, LocalDate, PlanId, RoutineId, Session, SessionId,
+    Timestamp,
 };
 use serde::{Deserialize, Serialize};
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
@@ -18,6 +19,21 @@ pub fn parse_iso_millis(value: &str) -> Result<i64, String> {
     OffsetDateTime::parse(value, &Rfc3339)
         .map(|dt| dt.unix_timestamp_nanos().div_euclid(1_000_000) as i64)
         .map_err(|error| format!("Invalid RFC3339 timestamp '{value}': {error}"))
+}
+
+fn iso_from_millis(millis: i64) -> Result<String, String> {
+    let value = OffsetDateTime::from_unix_timestamp_nanos(i128::from(millis) * 1_000_000)
+        .map_err(|error| format!("Invalid timestamp {millis}: {error}"))?;
+    Ok(format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
+        value.year(),
+        u8::from(value.month()),
+        value.day(),
+        value.hour(),
+        value.minute(),
+        value.second(),
+        value.millisecond()
+    ))
 }
 
 /// Every client loads stored Sessions through this function, so a record it
@@ -155,6 +171,25 @@ pub struct DesktopSessionControlRequest {
     pub date_ymd: Option<String>,
     #[serde(default)]
     pub timestamp_iso: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopShortenSessionRequest {
+    pub session_id: String,
+    /// The corrected actual time, not the time to remove, so a screen that
+    /// fell behind still stores exactly what it showed.
+    pub minutes: u32,
+    #[serde(default)]
+    pub timestamp_iso: Option<String>,
+}
+
+/// A stored Session as a screen shows it, and the time it would be corrected to.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShortenPreviewRequest {
+    pub time_entry: TimeEntryRecord,
+    pub minutes: u32,
 }
 
 fn sessions_to_records(
@@ -472,4 +507,42 @@ pub fn control(
     let records = sessions_to_records(&next, &data.time_entries, now_iso, now_millis);
     let finished = (action == SessionAction::Finish).then(|| routine_id.to_string());
     changed(data, records, now_millis, finished)
+}
+
+fn shortened(record: &TimeEntryRecord, minutes: u32) -> Result<TimeEntryRecord, String> {
+    let mut session = record_to_session(record)?;
+    session
+        .shorten_to(ActualDuration::from_minutes(u64::from(minutes)))
+        .map_err(|error| error.to_string())?;
+    Ok(TimeEntryRecord {
+        ended_at: session
+            .ended_at()
+            .map(|ended| iso_from_millis(ended.unix_millis()))
+            .transpose()?,
+        accumulated_millis: session.accumulated_millis(),
+        minutes,
+        ..record.clone()
+    })
+}
+
+/// What a correction would store, for a screen to show before it is saved.
+pub fn core_shorten_session(request: ShortenPreviewRequest) -> Result<TimeEntryRecord, String> {
+    shortened(&request.time_entry, request.minutes)
+}
+
+/// Correct one finished Session to a shorter time. Every other record,
+/// including an open Session, keeps exactly what is stored.
+pub fn shorten(
+    data: AppData,
+    request: &DesktopShortenSessionRequest,
+    now_iso: &str,
+) -> Result<DesktopSessionMutationOutput, String> {
+    let now_millis = parse_iso_millis(now_iso)?;
+    let mut records = data.time_entries.clone();
+    let record = records
+        .iter_mut()
+        .find(|record| record.id == request.session_id)
+        .ok_or("the session was not found")?;
+    *record = shortened(record, request.minutes)?;
+    changed(data, records, now_millis, None)
 }

@@ -459,6 +459,7 @@ export function ReviewPage(props: {
   onRoutineFocusHandled?: () => void;
   onOpenRoutine: (taskId: string) => void;
   onOpenPlan: (taskId: string, dateYmd: string) => void;
+  onShortenSession: (sessionId: string, minutes: number) => Promise<boolean>;
 }) {
   const {
     hydrated,
@@ -473,6 +474,7 @@ export function ReviewPage(props: {
     onRoutineFocusHandled,
     onOpenRoutine,
     onOpenPlan,
+    onShortenSession,
   } = props;
   const { locale, t } = useContext(LocaleContext);
 
@@ -791,6 +793,7 @@ export function ReviewPage(props: {
               startYmd={range.startYmd}
               endYmd={range.endYmd}
               onSelectRoutineAnalytics={openRoutineAnalytics}
+              onShortenSession={onShortenSession}
             />
           )}
         </div>

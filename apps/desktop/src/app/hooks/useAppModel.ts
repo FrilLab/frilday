@@ -112,6 +112,7 @@ export function useAppModel() {
     pauseTimer,
     resumeTimer,
     finishTimer,
+    shortenSession,
     syncTimeEntriesFromDesktop,
   } = useFrilDayStore();
 
@@ -628,6 +629,14 @@ export function useAppModel() {
     }
   };
 
+  const handleShortenSession = async (sessionId: string, minutes: number) => {
+    const result = await shortenSession({ sessionId, minutes });
+    if (result.ok) {
+      notifier.notify({ level: 'info', message: t('toast.sessionCorrected') });
+    }
+    return result.ok;
+  };
+
   const handleFinishTimer = async (task: Task) => {
     const hasOpenEntry = timeEntries.some(
       (entry) => entry.taskId === task.id && entry.endedAt == null,
@@ -779,6 +788,7 @@ export function useAppModel() {
     handlePauseTimer: handleStopTimer,
     handleResumeTimer,
     handleFinishTimer,
+    handleShortenSession,
     handleBackToPlan,
     handleOpenMiniTimer,
   };

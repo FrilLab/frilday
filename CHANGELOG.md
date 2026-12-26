@@ -25,6 +25,10 @@ All notable changes to FrilDay are recorded here.
   development builds for macOS (arm64 and x64), Windows and Linux from a manual
   run of the release workflow.
 
+- A finished session that recorded too much time, such as a timer left running
+  overnight, can be shortened from **Review → History**. The result is shown
+  before it is saved, and time can never be added.
+
 ### Changed
 
 - Missing Apple credentials no longer stop the Windows and Linux release

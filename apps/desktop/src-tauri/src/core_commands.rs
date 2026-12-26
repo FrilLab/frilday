@@ -8,6 +8,10 @@ use frilday_contract::commands::{
     TargetReachedRequest, TimeTotalsOutput, TimeTotalsRequest, TimerOutput, ToggleCompletionOutput,
     ToggleCompletionRequest, VirtualPlanRequest,
 };
+use frilday_contract::{
+    records::TimeEntryRecord,
+    sessions::{self, ShortenPreviewRequest},
+};
 
 #[tauri::command]
 pub fn core_visible_schedule(request: ScheduleRequest) -> Result<Vec<ScheduleSlotsOutput>, String> {
@@ -78,6 +82,11 @@ pub fn core_pause_timer(request: PauseTimerRequest) -> Result<TimerOutput, Strin
 #[tauri::command]
 pub fn core_resume_timer(request: ResumeTimerRequest) -> Result<TimerOutput, String> {
     commands::core_resume_timer(request)
+}
+
+#[tauri::command]
+pub fn core_shorten_session(request: ShortenPreviewRequest) -> Result<TimeEntryRecord, String> {
+    sessions::core_shorten_session(request)
 }
 
 #[tauri::command]
