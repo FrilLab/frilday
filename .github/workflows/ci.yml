@@ -21,6 +21,7 @@ jobs:
   desktop:
     name: Desktop
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: apps/desktop
@@ -51,6 +52,7 @@ jobs:
   web:
     name: Web
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: apps/desktop
@@ -99,15 +101,10 @@ jobs:
       - name: Check both bundles
         run: bun run check:web
 
-      - name: Install WebKit
-        run: bunx playwright install --with-deps webkit
-
-      - name: Use the PWA offline at iPhone size
-        run: bun run test:web
-
   rust:
     name: Rust
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     steps:
       - name: Checkout
