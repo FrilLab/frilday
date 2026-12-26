@@ -39,8 +39,6 @@ All notable changes to FrilDay are recorded here.
 
 ### Fixed
 
-- A reminder that the desktop system refuses to show is recorded as missed
-  instead of delivered.
 - Keep waiting for the Google sign-in redirect on macOS when it arrives just
   after the browser connects.
 - iPhone updates wait until a change in progress is stored, never reload another
@@ -48,6 +46,8 @@ All notable changes to FrilDay are recorded here.
 - On a phone, long words no longer push screens sideways, controls are at least
   44 points tall, and dialogs stay clear of the system areas.
 - Show the missing labels for adding a reminder and deleting a journal entry.
+- A reminder that the desktop system refuses to show is recorded as missed
+  instead of delivered.
 
 ### Security
 
