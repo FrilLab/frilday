@@ -40,6 +40,7 @@ export default function App() {
 
   const m = useAppModel();
   const { t } = useContext(LocaleContext);
+  const [createRoutineOpen, setCreateRoutineOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [schedulePlanFocus, setSchedulePlanFocus] =
     useState<SchedulePlanFocus | null>(null);
@@ -124,7 +125,7 @@ export default function App() {
   if (!m.hydrated) {
     return (
       <div className="flex h-screen w-screen items-center justify-center bg-[var(--surface-base)] text-xs text-[var(--text-muted)]">
-        Loading data...
+        {t('common.loading')}
       </div>
     );
   }
@@ -210,6 +211,10 @@ export default function App() {
               }
               onSetPlanDuration={m.setPlanDurationOverride}
               onAddPlan={() => setPlanDialog({ date: m.todayYmd })}
+              onCreateRoutine={() => {
+                m.setTab('manage');
+                setCreateRoutineOpen(true);
+              }}
               onEditOneOff={openPlanEditor}
               onSkipPlan={m.skipPlan}
               onRestorePlan={m.restorePlan}
@@ -241,6 +246,8 @@ export default function App() {
               showArchived={m.showArchived}
               setShowArchived={m.setShowArchived}
               onReset={m.handleResetManage}
+              createOpen={createRoutineOpen}
+              setCreateOpen={setCreateRoutineOpen}
               onCreate={m.handleCreate}
               onUpdateTaskMeta={m.handleUpdateTaskMeta}
               activitySuggestions={m.activitySuggestions}

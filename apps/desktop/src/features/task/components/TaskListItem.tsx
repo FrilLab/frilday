@@ -20,6 +20,7 @@ import { LocaleContext } from '../../../i18n/context';
 import { isExternalTask, isOneOffTask } from '../../../domain/plan/standalonePlan';
 import { PlanSourceBadge } from '../../plan/components/PlanSourceBadge';
 import { Badge, Button, Input, Textarea } from '../../../shared/ui';
+import { formatDuration } from '../../../shared/utils/duration';
 import { formatTimeOfDay } from '../../../shared/utils/timeOfDay';
 
 interface TaskListItemProps {
@@ -196,7 +197,7 @@ export function TaskListItem(props: TaskListItemProps) {
   };
 
   const saveMemo = () => {
-    if (!onSaveMemo) return;
+    if (!onSaveMemo || memoDraft.trim() === (memoText ?? '').trim()) return;
     onSaveMemo({
       taskId: task.id,
       date: todayYmd,
@@ -320,14 +321,12 @@ export function TaskListItem(props: TaskListItemProps) {
               )}
               <span className="text-[var(--text-secondary)]">
                 <strong className="font-medium text-[var(--text-primary)]">
-                  {totalMinutesToday}
-                  {tr('time.minuteShort')}
+                  {formatDuration(totalMinutesToday, tr)}
                 </strong>
                 {plannedMinutes != null ? (
                   <>
                     {' / '}
-                    {plannedMinutes}
-                    {tr('time.minuteShort')}
+                    {formatDuration(plannedMinutes, tr)}
                   </>
                 ) : (
                   <>
@@ -527,7 +526,7 @@ export function TaskListItem(props: TaskListItemProps) {
             <span aria-hidden="true">·</span>
             <span>
               {task.durationMinutes != null
-                ? `${task.durationMinutes}${tr('time.minuteShort')}`
+                ? formatDuration(task.durationMinutes, tr)
                 : tr('task.noTargetShort')}
             </span>
             {autoArchiveProgressLabel && (

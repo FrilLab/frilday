@@ -49,11 +49,12 @@ import {
   shortcutStringFromKeyboardEvent,
   validateShortcutCandidate,
 } from '../../features/quickActions/shortcuts';
+import { message } from '../../i18n/current';
 
 function errorMessage(error: unknown): string {
   if (error instanceof Error) return error.message;
   if (typeof error === 'string') return error;
-  return 'The setting could not be changed.';
+  return message('error.setting');
 }
 
 function SettingsSection(props: {
@@ -637,9 +638,9 @@ export function SettingsPage(props: {
                   value={locale}
                   onChange={onChangeLocale}
                   className="w-36">
-                  <option value="en">{t('settings.language.options.en')}</option>
-                  <option value="ko">{t('settings.language.options.ko')}</option>
-                  <option value="ja">{t('settings.language.options.ja')}</option>
+                  <option value="en" lang="en">English</option>
+                  <option value="ko" lang="ko">한국어</option>
+                  <option value="ja" lang="ja">日本語</option>
                 </Select>
               </div>
             </div>

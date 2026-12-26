@@ -3,6 +3,7 @@ import {
   startOfWeekMonday,
   toYmd,
 } from '../../shared/utils/date';
+import { formatDuration } from '../../shared/utils/duration';
 
 export type ReviewRangeMode = 'day' | 'week' | 'month';
 export type ReviewSubTab = 'overview' | 'routines' | 'history';
@@ -59,25 +60,14 @@ export function shiftReviewDate(
   return toYmd(date);
 }
 
-export function formatReviewMinutes(
-  minutes: number,
-  t: (key: string) => string,
-): string {
-  const value = Math.max(0, Math.floor(minutes));
-  const hours = Math.floor(value / 60);
-  const remainder = value % 60;
-
-  if (hours === 0) return `${remainder}${t('time.minuteShort')}`;
-  if (remainder === 0) return `${hours}${t('time.hourShort')}`;
-  return `${hours}${t('time.hourShort')} ${remainder}${t('time.minuteShort')}`;
-}
+export { formatDuration as formatReviewMinutes };
 
 export function formatReviewVariance(
   minutes: number,
   t: (key: string) => string,
 ): string {
   const sign = minutes > 0 ? '+' : minutes < 0 ? '−' : '';
-  return `${sign}${formatReviewMinutes(Math.abs(minutes), t)}`;
+  return `${sign}${formatDuration(Math.abs(minutes), t)}`;
 }
 
 export function formatAverageMinutes(
@@ -89,7 +79,7 @@ export function formatAverageMinutes(
   }
   if (minutes >= 60) {
     const rounded = Math.round(minutes);
-    return formatReviewMinutes(rounded, t);
+    return formatDuration(rounded, t);
   }
   const display =
     Math.abs(minutes - Math.round(minutes)) < 0.05
@@ -119,7 +109,7 @@ export function formatSignedAverageDelta(
   const abs = Math.abs(delta);
   const formatted =
     abs >= 60
-      ? formatReviewMinutes(Math.round(abs), t)
+      ? formatDuration(Math.round(abs), t)
       : `${abs.toFixed(abs >= 10 ? 0 : 1)}${t('time.minuteShort')}`;
   return `${sign}${formatted}`;
 }

@@ -19,11 +19,12 @@ import {
 } from '../infrastructure/tauri/desktopShell';
 import { projectMiniTimerSnapshot } from '../features/timer/miniTimerModel';
 import { MiniTimerView } from '../features/timer/components/MiniTimerView';
+import { message } from '../i18n/current';
 
 function formatError(error: unknown): string {
   if (error instanceof Error) return error.message;
   if (typeof error === 'string') return error;
-  return 'Action failed.';
+  return message('error.action');
 }
 
 export function MiniTimerApp() {

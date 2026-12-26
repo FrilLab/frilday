@@ -9,6 +9,7 @@ import { initializePlatform } from './infrastructure/platform';
 import { isMiniTimerSurface } from './infrastructure/tauri/desktopShell';
 import { useFrilDayStore } from './app/store/useFrilDayStore';
 import { WebStartError } from './features/web/WebStartError';
+import { message } from './i18n/current';
 
 type BootState = { ready: boolean };
 
@@ -20,7 +21,7 @@ class RootErrorBoundary extends Component<
 
   static getDerivedStateFromError(error: unknown) {
     return {
-      error: error instanceof Error ? error.message : 'Unknown render error',
+      error: error instanceof Error ? error.message : message('error.unknown'),
     };
   }
 
@@ -34,7 +35,7 @@ class RootErrorBoundary extends Component<
         <div className="flex h-screen w-screen items-center justify-center bg-[var(--surface-base)] px-6 text-[var(--text-primary)]">
           <div className="w-full max-w-lg rounded-lg border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] p-5">
             <h1 className="text-sm font-semibold text-[var(--status-danger-fg)]">
-              App failed to render
+              {message('error.render')}
             </h1>
             <p className="mt-2 text-xs text-[var(--text-secondary)]">
               {this.state.error}
@@ -85,11 +86,11 @@ function BootstrapApp() {
             ? error.message
             : typeof error === 'string'
               ? error
-              : 'Unknown initialization error';
+              : message('error.unknown');
         console.error('App bootstrap failed', error);
         useFrilDayStore.setState({
           hydrated: true,
-          errorMsg: `App bootstrap failed. ${detail}`,
+          errorMsg: `${message('error.start')} ${detail}`,
         });
       }
 
@@ -114,7 +115,7 @@ function BootstrapApp() {
   if (!boot.ready) {
     return (
       <div className="flex h-screen w-screen items-center justify-center bg-[var(--surface-base)] text-xs text-[var(--text-muted)]">
-        Loading data...
+        {message('common.loading')}
       </div>
     );
   }

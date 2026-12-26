@@ -42,6 +42,7 @@ import {
   getBuiltInShortcuts,
 } from '../../features/quickActions/shortcuts';
 import { Button, Dialog } from '../../shared/ui';
+import { formatDuration } from '../../shared/utils/duration';
 import { ReadingSection } from '../../features/reading/components/ReadingSection';
 import { JournalSection } from '../../features/journal/components/JournalSection';
 import { ReminderSection } from '../../features/reminder/components/ReminderSection';
@@ -57,18 +58,6 @@ type TodaySection = (typeof TODAY_SECTIONS)[number]['id'];
 
 const tabId = (section: TodaySection) => `today-tab-${section}`;
 const panelId = (section: TodaySection) => `today-panel-${section}`;
-
-function formatMinutes(
-  m: number,
-  t: (key: string, params?: Record<string, string | number>) => string,
-): string {
-  const mm = Math.max(0, Math.floor(m || 0));
-  const h = Math.floor(mm / 60);
-  const r = mm % 60;
-  if (h <= 0) return `${r}${t('time.minuteShort')}`;
-  if (r === 0) return `${h}${t('time.hourShort')}`;
-  return `${h}${t('time.hourShort')} ${r}${t('time.minuteShort')}`;
-}
 
 export function TodayPage(props: {
   todayYmd: string;
@@ -96,6 +85,7 @@ export function TodayPage(props: {
     clearToNoTarget?: boolean;
   }) => void;
   onAddPlan: () => void;
+  onCreateRoutine: () => void;
   onEditOneOff: (planId: string) => void;
   onSkipPlan: (input: { taskId: string; date: string }) => void;
   onRestorePlan: (input: { taskId: string; date: string }) => void;
@@ -146,6 +136,7 @@ export function TodayPage(props: {
     onToggleToday,
     onSetPlanDuration,
     onAddPlan,
+    onCreateRoutine,
     onEditOneOff,
     onSkipPlan,
     onRestorePlan,
@@ -202,6 +193,8 @@ export function TodayPage(props: {
   // Authoritative open/active session takes priority unless user explicitly selects another row.
   const effectiveTimerTask =
     explicitlySelectedTask ?? activeTimerTask ?? defaultTask;
+
+  const nothingToday = todayTasks.length === 0 && effectiveTimerTask == null;
 
   const isViewingAuthoritativeTimer =
     effectiveTimerTask != null &&
@@ -355,10 +348,10 @@ export function TodayPage(props: {
             className="flex items-baseline gap-1 tabular-nums text-xs"
             title={t('time.plannedVsActual')}>
             <span className="font-semibold text-[var(--text-primary)]">
-              {formatMinutes(spentMinutesToday, t)}
+              {formatDuration(spentMinutesToday, t)}
             </span>
             <span className="text-[var(--text-muted)]">
-              / {formatMinutes(plannedMinutesToday, t)}
+              / {formatDuration(plannedMinutesToday, t)}
             </span>
           </div>
 
@@ -473,111 +466,121 @@ export function TodayPage(props: {
         aria-labelledby={tabId('today')}
         hidden={!isTodaySection}
         className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto min-[960px]:flex-row min-[960px]:overflow-hidden">
+        {nothingToday && (
+          <div className="flex flex-1 flex-col items-center justify-center gap-1.5 px-6 py-12 text-center">
+            <p className="text-sm font-medium text-[var(--text-primary)]">
+              {t('task.noTasksScheduledToday')}
+            </p>
+            <p className="max-w-sm text-xs text-[var(--text-secondary)]">
+              {t('task.emptyTodayHint')}
+            </p>
+            <div className="mt-2.5 flex flex-wrap justify-center gap-2">
+              <Button variant="primary" size="sm" onClick={onAddPlan}>
+                <Plus size={14} aria-hidden="true" />
+                {t('plan.oneOff.add')}
+              </Button>
+              <Button variant="secondary" size="sm" onClick={onCreateRoutine}>
+                {t('task.createTask')}
+              </Button>
+            </div>
+          </div>
+        )}
+
         {/* Dominant Visual Timer column */}
-        {showDial && (
+        {showDial && effectiveTimerTask && (
           <div className="scroll-region flex shrink-0 flex-col border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)] min-[960px]:min-h-0 min-[960px]:w-[46%] min-[960px]:max-w-[560px] min-[960px]:min-w-[340px] min-[960px]:overflow-y-auto min-[960px]:border-r min-[960px]:border-b-0">
-            {effectiveTimerTask ? (
-              <ActiveTimer
-                task={effectiveTimerTask}
-                plannedMinutes={effectiveTimerPlannedMinutes}
-                timeEntries={timeEntries}
-                dateYmd={todayYmd}
-                nowIso={nowIso}
-                phase={effectiveTimerPhase}
-                activeSessionNotice={activeSessionNotice}
-                displayMode={displayMode}
-                onDisplayModeChange={setDisplayMode}
-                onMinimize={() => setTimerMinimized(true)}
-                onStart={() => startTimer(effectiveTimerTask)}
-                onPause={() => onPauseTimer(effectiveTimerTask)}
-                onResume={() => onResumeTimer(effectiveTimerTask)}
-                onFinish={() => finishTimer(effectiveTimerTask)}
-                onBackToPlan={backToPlan}
-                canAdjustPlannedMinutes={canAdjustTimerPlannedMinutes}
-                onSelectPlannedMinutes={(minutes) =>
-                  onSetPlanDuration({
-                    taskId: effectiveTimerTask.id,
-                    date: todayYmd,
-                    planId: effectiveTaskDayState?.planId ?? undefined,
-                    durationMinutes: minutes,
-                    clearToNoTarget: minutes === null,
-                  })
-                }
-              />
-            ) : (
-              <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 py-12 text-center">
-                <p className="text-sm font-medium text-[var(--text-primary)]">
-                  {t('task.noTasksScheduledToday')}
-                </p>
-                <Button variant="secondary" size="sm" onClick={onAddPlan}>
-                  <Plus size={14} aria-hidden="true" />
-                  {t('plan.oneOff.add')}
-                </Button>
-              </div>
-            )}
+            <ActiveTimer
+              task={effectiveTimerTask}
+              plannedMinutes={effectiveTimerPlannedMinutes}
+              timeEntries={timeEntries}
+              dateYmd={todayYmd}
+              nowIso={nowIso}
+              phase={effectiveTimerPhase}
+              activeSessionNotice={activeSessionNotice}
+              displayMode={displayMode}
+              onDisplayModeChange={setDisplayMode}
+              onMinimize={() => setTimerMinimized(true)}
+              onStart={() => startTimer(effectiveTimerTask)}
+              onPause={() => onPauseTimer(effectiveTimerTask)}
+              onResume={() => onResumeTimer(effectiveTimerTask)}
+              onFinish={() => finishTimer(effectiveTimerTask)}
+              onBackToPlan={backToPlan}
+              canAdjustPlannedMinutes={canAdjustTimerPlannedMinutes}
+              onSelectPlannedMinutes={(minutes) =>
+                onSetPlanDuration({
+                  taskId: effectiveTimerTask.id,
+                  date: todayYmd,
+                  planId: effectiveTaskDayState?.planId ?? undefined,
+                  durationMinutes: minutes,
+                  clearToNoTarget: minutes === null,
+                })
+              }
+            />
           </div>
         )}
 
         {/* Compact Today tasks: the whole workspace while the timer is minimized */}
-        <section
-          aria-label={t('task.todayTasks')}
-          className="flex min-w-0 flex-1 flex-col min-[960px]:min-h-0 min-[960px]:overflow-hidden">
-          <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--surface-base)] px-3.5">
-            <div className="flex items-baseline gap-2">
-              <h2 className="text-xs font-semibold text-[var(--text-secondary)]">
-                {t('task.todayTasks')}
-              </h2>
-              <span className="tabular-nums text-[11px] text-[var(--text-muted)]">
-                {todayTasks.length} {t('task.plansToday')}
-              </span>
+        {!nothingToday && (
+          <section
+            aria-label={t('task.todayTasks')}
+            className="flex min-w-0 flex-1 flex-col min-[960px]:min-h-0 min-[960px]:overflow-hidden">
+            <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--surface-base)] px-3.5">
+              <div className="flex items-baseline gap-2">
+                <h2 className="text-xs font-semibold text-[var(--text-secondary)]">
+                  {t('task.todayTasks')}
+                </h2>
+                <span className="tabular-nums text-[11px] text-[var(--text-muted)]">
+                  {t('task.plansToday', { count: todayTasks.length })}
+                </span>
+              </div>
+              <Button variant="ghost" size="xs" onClick={onAddPlan}>
+                <Plus size={13} aria-hidden="true" />
+                {t('plan.oneOff.add')}
+              </Button>
             </div>
-            <Button variant="ghost" size="xs" onClick={onAddPlan}>
-              <Plus size={13} aria-hidden="true" />
-              {t('plan.oneOff.add')}
-            </Button>
-          </div>
 
-          <div className="scroll-region flex-1 min-[960px]:min-h-0 min-[960px]:overflow-y-auto">
-            <TaskList
-              variant="today"
-              tasks={todayTasks}
-              completions={completions}
-              timeEntries={timeEntries}
-              todayYmd={todayYmd}
-              todayDow={todayDow}
-              nowIso={nowIso}
-              runningTaskId={runningTaskId}
-              openTimerTaskId={openTimerTaskId}
-              selectedTaskId={effectiveTimerTask?.id ?? null}
-              onSelectTask={(task) => {
-                if (activeTimerTask != null && task.id === activeTimerTask.id) {
+            <div className="scroll-region flex-1 min-[960px]:min-h-0 min-[960px]:overflow-y-auto">
+              <TaskList
+                variant="today"
+                tasks={todayTasks}
+                completions={completions}
+                timeEntries={timeEntries}
+                todayYmd={todayYmd}
+                todayDow={todayDow}
+                nowIso={nowIso}
+                runningTaskId={runningTaskId}
+                openTimerTaskId={openTimerTaskId}
+                selectedTaskId={effectiveTimerTask?.id ?? null}
+                onSelectTask={(task) => {
+                  if (activeTimerTask != null && task.id === activeTimerTask.id) {
+                    setSelectedTaskId(null);
+                  } else {
+                    setSelectedTaskId(task.id);
+                  }
+                }}
+                getMemoText={getMemoText}
+                onSaveMemo={onSaveMemo}
+                onToggleToday={onToggleToday}
+                onSetPlanDuration={onSetPlanDuration}
+                onEditOneOff={onEditOneOff}
+                onSkipPlan={onSkipPlan}
+                onRestorePlan={onRestorePlan}
+                onArchive={onArchive}
+                onStartTimer={(task) => {
                   setSelectedTaskId(null);
-                } else {
-                  setSelectedTaskId(task.id);
-                }
-              }}
-              getMemoText={getMemoText}
-              onSaveMemo={onSaveMemo}
-              onToggleToday={onToggleToday}
-              onSetPlanDuration={onSetPlanDuration}
-              onEditOneOff={onEditOneOff}
-              onSkipPlan={onSkipPlan}
-              onRestorePlan={onRestorePlan}
-              onArchive={onArchive}
-              onStartTimer={(task) => {
-                setSelectedTaskId(null);
-                onStartTimer(task);
-              }}
-              onStopTimer={onStopTimer}
-              onFinishTimer={onFinishTimer}
-              onError={onError}
-              taskDayStates={taskDayStates}
-              targetReachedTaskIds={targetReachedTaskIds}
-              isExecutionFocused={Boolean(openTimerTaskId)}
-              emptyMessage={t('task.noTasksScheduledToday')}
-            />
-          </div>
-        </section>
+                  onStartTimer(task);
+                }}
+                onStopTimer={onStopTimer}
+                onFinishTimer={onFinishTimer}
+                onError={onError}
+                taskDayStates={taskDayStates}
+                targetReachedTaskIds={targetReachedTaskIds}
+                isExecutionFocused={Boolean(openTimerTaskId)}
+                emptyMessage={t('task.noTasksScheduledToday')}
+              />
+            </div>
+          </section>
+        )}
       </div>
 
       <div

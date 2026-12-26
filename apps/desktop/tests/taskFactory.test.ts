@@ -26,7 +26,7 @@ describe('routine factory', () => {
     ).toThrow('valid calendar date');
     expect(() =>
       createTaskEntity({ ...baseInput, occurrenceLimit: 0 }),
-    ).toThrow('Occurrence limit');
+    ).toThrow('Limit must be a positive whole number.');
     expect(() =>
       createTaskEntity({ ...baseInput, title: 'x'.repeat(81) }),
     ).toThrow('Title is too long');

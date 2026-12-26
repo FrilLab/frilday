@@ -77,6 +77,80 @@ test('a half-published update is not installed', async ({ app, host }) => {
   await expect(app.getByRole('region', { name: 'Work during a deployment' })).toBeVisible();
 });
 
+test('starts in the device language until one is chosen', async ({ phone }) => {
+  phone.locale = 'ko-KR';
+  let page = await phone.open();
+  await expect(page.getByRole('heading', { name: '오늘', level: 1 })).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ko');
+
+  await openPage(page, '설정');
+  await page.getByLabel('언어').selectOption('en');
+  await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
+  await phone.close();
+  page = await phone.open();
+  await expect(page.getByRole('heading', { name: 'Today', level: 1 })).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+});
+
+test('an empty day offers both ways to plan once', async ({ app }) => {
+  await expect(app.getByText('Nothing is planned for today.')).toHaveCount(1);
+  await expect(app.getByRole('button', { name: 'Add plan' })).toHaveCount(1);
+  await app.getByRole('button', { name: 'Create routine' }).click();
+  await expect(app.getByRole('dialog', { name: 'Create routine' })).toBeVisible();
+  await app.keyboard.press('Escape');
+
+  await openPage(app, 'Review');
+  const summary = app.getByRole('region', { name: /time summary$/ });
+  await expect(summary).toContainText('No plans in this period');
+  await expect(summary).not.toContainText('No target');
+});
+
+test('a memo is saved once, and only when it changed', async ({ app, phone }) => {
+  await addPlan(app, 'Write');
+  const toggle = app.getByRole('button', { name: 'Toggle memo for "Write"' });
+  const memo = app.getByPlaceholder('Write today-specific notes for this task');
+  const saved = app.getByText('Memo saved');
+  const leaveUnchanged = async () => {
+    await toggle.click();
+    await memo.click();
+    await toggle.click();
+    await expect(memo).toBeHidden();
+  };
+  await leaveUnchanged();
+  // Counted at once: a notice would be gone after a retry.
+  expect(await saved.count()).toBe(0);
+
+  await toggle.click();
+  await memo.fill('Chapter two');
+  await app.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(saved).toHaveCount(1);
+  await toggle.click();
+  await phone.pass(1);
+  await expect(saved).toHaveCount(0);
+
+  await leaveUnchanged();
+  expect(await saved.count()).toBe(0);
+});
+
+test('times and counts read the same everywhere', async ({ app, phone }) => {
+  await addPlan(app, 'Long work');
+  await expect(app.getByText('1 plan', { exact: true })).toBeVisible();
+  await startTimer(app);
+  await phone.pass(87);
+  await app.getByRole('button', { name: 'Finish', exact: true }).click();
+  await expect(app.locator('[data-task-row]')).toContainText('1h 27m / 30m');
+
+  await openPage(app, 'Schedule');
+  await expect(app.getByText('1 planned day · 1 plan', { exact: true })).toBeVisible();
+  // One row of navigation: the month is reached through the date field.
+  await expect(app.getByRole('button', { name: 'Previous month' })).toBeHidden();
+  const [title, week] = await Promise.all([
+    app.getByRole('heading', { name: 'Schedule' }).boundingBox(),
+    app.getByRole('button', { name: 'This Week' }).boundingBox(),
+  ]);
+  expect(Math.abs(title!.y + title!.height / 2 - week!.y - week!.height / 2)).toBeLessThan(4);
+});
+
 test('unreadable data is reported, kept and can be saved', async ({ app }) => {
   await addPlan(app, 'Before the damage');
   const stored = (state?: string) =>

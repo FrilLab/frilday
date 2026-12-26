@@ -1,5 +1,6 @@
 import { appDb, type BackupSummary } from '../tauri/db';
 import { handOffFile } from '../web/device';
+import { message } from '../../i18n/current';
 
 export type { BackupSummary };
 
@@ -26,7 +27,7 @@ export async function exportBackup(now = new Date()): Promise<BackupExport> {
 }
 
 export async function readBackupFile(file: File): Promise<string> {
-  if (file.size > MAX_BACKUP_BYTES) throw new Error('The backup file is too large');
+  if (file.size > MAX_BACKUP_BYTES) throw new Error(message('error.backupTooLarge'));
   return file.text();
 }
 

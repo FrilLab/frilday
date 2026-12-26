@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import type { TimeEntry } from '../../shared/types';
 import { hasBackend, invokeBackend } from '../backend';
 import { isTauri } from './runtime';
+import { message } from '../../i18n/current';
 
 export const EVENT_SESSION_STATE_CHANGED = 'frilday://session-state-changed';
 export const EVENT_PREFERENCES_CHANGED = 'frilday://preferences-changed';
@@ -151,7 +152,7 @@ export async function getDesktopCapabilities(): Promise<DesktopCapabilities> {
 
 export async function openMiniTimer(): Promise<DesktopCapabilities> {
   if (!isTauri()) {
-    throw new Error('Mini Timer window requires the native desktop runtime.');
+    throw new Error(message('error.desktopOnly'));
   }
   return invoke<DesktopCapabilities>('desktop_open_mini_timer');
 }
@@ -176,7 +177,7 @@ export async function setMiniTimerAlwaysOnTop(
   enabled: boolean,
 ): Promise<DesktopCapabilities> {
   if (!isTauri()) {
-    throw new Error('Always-on-top requires the native desktop runtime.');
+    throw new Error(message('error.desktopOnly'));
   }
   return invoke<DesktopCapabilities>('desktop_set_mini_timer_always_on_top', {
     request: { enabled },
@@ -247,7 +248,7 @@ export async function startDesktopSession(input: {
   startedAt: string;
 }): Promise<DesktopSessionMutationOutput> {
   if (!hasBackend()) {
-    throw new Error('Timer changes need FrilDay storage, which is unavailable in this runtime.');
+    throw new Error(message('error.noStorage'));
   }
   return invokeBackend<DesktopSessionMutationOutput>('desktop_session_start', {
     request: {
@@ -266,7 +267,7 @@ export async function pauseDesktopSession(input?: {
   timestampIso?: string;
 }): Promise<DesktopSessionMutationOutput> {
   if (!hasBackend()) {
-    throw new Error('Timer changes need FrilDay storage, which is unavailable in this runtime.');
+    throw new Error(message('error.noStorage'));
   }
   return invokeBackend<DesktopSessionMutationOutput>('desktop_session_pause', {
     request: {
@@ -283,7 +284,7 @@ export async function resumeDesktopSession(input?: {
   timestampIso?: string;
 }): Promise<DesktopSessionMutationOutput> {
   if (!hasBackend()) {
-    throw new Error('Timer changes need FrilDay storage, which is unavailable in this runtime.');
+    throw new Error(message('error.noStorage'));
   }
   return invokeBackend<DesktopSessionMutationOutput>('desktop_session_resume', {
     request: {
@@ -300,7 +301,7 @@ export async function finishDesktopSession(input?: {
   timestampIso?: string;
 }): Promise<DesktopSessionMutationOutput> {
   if (!hasBackend()) {
-    throw new Error('Timer changes need FrilDay storage, which is unavailable in this runtime.');
+    throw new Error(message('error.noStorage'));
   }
   return invokeBackend<DesktopSessionMutationOutput>('desktop_session_finish', {
     request: {

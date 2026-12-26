@@ -2,6 +2,7 @@ import type { Plan } from '../../shared/types';
 import { isValidYmd } from '../../shared/utils/date';
 import { isValidMinuteOfDay } from '../../shared/utils/timeOfDay';
 import { localPlanSource } from './plan';
+import { message } from '../../i18n/current';
 
 export type OneOffPlanInput = {
   title: string;
@@ -12,9 +13,9 @@ export type OneOffPlanInput = {
 
 export function createOneOffPlan(id: string, input: OneOffPlanInput): Plan {
   const title = input.title.trim();
-  if (!title) throw new Error('Title is required.');
-  if (title.length > 80) throw new Error('Title is too long (max 80 characters).');
-  if (!isValidYmd(input.date)) throw new Error('Enter a valid calendar date.');
+  if (!title) throw new Error(message('task.validation.titleRequired'));
+  if (title.length > 80) throw new Error(message('task.validation.titleTooLong'));
+  if (!isValidYmd(input.date)) throw new Error(message('task.validation.invalidDate'));
   let baselineDurationMinutes: number | null = null;
   if (input.durationMinutes !== null) {
     if (
@@ -22,12 +23,12 @@ export function createOneOffPlan(id: string, input: OneOffPlanInput): Plan {
       input.durationMinutes < 1 ||
       input.durationMinutes > 720
     ) {
-      throw new Error('Planned duration must be a whole number from 1 to 720 minutes.');
+      throw new Error(message('task.validation.durationInvalid'));
     }
     baselineDurationMinutes = input.durationMinutes;
   }
   if (input.scheduledMinute != null && !isValidMinuteOfDay(input.scheduledMinute)) {
-    throw new Error('Enter a valid time of day.');
+    throw new Error(message('task.validation.invalidTime'));
   }
 
   return {

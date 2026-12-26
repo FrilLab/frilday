@@ -44,12 +44,26 @@ describe('web client parity', () => {
         .split('.')
         .reduce<unknown>((value, part) => (value as Record<string, unknown>)?.[part], messages[locale]);
     const missing = files.flatMap(({ path, text }) =>
-      [...text.matchAll(/\b(?:t|tr)\(\s*'([a-zA-Z]+(?:\.\w+)+)'/g)].flatMap(([, key]) =>
+      [...text.matchAll(/\b(?:t|tr|message)\(\s*'([a-zA-Z]+(?:\.\w+)+)'/g)].flatMap(([, key]) =>
         (['en', 'ko', 'ja'] as const)
           .filter((locale) => typeof lookup(locale, key) !== 'string')
           .map((locale) => `${path}: ${locale} ${key}`),
       ),
     );
     expect(missing).toEqual([]);
+  });
+
+  test('no error or notice is written in one language only', () => {
+    const fixed = files.flatMap(({ path, text }) =>
+      [
+        ...text.matchAll(
+          /(?:errorMsg:|message:|setError\(|Error\(|\bpersist\([^;]*?,)\s*[`'][A-Z][a-z]+ [^`']*[`']/g,
+        ),
+      ].map(([found]) => `${path}: ${found}`),
+    );
+    // A person cannot cause these, or never sees them. #162 translates the target check.
+    const internal =
+      /notifierDI|useReminderTick|web\/updater|shared\/schemas|Created date|Routine id|recurrence (?:rule|day)|check timer target/;
+    expect(fixed.filter((item) => !internal.test(item))).toEqual([]);
   });
 });

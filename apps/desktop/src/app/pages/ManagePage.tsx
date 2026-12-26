@@ -39,6 +39,8 @@ export function ManagePage(props: {
   showArchived: boolean;
   setShowArchived: (v: boolean) => void;
   onReset: () => void;
+  createOpen: boolean;
+  setCreateOpen: (open: boolean) => void;
   onCreate: (input: CreateTaskInput) => void;
   onUpdateTaskMeta: (input: {
     taskId: string;
@@ -64,7 +66,6 @@ export function ManagePage(props: {
   taskDayStates: ReadonlyMap<string, TaskDayState>;
 }) {
   const { t } = useContext(LocaleContext);
-  const [createOpen, setCreateOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
 
   const {
@@ -83,6 +84,8 @@ export function ManagePage(props: {
     showArchived,
     setShowArchived,
     onReset,
+    createOpen,
+    setCreateOpen,
     onCreate,
     onUpdateTaskMeta,
     onToggleToday,
@@ -229,7 +232,11 @@ export function ManagePage(props: {
           onFinishTimer={onFinishTimer}
           onError={onError}
           taskDayStates={taskDayStates}
-          emptyMessage={t('task.noTasksScheduledManage')}
+          emptyMessage={t(
+            hasActiveFilters
+              ? 'task.noTasksScheduledManage'
+              : 'task.noRoutines',
+          )}
         />
       </div>
 
