@@ -156,6 +156,27 @@ test('a failed save at the storage limit leaves the old data and a retryable not
   await expect(app.getByText('Out of space', { exact: true })).toHaveCount(1);
 });
 
+async function expectReadoutInsideDial(page: Page) {
+  // Each rendered line must clear the inner revolution ring (r=89.5 of 280).
+  const radius = await page.locator('[data-timer-dial]').evaluate((element) => {
+    const dial = element.getBoundingClientRect();
+    const range = document.createRange();
+    let max = 0;
+    for (const span of element.querySelectorAll('span')) {
+      range.selectNodeContents(span);
+      for (const line of range.getClientRects()) {
+        const horizontal = Math.abs(line.left + line.width / 2 - dial.left - dial.width / 2);
+        const vertical = Math.abs(line.top + line.height / 2 - dial.top - dial.height / 2);
+        const corner = Math.hypot(horizontal + line.width / 2, vertical + line.height / 2);
+        max = Math.max(max, corner / dial.width);
+      }
+    }
+    return max;
+  });
+  expect(radius).toBeGreaterThan(0);
+  expect(radius).toBeLessThan(89.5 / 280);
+}
+
 test('a compact display keeps the sections and active controls reachable after rotation', async ({ app, phone }) => {
   await app.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
   await app.setViewportSize({ width: 320, height: 568 });
@@ -163,6 +184,7 @@ test('a compact display keeps the sections and active controls reachable after r
   await addPlan(app, 'A long session with a long title written at a larger text size');
   await startTimer(app);
   await phone.pass(230);
+  await expectReadoutInsideDial(app);
   const tabs = app.getByRole('tablist');
   for (const button of await tabs.getByRole('tab').all()) {
     await expect(button).toBeInViewport({ ratio: 1 });
@@ -185,11 +207,23 @@ test('a compact display keeps the sections and active controls reachable after r
     }
     await expect(app.locator('[data-timer-dial]')).toBeInViewport({ ratio: 1 });
     await expect(app.getByRole('timer').first()).toHaveText(/^3:50:\d\d$/);
+    await expectReadoutInsideDial(app);
   }
   await app.getByRole('button', { name: 'Pause', exact: true }).tap();
   await expect(app.getByRole('button', { name: 'Resume', exact: true })).toBeInViewport({ ratio: 1 });
   await finish(app);
   await expect(app.getByRole('button', { name: 'Back to plan' })).toBeVisible();
+});
+
+test('three-digit overtime stays readable on a small landscape screen', async ({ app, phone }) => {
+  await addPlan(app, 'Overtime');
+  await startTimer(app);
+  await app.getByRole('button', { name: 'Remaining', exact: true }).tap();
+  await app.setViewportSize({ width: 568, height: 320 });
+  await phone.pass(101 * 60);
+  await expect(app.getByRole('timer').first()).toHaveText(/^\+100:30:\d\d$/);
+  await expect(app.locator('[data-timer-dial]')).toContainText(/101:00:\d\d elapsed/);
+  await expectReadoutInsideDial(app);
 });
 
 test('an outdated WebView shows the update path before touching the day', async ({ app }) => {

@@ -223,7 +223,7 @@ function TimerDial(props: {
       </svg>
 
       {children && (
-        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-6 text-center">
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-[min(1.4cqw,4px)] text-center">
           {children}
         </div>
       )}
@@ -298,7 +298,8 @@ export function ActiveTimer(props: ActiveTimerProps) {
   const titleId = `active-timer-title-${props.task.id}`;
   const displayValue = formatTimerClock(view.displaySeconds);
   const prefixedDisplayValue = `${view.displayIsOvertime ? '+' : ''}${displayValue}`;
-  const isLongClock = prefixedDisplayValue.length >= 7;
+  // Keep uncapped hours and the overtime sign inside the inner revolution ring.
+  const clockSize = Math.min(15, 92 / prefixedDisplayValue.length);
 
   const isFinished = view.status === 'finished';
   const isPaused = view.status === 'paused';
@@ -471,22 +472,18 @@ export function ActiveTimer(props: ActiveTimerProps) {
           targetReached={view.targetReached}
           label={dialAriaLabel}
           sizeClassName="size-[clamp(160px,30dvh,268px)] @min-[740px]:size-[clamp(180px,min(100dvh_-_340px,35cqw),344px)]">
-          <span className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+          <span className="text-[min(7cqw,11px)] font-medium uppercase leading-tight tracking-wide text-[var(--text-secondary)]">
             {primaryLabel}
           </span>
           <span
-            className={clsx(
-              'mt-1 tabular-nums font-mono font-semibold leading-none tracking-tight text-[var(--text-primary)]',
-              isLongClock
-                ? 'text-[12cqw]'
-                : 'text-[15cqw]',
-            )}
+            className="whitespace-nowrap tabular-nums font-mono font-semibold leading-none tracking-tight text-[var(--text-primary)]"
+            style={{ fontSize: `${clockSize}cqw` }}
             role="timer"
             aria-live="off"
             aria-label={`${primaryLabel} ${prefixedDisplayValue}`}>
             {prefixedDisplayValue}
           </span>
-          <span className="mt-2 tabular-nums text-xs text-[var(--text-muted)]">
+          <span className="max-w-[49cqw] text-balance tabular-nums text-[clamp(11px,6.6cqw,0.8125rem)] leading-tight text-[var(--text-secondary)]">
             {secondaryLabel}
           </span>
         </TimerDial>
