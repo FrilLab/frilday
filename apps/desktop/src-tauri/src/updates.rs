@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use sqlx::SqlitePool;
+use tauri::utils::{config::BundleType, platform::bundle_type};
 use tauri::{AppHandle, Manager, State, WebviewWindow};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
@@ -19,19 +20,17 @@ pub fn desktop_updates_enabled(window: WebviewWindow) -> bool {
     window.label() == "main" && public_key().is_some()
 }
 
-fn is_release_asset(url: &str, version: &str) -> bool {
-    let prefix = format!(
-        "https://github.com/FrilLab/frilday/releases/download/v{version}/FrilDay_{version}_"
-    );
-    matches!(
-        url.strip_prefix(&prefix),
-        Some(
-            "aarch64.app.tar.gz"
-                | "x64.app.tar.gz"
-                | "x64-setup.exe"
-                | "amd64.AppImage"
-                | "amd64.deb"
-        )
+fn is_release_asset(url: &str, version: &str, bundle: Option<BundleType>, arch: &str) -> bool {
+    let suffix = match (bundle, arch) {
+        (Some(BundleType::App), "aarch64") => "aarch64.app.tar.gz",
+        (Some(BundleType::App), "x86_64") => "x64.app.tar.gz",
+        (Some(BundleType::Nsis), "x86_64") => "x64-setup.exe",
+        (Some(BundleType::AppImage), "x86_64") => "amd64.AppImage",
+        (Some(BundleType::Deb), "x86_64") => "amd64.deb",
+        _ => return false,
+    };
+    url == format!(
+        "https://github.com/FrilLab/frilday/releases/download/v{version}/FrilDay_{version}_{suffix}"
     )
 }
 
@@ -48,7 +47,12 @@ async fn check(app: &AppHandle, window: WebviewWindow) -> Result<Option<Update>,
         .await
         .map_err(|_| "failed")?;
     if let Some(next) = &update {
-        if !is_release_asset(next.download_url.as_str(), &next.version) {
+        if !is_release_asset(
+            next.download_url.as_str(),
+            &next.version,
+            bundle_type(),
+            std::env::consts::ARCH,
+        ) {
             return Err("failed");
         }
     }
@@ -99,12 +103,31 @@ mod tests {
     fn only_exact_release_asset_urls_for_the_approved_version() {
         let url =
             "https://github.com/FrilLab/frilday/releases/download/v1.2.3/FrilDay_1.2.3_amd64.deb";
-        assert!(is_release_asset(url, "1.2.3"));
-        assert!(!is_release_asset(url, "1.2.4"));
+        let deb = |url: &str, version: &str| {
+            is_release_asset(url, version, Some(BundleType::Deb), "x86_64")
+        };
+        assert!(deb(url, "1.2.3"));
+        assert!(!deb(url, "1.2.4"));
+        assert!(!deb(&url.replace("FrilLab", "another"), "1.2.3"));
+        assert!(!deb(&format!("{url}?other"), "1.2.3"));
         assert!(!is_release_asset(
-            &url.replace("FrilLab", "another"),
-            "1.2.3"
+            url,
+            "1.2.3",
+            Some(BundleType::AppImage),
+            "x86_64"
         ));
-        assert!(!is_release_asset(&format!("{url}?other"), "1.2.3"));
+        let mac = url.replace("amd64.deb", "x64.app.tar.gz");
+        assert!(is_release_asset(
+            &mac,
+            "1.2.3",
+            Some(BundleType::App),
+            "x86_64"
+        ));
+        assert!(!is_release_asset(
+            &mac,
+            "1.2.3",
+            Some(BundleType::App),
+            "aarch64"
+        ));
     }
 }
