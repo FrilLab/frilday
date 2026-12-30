@@ -8,7 +8,7 @@ import {
   useOffline,
   useWebChanges,
 } from '../../infrastructure/web/start';
-import { beforeRestart } from '../../app/restart';
+import { beforeRestart, PendingChanges } from '../../app/restart';
 import { useFrilDayStore } from '../../app/store/useFrilDayStore';
 import { useQuickMemo } from '../journal/quickMemo';
 import { Button } from '../../shared/ui';
@@ -42,7 +42,7 @@ export function WebUpdateBar() {
         size="sm"
         disabled={blocked || state === 'applying'}
         onClick={() => void beforeRestart('reload', action).catch((error: unknown) => {
-          useFrilDayStore.setState({ errorMsg: error instanceof Error ? error.message : t('web.update.failed') });
+          useFrilDayStore.setState({ errorMsg: error instanceof PendingChanges ? error.message : t('web.update.failed') });
         })}>
         {t(`web.update.${label}`)}
       </Button>

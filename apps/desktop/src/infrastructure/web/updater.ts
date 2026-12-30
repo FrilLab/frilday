@@ -17,6 +17,24 @@ function within<T>(work: Promise<T>, timeoutMs: number): Promise<T> {
   return Promise.race([work, expired]).finally(() => clearTimeout(timer));
 }
 
+/** A suspended IndexedDB request must not leave the app inert. Even a lock
+ * acquired after a timeout must be released without triggering a late reload. */
+export async function reloadWhenStored(
+  { hold, reload, timeoutMs = 15_000 }: Omit<Options, 'container'>,
+  activate?: () => Promise<void>,
+) {
+  const holding = hold();
+  try {
+    await within(holding, timeoutMs);
+    if (activate) await within(activate(), timeoutMs);
+    // Keep new commands waiting while the old page unloads.
+    reload();
+  } catch (error) {
+    void holding.then((release) => release(), () => {});
+    throw error;
+  }
+}
+
 /** Switches versions only when the person asks, never in the middle of a write. */
 export function createUpdater({ container, hold, reload, timeoutMs = 15_000 }: Options) {
   let state: UpdateState = 'none';
@@ -72,18 +90,14 @@ export function createUpdater({ container, hold, reload, timeoutMs = 15_000 }: O
     async apply(): Promise<void> {
       if (state !== 'ready' && state !== 'failed') return;
       set('applying');
-      const holding = hold();
       try {
-        await within(holding, timeoutMs);
-        if (!switched) {
+        await reloadWhenStored({ hold, reload, timeoutMs }, async () => {
+          if (switched) return;
           registration?.waiting?.postMessage('activate');
-          await within(switching, timeoutMs);
-        }
-        // Changes stay on hold: this page is about to go away.
-        reload();
+          await switching;
+        });
       } catch (error) {
         console.error('The update could not be applied', error);
-        void holding.then((release) => release(), () => {});
         set('failed');
       }
     },

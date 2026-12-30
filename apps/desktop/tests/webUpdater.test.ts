@@ -110,3 +110,16 @@ describe('web updates', () => {
     expect(worker.sent).toEqual([]);
   });
 });
+
+test('a timed-out refresh releases a late storage hold and never reloads afterwards', async () => {
+  const { reloadWhenStored } = await import('../src/infrastructure/web/updater');
+  const held = Promise.withResolvers<() => void>();
+  const release = mock(() => {});
+  const reload = mock(() => {});
+  const refresh = reloadWhenStored({ hold: () => held.promise, reload, timeoutMs: 10 });
+  await expect(refresh).rejects.toThrow('did not finish');
+  held.resolve(release);
+  await held.promise;
+  expect(release).toHaveBeenCalledTimes(1);
+  expect(reload).not.toHaveBeenCalled();
+});

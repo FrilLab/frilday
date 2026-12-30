@@ -101,3 +101,21 @@ test('only one replacement can run and a rejected restore reopens the controls',
   expect(reload).not.toHaveBeenCalled();
   expect(useRestart.getState().change).toBeNull();
 });
+
+test('a stalled write cancels the restart without allowing a late restore', async () => {
+  const storage = await import('../src/infrastructure/storage');
+  const blocked = Promise.withResolvers<void>();
+  spyOn(storage, 'saveTaskDailyMemo').mockReturnValueOnce(blocked.promise);
+  const writing = useFrilDayStore.getState().setDailyMemo({
+    taskId: 'task', date: '2026-03-10', text: 'keep this',
+  });
+  const commit = mock(async () => {});
+  try {
+    await expect(beforeRestart('restore', commit, 10)).rejects.toBeInstanceOf(PendingChanges);
+    expect(useRestart.getState().change).toBeNull();
+  } finally {
+    blocked.resolve();
+    await writing;
+  }
+  expect(commit).not.toHaveBeenCalled();
+});

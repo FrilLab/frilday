@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { registerWebBackend } from '../backend';
-import { createUpdater, type UpdateState } from './updater';
+import { createUpdater, reloadWhenStored, type UpdateState } from './updater';
 import { createIndexedDbStore } from './vaultStore';
 import { createVaultBackend, type WasmVault } from './vaultBackend';
 
@@ -28,8 +28,8 @@ export function getUpdateState(): UpdateState {
 }
 
 export async function refreshWebData(): Promise<void> {
-  await backend?.hold();
-  window.location.reload();
+  if (!backend) return;
+  await reloadWhenStored({ hold: backend.hold, reload: () => window.location.reload() });
 }
 
 export async function applyUpdate(): Promise<void> {

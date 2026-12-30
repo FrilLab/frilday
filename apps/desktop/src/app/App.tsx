@@ -1,6 +1,6 @@
-import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
-import { useRestart } from './restart';
+import { useRestart, type RestartChange } from './restart';
 import { isModalOpen } from '../shared/ui/dialogFocus';
 import { initializeUpdates } from './desktopUpdateStore';
 import { AppSidebar } from './layout/AppSidebar';
@@ -37,6 +37,24 @@ import { platformRuntime } from '../infrastructure/platform';
 
 // NOTE: Initializing outside App prevents re-init on every render.
 initNotifier();
+
+function AppShell({ change, children }: { change: RestartChange | null; children: ReactNode }) {
+  const { t } = useContext(LocaleContext);
+  return (
+    <>
+      {change && (
+        <div role="status" className="fixed inset-0 z-[100] flex items-center justify-center bg-[var(--backdrop)] p-4">
+          <p className="rounded-lg bg-[var(--surface-elevated)] p-4 text-sm text-[var(--text-primary)] shadow">
+            {t(`common.restarting.${change}`)}
+          </p>
+        </div>
+      )}
+      <div inert={change !== null} className="app-shell flex w-screen flex-col-reverse overflow-hidden min-[640px]:flex-row bg-[var(--surface-base)] text-[var(--text-primary)]">
+        {children}
+      </div>
+    </>
+  );
+}
 
 export default function App() {
   useTargetReachedTick();
@@ -140,15 +158,7 @@ export default function App() {
   const hasPausedSession = m.openTimerTaskId != null && m.runningTaskId == null;
 
   return (
-    <>
-    {change && (
-      <div role="status" className="fixed inset-0 z-[100] flex items-center justify-center bg-[var(--backdrop)] p-4">
-        <p className="rounded-lg bg-[var(--surface-elevated)] p-4 text-sm text-[var(--text-primary)] shadow">
-          {t(`common.restarting.${change}`)}
-        </p>
-      </div>
-    )}
-    <div inert={change !== null} className="app-shell flex w-screen flex-col-reverse overflow-hidden min-[640px]:flex-row bg-[var(--surface-base)] text-[var(--text-primary)]">
+    <AppShell change={change}>
       <ToastHost durationMs={2200} />
 
       <AppSidebar
@@ -346,7 +356,6 @@ export default function App() {
           )}
         </main>
       </div>
-    </div>
-    </>
+    </AppShell>
   );
 }

@@ -10,6 +10,10 @@ type Props = { onSave: (memo: TaskDailyMemo) => Promise<boolean> };
 export function UnsavedMemo({ onSave }: Props) {
   const { t } = useLocale();
   const memo = useFrilDayStore((state) => state.failedMemos[0]);
+  const title = useFrilDayStore((state) => memo && (
+    state.tasks.find((task) => task.id === memo.taskId)?.title ??
+    state.plans.find((plan) => plan.id === memo.taskId)?.title
+  ));
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   if (!memo) return null;
@@ -27,6 +31,8 @@ export function UnsavedMemo({ onSave }: Props) {
     if (!window.confirm(t('common.confirmDiscard'))) return;
     useFrilDayStore.setState((state) => ({
       failedMemos: state.failedMemos.filter((item) => item !== memo),
+      errorMsg: state.failedMemos.length === 1 && state.errorMsg.startsWith(t('error.saveMemo'))
+        ? '' : state.errorMsg,
     }));
     setOpen(false);
   };
@@ -39,7 +45,7 @@ export function UnsavedMemo({ onSave }: Props) {
       <Dialog
         open={open}
         title={t('task.unsavedMemo')}
-        description={memo.date}
+        description={[title, memo.date].filter(Boolean).join(' · ')}
         closeLabel={t('common.close')}
         onClose={() => setOpen(false)}
         footer={<>
