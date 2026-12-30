@@ -3,6 +3,7 @@ import { translate } from '../../i18n/translate';
 
 export type VaultErrorCode =
   | 'conflict'
+  | 'cleared'
   | 'full'
   | 'unreadable'
   | 'blocked'

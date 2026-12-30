@@ -6,7 +6,16 @@
     <title>FrilDay</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <style>
+        @keyframes startup-delay { from { visibility: hidden; max-height: 0; } }
+        #startup-help { animation: startup-delay 0s 6s backwards; max-width: 26rem; font: 1rem/1.5 system-ui; }
+      </style>
+      <div class="frilday-launch" role="status">
+        FrilDay
+        <p id="startup-help">If FrilDay does not open, update your system browser and reopen FrilDay. Keep the app and its stored data.</p>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

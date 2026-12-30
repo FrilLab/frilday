@@ -2,7 +2,6 @@
 
 use std::{
     collections::BTreeMap,
-    fs::OpenOptions,
     io::Write,
     path::{Path, PathBuf},
 };
@@ -12,15 +11,13 @@ use serde::Serialize;
 use serde_json::Value;
 use sqlx::{
     sqlite::{SqliteConnectOptions, SqlitePoolOptions},
-    SqlitePool,
+    SqliteConnection, SqlitePool,
 };
 use tauri::{AppHandle, Manager, State};
 
 use crate::{
     desktop_shell, external_calendar,
-    persistence::{
-        load_app_data_from_connection, load_app_data_from_pool, replace_app_data, AppData,
-    },
+    persistence::{load_app_data_from_connection, replace_app_data, AppData},
     session_authority::SessionAuthorityState,
     system_open,
 };
@@ -97,25 +94,41 @@ pub async fn restore_readable_backup(
     })
 }
 
-async fn backup_contents(pool: &SqlitePool, now_millis: i64) -> Result<String, String> {
-    let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
-    let mut settings: BTreeMap<String, Value> = BTreeMap::new();
+// Compare all records the restore may replace, including portable settings.
+// Preserve the raw setting values for comparison even if a value is damaged.
+type StoredDay = (AppData, BTreeMap<String, String>);
+
+async fn read_day(connection: &mut SqliteConnection) -> Result<StoredDay, String> {
+    let data = load_app_data_from_connection(connection).await?;
+    let mut settings = BTreeMap::new();
     for key in EXPORTED_SETTING_KEYS {
         let encoded: Option<String> =
             sqlx::query_scalar("SELECT value FROM settings_kv WHERE key = ?")
                 .bind(key)
-                .fetch_optional(&mut *tx)
+                .fetch_optional(&mut *connection)
                 .await
                 .map_err(|e| e.to_string())?;
         if let Some(value) = encoded {
-            settings.insert(
-                key.to_owned(),
-                serde_json::from_str(&value).map_err(|e| e.to_string())?,
-            );
+            settings.insert(key.to_owned(), value);
         }
     }
-    let data = load_app_data_from_connection(&mut tx).await?;
+    Ok((data, settings))
+}
+
+async fn stored_day(pool: &SqlitePool) -> Result<StoredDay, String> {
+    let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
+    let day = read_day(&mut tx).await?;
     tx.commit().await.map_err(|e| e.to_string())?;
+    Ok(day)
+}
+
+async fn backup_contents(pool: &SqlitePool, now_millis: i64) -> Result<String, String> {
+    let (data, encoded) = stored_day(pool).await?;
+    let settings = encoded
+        .into_iter()
+        .map(|(key, value)| serde_json::from_str::<Value>(&value).map(|v| (key, v)))
+        .collect::<Result<_, _>>()
+        .map_err(|error| error.to_string())?;
     backup::export(data, settings, now_millis)
 }
 
@@ -140,8 +153,8 @@ pub(crate) async fn before_update(
 }
 
 async fn restore(pool: &SqlitePool, backup: &Backup, safety_copy: &Path) -> Result<(), String> {
-    let current = load_app_data_from_pool(pool).await?;
-    if backup::has_unfinished_session(&current) {
+    let current = stored_day(pool).await?;
+    if backup::has_unfinished_session(&current.0) {
         return Err("Finish the current timer before restoring a backup".to_owned());
     }
     {
@@ -157,15 +170,26 @@ async fn restore(pool: &SqlitePool, backup: &Backup, safety_copy: &Path) -> Resu
         return Err("The safety copy is incomplete; nothing was changed".to_owned());
     }
 
+    // Reserve the writer before the final comparison. Upgrading a deferred
+    // read transaction races background writes and may fail with SQLITE_BUSY.
     let mut transaction = pool
-        .begin()
+        .begin_with("BEGIN IMMEDIATE")
         .await
         .map_err(|error| format!("Failed to begin restore: {error}"))?;
     // If another window wrote after the snapshot, do not erase its work.
-    if load_app_data_from_connection(&mut transaction).await? != current {
+    if read_day(&mut transaction).await? != current {
         return Err("Data changed during restore. Try again.".to_owned());
     }
     replace_app_data(&mut transaction, &backup.data).await?;
+    for key in EXPORTED_SETTING_KEYS {
+        if !backup.settings.contains_key(key) {
+            sqlx::query("DELETE FROM settings_kv WHERE key = ?")
+                .bind(key)
+                .execute(&mut *transaction)
+                .await
+                .map_err(|error| format!("Failed to restore default setting: {error}"))?;
+        }
+    }
     for (key, value) in &backup.settings {
         sqlx::query(
             "INSERT INTO settings_kv (key, value) VALUES (?, ?)
@@ -184,13 +208,13 @@ async fn restore(pool: &SqlitePool, backup: &Backup, safety_copy: &Path) -> Resu
         .map_err(|error| format!("Failed to commit restore: {error}"))
 }
 
-async fn read_copy(path: &Path) -> Result<AppData, String> {
+async fn read_copy(path: &Path) -> Result<StoredDay, String> {
     let copy = SqlitePoolOptions::new()
         .max_connections(1)
         .connect_with(SqliteConnectOptions::new().filename(path).read_only(true))
         .await
         .map_err(|error| format!("Failed to open the safety copy; nothing was changed: {error}"))?;
-    let data = load_app_data_from_pool(&copy).await;
+    let data = stored_day(&copy).await;
     copy.close().await;
     data
 }
@@ -205,33 +229,23 @@ fn write_new_file(directory: &Path, file_name: &str, contents: &str) -> Result<P
         return Err("The backup file name is invalid".to_owned());
     }
     let path = directory.join(file_name);
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let result = options.open(&path).and_then(|mut file| {
-        file.write_all(contents.as_bytes())?;
-        file.sync_all()
-    });
-    match result {
-        Ok(()) => Ok(path),
-        Err(error) => {
-            if error.kind() != std::io::ErrorKind::AlreadyExists {
-                let _ = std::fs::remove_file(&path);
-            }
-            Err(format!("Failed to write the backup file: {error}"))
-        }
-    }
+    // Publish only a fully written private file. A failed open or a collision
+    // must never remove a file we did not create.
+    let failed = |error| format!("Failed to write the backup file: {error}");
+    let mut file = tempfile::NamedTempFile::new_in(directory).map_err(failed)?;
+    file.write_all(contents.as_bytes()).map_err(failed)?;
+    file.as_file().sync_all().map_err(failed)?;
+    file.persist_noclobber(&path)
+        .map_err(|error| failed(error.error))?;
+    Ok(path)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::persistence::{
-        get_setting_value, initialize_schema, set_setting_value, TimeEntryRecord,
+        get_setting_value, initialize_schema, load_app_data_from_pool, set_setting_value,
+        TimeEntryRecord,
     };
 
     struct TempDir(PathBuf);
@@ -338,6 +352,9 @@ mod tests {
             let contents = backup_contents(&source, 7).await.unwrap();
 
             let target = pool(&directory, "target.db").await;
+            set_setting_value(&target, backup::DAILY_CAPACITY_KEY, &Value::from(365))
+                .await
+                .unwrap();
             let mut previous = data("Previous");
             previous.tasks[0].id = "routine-old".to_owned();
             seed(&target, &previous).await;
@@ -375,7 +392,15 @@ mod tests {
                 assert!(calendar.get("syncStates").is_none(), "{provider}");
             }
 
-            assert_eq!(read_copy(&safety).await.unwrap(), previous);
+            let (old_data, old_settings) = read_copy(&safety).await.unwrap();
+            assert_eq!(old_data, previous);
+            assert_eq!(old_settings[backup::DAILY_CAPACITY_KEY], "365");
+            assert_eq!(
+                get_setting_value(&target, backup::DAILY_CAPACITY_KEY)
+                    .await
+                    .unwrap(),
+                None
+            );
 
             // The restored database exports the same records again.
             let again = backup_contents(&target, 7).await.unwrap();

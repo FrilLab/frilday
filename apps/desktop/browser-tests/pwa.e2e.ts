@@ -1,4 +1,3 @@
-import type { Page } from '@playwright/test';
 import {
   addPlan,
   expect,
@@ -6,29 +5,31 @@ import {
   saveJournalMemo,
   sharedFile,
   startTimer,
+  stored,
   test,
 } from './fixtures.ts';
 
-function stored(app: Page, state?: string) {
-  return app.evaluate(
-    (next) =>
-      new Promise<string>((resolve, reject) => {
-        const open = indexedDB.open('frilday');
-        open.onerror = () => reject(open.error);
-        open.onsuccess = () => {
-          const work = open.result.transaction('vault', 'readwrite');
-          const store = work.objectStore('vault');
-          if (next !== undefined) store.put(next, 'state');
-          const read = store.get('state');
-          work.oncomplete = () => {
-            open.result.close();
-            resolve(read.result);
-          };
-        };
-      }),
-    state,
-  );
-}
+test('a slow or blocked script leaves a visible launch screen and recovery guidance', async ({ browser, host }) => {
+  const page = await browser.newPage({
+    javaScriptEnabled: false,
+    colorScheme: 'dark',
+    viewport: { width: 320, height: 568 },
+  });
+  try {
+    const icon = page.waitForResponse((response) => response.url().includes('/assets/128x128-'));
+    await page.goto(host.origin);
+    const launch = page.getByRole('status');
+    await expect(launch).toContainText('FrilDay');
+    await expect(launch).toHaveCSS('background-color', 'rgb(17, 17, 19)');
+    expect((await icon).headers()['content-type']).toBe('image/png');
+    const guidance = page.getByText(/Keep the app and its stored data/);
+    await expect(guidance).toBeHidden();
+    await expect(guidance).toBeVisible({ timeout: 10_000 });
+    await expect(guidance).toBeInViewport({ ratio: 1 });
+  } finally {
+    await page.close();
+  }
+});
 
 test('plans, times and reviews a day without the host', async ({ app, phone, host }) => {
   await host.stop();

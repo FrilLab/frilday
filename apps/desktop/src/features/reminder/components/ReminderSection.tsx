@@ -1,7 +1,7 @@
 import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { AlarmClock, Bell, Clock3, Pencil, Plus, X } from 'lucide-react';
 import { LocaleContext } from '../../../i18n/context';
-import { platformNotifications, type NotifyPermission } from '../../../infrastructure/platform';
+import { platformNotifications, platformRuntime, type NotifyPermission } from '../../../infrastructure/platform';
 import {
   cancelReminderSchedule,
   listRemindersForDate,
@@ -54,7 +54,7 @@ export function ReminderSection({ date, onError }: { date: string; onError: (mes
   const [tasks, setTasks] = useState<Task[]>([]);
   const [plans, setPlans] = useState<Plan[]>([]);
   const [readings, setReadings] = useState<ReadingItem[]>([]);
-  const [permission, setPermission] = useState<NotifyPermission>('prompt');
+  const [permission, setPermission] = useState<NotifyPermission | null>(null);
   const [editing, setEditing] = useState<ReminderSchedule | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [targetKind, setTargetKind] = useState<ReminderTargetKind>('custom');
@@ -88,10 +88,9 @@ export function ReminderSection({ date, onError }: { date: string; onError: (mes
     const load = async () => {
       try {
         const now = new Date();
-        const [data, todayViews, currentPermission] = await Promise.all([
+        const [data, todayViews] = await Promise.all([
           loadAppData(),
           listRemindersForDate(date, now.getTime(), localMinute(now)),
-          platformNotifications.getPermission(),
         ]);
         if (!active) return;
         setSchedules(data.reminderSchedules);
@@ -99,7 +98,6 @@ export function ReminderSection({ date, onError }: { date: string; onError: (mes
         setPlans(data.plans);
         setReadings(data.readingItems);
         setViews(todayViews);
-        setPermission(currentPermission);
       } catch (error) {
         if (active) onError(error instanceof Error ? error.message : String(error));
       }
@@ -108,6 +106,24 @@ export function ReminderSection({ date, onError }: { date: string; onError: (mes
     const interval = window.setInterval(() => void refresh(), 15_000);
     return () => { active = false; window.clearInterval(interval); };
   }, [date, onError, refresh]);
+
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    const checkPermission = async () => {
+      if (document.hidden) return;
+      const value = await platformNotifications.getPermission();
+      if (active) setPermission(value);
+    };
+    void checkPermission();
+    window.addEventListener('focus', checkPermission);
+    document.addEventListener('visibilitychange', checkPermission);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', checkPermission);
+      document.removeEventListener('visibilitychange', checkPermission);
+    };
+  }, [open]);
 
   const sortedViews = useMemo(
     () => [...views].sort((left, right) => left.schedule.minuteOfDay - right.schedule.minuteOfDay),
@@ -206,7 +222,8 @@ export function ReminderSection({ date, onError }: { date: string; onError: (mes
     }
   };
 
-  const permissionText = {
+  const permissionText = permission && {
+    system: 'reminder.permissionSystem',
     granted: 'reminder.permissionGranted',
     prompt: 'reminder.permissionNeeded',
     denied: 'reminder.permissionDenied',
@@ -250,8 +267,22 @@ export function ReminderSection({ date, onError }: { date: string; onError: (mes
       )}
 
       <Dialog open={open} onClose={() => { setOpen(false); resetForm(); }} title={t('reminder.manage')} confirmDiscard={formOpen ? t('common.confirmDiscard') : undefined} closeLabel={t('common.close')} maxWidthClassName="max-w-2xl">
-        <p className="mb-3 text-xs text-[var(--text-secondary)]">{t('reminder.localLimit')}</p>
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><span className="text-xs text-[var(--text-secondary)]">{t(permissionText)}</span>{permission === 'prompt' && <Button size="xs" onClick={() => void allowNotification()}><Bell size={13} aria-hidden="true" />{t('reminder.enableNotifications')}</Button>}{!editing && !formOpen && <Button size="xs" onClick={() => { resetForm(); setFormOpen(true); }}><Plus size={13} aria-hidden="true" />{t('reminder.add')}</Button>}</div>
+        <p className="mb-3 text-xs text-[var(--text-secondary)]">
+          {t(platformRuntime.isWebClient() ? 'web.storage.alarms' : 'reminder.localLimit')}
+        </p>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          {permissionText && <span className="text-xs text-[var(--text-secondary)]">{t(permissionText)}</span>}
+          {permission === 'prompt' && (
+            <Button size="xs" onClick={() => void allowNotification()}>
+              <Bell size={13} aria-hidden="true" />{t('reminder.enableNotifications')}
+            </Button>
+          )}
+          {!editing && !formOpen && (
+            <Button size="xs" onClick={() => { resetForm(); setFormOpen(true); }}>
+              <Plus size={13} aria-hidden="true" />{t('reminder.add')}
+            </Button>
+          )}
+        </div>
         {formOpen ? (
           <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void save(); }}>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">

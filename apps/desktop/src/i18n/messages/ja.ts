@@ -1,5 +1,10 @@
 export const ja = {
   web: {
+    offline: {
+      checking: 'オフラインで使う準備をしています。',
+      ready: 'この端末でオフラインでも開けます。',
+      unavailable: 'オフラインの準備ができませんでした。作業を保存し、ネットに接続した状態でFrilDayを開き直してください。',
+    },
     storage: {
       title: 'この端末のデータ',
       statusOn: '空き容量が不足しても自動的に削除されないよう保護されています。',
@@ -20,6 +25,8 @@ export const ja = {
       action: '元に戻す',
     },
     update: {
+      stale: '別のウィンドウでデータが変更されました。再読み込みすると反映されます。',
+      refresh: '再読み込み',
       ready: '新しいバージョンがあります。データと実行中のタイマーは保持されます。',
       applying: '更新しています。まもなく FrilDay が開き直します。',
       failed: '更新を完了できませんでした。失われたデータはありません。',
@@ -33,6 +40,7 @@ export const ja = {
       nothingStored: 'この端末に保存されたデータはありません。',
     },
     error: {
+      cleared: '保存先が消去または置換されたため、変更を保存できませんでした。下書きをコピーしてからFrilDayを開き直してください。',
       conflict: '別のウィンドウで同時に変更されました。もう一度お試しください。',
       full: '端末の空き容量が不足しているため、変更を保存できませんでした。空きを増やしてからもう一度お試しください。',
       unreadable: 'このバージョンの FrilDay では保存データを読み取れません。データは削除されていません。コピーを保存してから、更新を確認するかバックアップを復元してください。',
@@ -101,6 +109,8 @@ export const ja = {
     openMiniTimer: 'ミニタイマーを開けませんでした。',
     action: '操作を完了できませんでした。',
     setting: '設定を変更できませんでした。',
+    webViewUpdate: 'FrilDay の実行には新しい Web エンジンが必要です。Mac では Safari、Windows では WebView2、Linux では WebKitGTK、携帯端末では OS とブラウザを更新し、データを消さずにアプリを開き直してください。',
+    openStorage: '保存された記録を読み取れませんでした。データを削除せず、空き容量とフォルダへのアクセス権を確認してからもう一度お試しください。',
     database: 'データベースを開けませんでした。',
     start: 'FrilDayを起動できませんでした。',
     backupTooLarge: 'バックアップファイルが大きすぎます。',
@@ -108,6 +118,12 @@ export const ja = {
     noStorage: 'FrilDayの保存領域を利用できません。',
   },
   common: {
+    saveBeforeRestart: 'クイックメモを保存または消去し、保存エラーを解消してください。',
+    restarting: {
+      install: 'アップデートをインストールして再起動しています…',
+      restore: 'データを復元しています…',
+      reload: 'FrilDay を開き直しています…',
+    },
     loading: '読み込み中…',
     todaySections: '今日のセクション',
     today: '今日',
@@ -137,6 +153,8 @@ export const ja = {
   },
 
   task: {
+    unsavedMemo: '未保存のメモ',
+    discardMemo: '下書きを破棄',
     noRoutines: 'ルーティンはまだありません。繰り返すことをルーティンにしましょう。',
     emptyTodayHint: '今日だけの予定を追加するか、繰り返すルーティンを作成してください。',
     createTask: 'ルーティン作成',
@@ -578,6 +596,7 @@ export const ja = {
     noneToday: '今日のリマインダーはありません。',
     noneScheduled: 'リマインダーはありません。',
     localLimit: 'FrilDay の実行中にローカル通知を表示します。アプリの完全終了や OS による停止後は、次回起動時に期限切れとして表示します。',
+    permissionSystem: '通知の表示は、システムのFrilDayの通知設定や集中モードによって変わります。',
     permissionGranted: '通知は許可されています。',
     permissionNeeded: 'ローカル通知の権限が有効ではありません。',
     enableNotifications: '通知を許可',
@@ -686,6 +705,7 @@ export const ja = {
       finishAction: 'セッションを終了',
       switchTitle: 'アクティブセッションを切り替えますか？',
       switchAction: '予定を切り替え',
+      sessionChanged: 'セッションが変わりました。戻って現在のタイマーの操作を選び直してください。',
     },
     memo: {
       title: 'クイックメモ',
@@ -752,6 +772,7 @@ export const ja = {
 
   settings: {
     updates: {
+      downloading: 'ダウンロードして署名を確認します。キャンセルするとインストールしません。',
       title: 'FrilDay のアップデート',
       automatic: '起動時に GitHub で新しいバージョンを確認',
       check: '今すぐ確認',

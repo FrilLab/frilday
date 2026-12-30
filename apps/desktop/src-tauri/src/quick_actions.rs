@@ -66,12 +66,28 @@ impl Default for QuickActionsState {
     }
 }
 
-fn global_shortcut_supported() -> bool {
-    cfg!(any(
-        target_os = "macos",
-        target_os = "windows",
-        target_os = "linux"
-    ))
+// The global-hotkey backend on Linux only receives X11 events. An XWayland
+// display alone cannot deliver a shortcut while a Wayland app has focus.
+#[cfg(any(target_os = "linux", test))]
+fn x11_desktop(display: &str, session: &str, wayland_display: &str) -> bool {
+    !display.trim().is_empty()
+        && (session.eq_ignore_ascii_case("x11")
+            || (!session.eq_ignore_ascii_case("wayland") && wayland_display.is_empty()))
+}
+
+pub(crate) fn global_shortcut_supported() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        x11_desktop(
+            &std::env::var("DISPLAY").unwrap_or_default(),
+            &std::env::var("XDG_SESSION_TYPE").unwrap_or_default(),
+            &std::env::var("WAYLAND_DISPLAY").unwrap_or_default(),
+        )
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        cfg!(any(target_os = "macos", target_os = "windows"))
+    }
 }
 
 fn settings_snapshot(state: &QuickActionsState) -> GlobalShortcutSettings {
@@ -106,15 +122,23 @@ pub fn setup_quick_actions(app: &App) {
     });
 
     let state = app.state::<QuickActionsState>();
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+    let supported = app
+        .try_state::<tauri_plugin_global_shortcut::GlobalShortcut<tauri::Wry>>()
+        .is_some();
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+    let supported = false;
+    // Keep the stored preference intact when the current desktop cannot
+    // register it. Returning to a supported desktop will use it again.
     let mut settings = GlobalShortcutSettings {
-        supported: global_shortcut_supported(),
-        enabled,
+        supported,
+        enabled: enabled && supported,
         accelerator: accelerator.clone(),
         registered: false,
         error: None,
     };
 
-    if enabled {
+    if settings.enabled {
         match validate_global_shortcut(&accelerator)
             .and_then(|()| register_global_shortcut(app.handle(), &accelerator))
         {
@@ -340,7 +364,12 @@ mod tests {
         assert!(!settings.enabled);
         assert!(!settings.registered);
         assert_eq!(settings.accelerator, DEFAULT_GLOBAL_SHORTCUT);
-        if settings.supported {
+        assert_eq!(settings.supported, global_shortcut_supported());
+        if cfg!(any(
+            target_os = "macos",
+            target_os = "windows",
+            target_os = "linux"
+        )) {
             assert_eq!(validate_global_shortcut(DEFAULT_GLOBAL_SHORTCUT), Ok(()));
         } else {
             assert_eq!(
@@ -348,6 +377,17 @@ mod tests {
                 Err(GlobalShortcutError::UnsupportedPlatform)
             );
         }
+    }
+
+    #[test]
+    fn global_registration_requires_an_x11_session_on_linux() {
+        assert!(x11_desktop(":99", "", ""));
+        assert!(x11_desktop(":0", "x11", ""));
+        assert!(!x11_desktop("", "", ""));
+        assert!(!x11_desktop("", "x11", ""));
+        assert!(!x11_desktop("", "wayland", "wayland-0"));
+        assert!(!x11_desktop(":0", "wayland", "wayland-0"));
+        assert!(!x11_desktop(":1", "", "wayland-1"));
     }
 
     #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]

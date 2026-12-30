@@ -45,13 +45,13 @@ type PlanMutation = (input: {
   planId?: string;
   durationMinutes: number | null;
   clearToNoTarget?: boolean;
-}) => boolean | void;
+}) => boolean | void | Promise<boolean | void>;
 
 type PlanDateMutation = (input: {
   taskId: string;
   date: string;
   planId?: string;
-}) => boolean | void;
+}) => boolean | void | Promise<boolean | void>;
 
 type PlanMoveMutation = (input: {
   taskId: string;
@@ -116,10 +116,6 @@ function formatFullDayLabel(ymd: string, locale: string): string {
   }).format(new Date(y, m - 1, d, 12));
 }
 
-function mutationSucceeded(result: boolean | void): boolean {
-  return result !== false;
-}
-
 function PlanDetailDialog(props: {
   item: WeeklyPlanItem | null;
   todayYmd: string;
@@ -149,6 +145,7 @@ function PlanDetailDialog(props: {
     item ? String(item.plan.plannedDurationMinutes ?? 30) : '',
   );
   const [moveDraft, setMoveDraft] = useState(item ? item.dateYmd : '');
+  const [saving, setSaving] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
 
   if (!item) return null;
@@ -163,94 +160,51 @@ function PlanDetailDialog(props: {
     canAdjustDate &&
     Boolean(onSetPlanDuration || onSkipPlan || onRestorePlan || onMovePlan);
 
-  const saveDuration = () => {
-    if (noTarget) {
-      setValidationError(null);
-      if (
-        onSetPlanDuration &&
-        mutationSucceeded(
-          onSetPlanDuration({
-            taskId: item.task.id,
-            date: item.dateYmd,
-            planId: item.plan.id,
-            durationMinutes: null,
-            clearToNoTarget: true,
-          }),
-        )
-      ) {
+  const apply = async (change: () => ReturnType<PlanMutation>) => {
+    if (saving) return;
+    setSaving(true);
+    setValidationError(null);
+    try {
+      if (await change() === false) {
+        setValidationError(t('error.updatePlan'));
+      } else {
         onClose();
       }
-      return;
+    } finally {
+      setSaving(false);
     }
+  };
 
-    const durationMinutes = Number(draft.trim());
-    if (
-      !Number.isInteger(durationMinutes) ||
-      durationMinutes < 1 ||
-      durationMinutes > 720
+  const target = { taskId: item.task.id, date: item.dateYmd, planId: item.plan.id };
+  const saveDuration = () => {
+    const durationMinutes = noTarget ? null : Number(draft.trim());
+    if (durationMinutes !== null &&
+      (!Number.isInteger(durationMinutes) || durationMinutes < 1 || durationMinutes > 720)
     ) {
       setValidationError(t('task.validation.durationInvalid'));
       return;
     }
-
-    setValidationError(null);
-    if (
-      onSetPlanDuration &&
-      mutationSucceeded(
-        onSetPlanDuration({
-          taskId: item.task.id,
-          date: item.dateYmd,
-          planId: item.plan.id,
-          durationMinutes,
-        }),
-      )
-    ) {
-      onClose();
+    if (onSetPlanDuration) {
+      void apply(() => onSetPlanDuration({ ...target, durationMinutes, clearToNoTarget: noTarget }));
     }
   };
 
-  const restore = () => {
-    if (
-      onRestorePlan &&
-      mutationSucceeded(
-        onRestorePlan({
-          taskId: item.task.id,
-          date: item.dateYmd,
-          planId: item.plan.id,
-        }),
-      )
-    ) {
-      onClose();
-    }
-  };
-
-  const skip = () => {
-    if (
-      onSkipPlan &&
-      mutationSucceeded(onSkipPlan({ taskId: item.task.id, date: item.dateYmd }))
-    ) {
-      onClose();
-    }
-  };
-
-  const move = async () => {
+  const restore = () => onRestorePlan && apply(() => onRestorePlan(target));
+  const skip = () => onSkipPlan && apply(() => onSkipPlan(target));
+  const move = () => {
     if (!onMovePlan || !moveDraft) return;
-    setValidationError(null);
-    const result = await onMovePlan({
+    void apply(() => onMovePlan({
       taskId: item.task.id,
       planId: item.plan.id,
       fromDate: item.plan.date,
       destinationDate: moveDraft,
-    });
-    if (mutationSucceeded(result)) {
-      onClose();
-    }
+    }));
   };
 
   return (
     <Dialog
       open={true}
-      onClose={onClose}
+      onClose={() => { if (!saving) onClose(); }}
       title={item.task.title}
       description={t('schedule.planDate', { date: item.dateYmd })}
       closeLabel={t('common.close')}
@@ -261,6 +215,7 @@ function PlanDetailDialog(props: {
             <Button
               variant="ghost"
               size="sm"
+              disabled={saving}
               onClick={() => {
                 onClose();
                 onOpenTask(item.task.id);
@@ -270,12 +225,12 @@ function PlanDetailDialog(props: {
               {t('schedule.routine')}
             </Button>
           )}
-          <Button variant="secondary" size="sm" onClick={onClose}>
+          <Button variant="secondary" size="sm" disabled={saving} onClick={onClose}>
             {t('common.close')}
           </Button>
         </>
       }>
-      <div className="space-y-4">
+      <div className="space-y-4" inert={saving} aria-busy={saving}>
         <div className="flex flex-wrap items-center gap-1.5">
           <PlanSourceBadge
             source={item.plan.source ?? item.task.source}
@@ -394,14 +349,6 @@ function PlanDetailDialog(props: {
                   </label>
                 </div>
 
-                {validationError && (
-                  <p
-                    className="text-xs text-[var(--status-danger-fg)]"
-                    role="alert">
-                    {validationError}
-                  </p>
-                )}
-
                 <div className="flex flex-wrap gap-2">
                   {item.plan.durationOverrideMinutes != null &&
                     onRestorePlan && (
@@ -443,6 +390,11 @@ function PlanDetailDialog(props: {
               </>
             )}
           </div>
+        )}
+        {validationError && (
+          <p className="text-xs text-[var(--status-danger-fg)]" role="alert">
+            {validationError}
+          </p>
         )}
       </div>
     </Dialog>

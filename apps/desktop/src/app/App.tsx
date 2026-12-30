@@ -1,9 +1,12 @@
-import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
+import { useRestart, type RestartChange } from './restart';
+import { isModalOpen } from '../shared/ui/dialogFocus';
 import { initializeUpdates } from './desktopUpdateStore';
 import { AppSidebar } from './layout/AppSidebar';
 import { WebUpdateBar } from '../features/web/WebUpdateBar';
 import { ErrorBanner } from './layout/ErrorBanner';
+import { UnsavedMemo } from './layout/UnsavedMemo';
 
 import { TodayPage } from './pages/TodayPage';
 import { ManagePage } from './pages/ManagePage';
@@ -25,7 +28,6 @@ import { startOfWeekMonday, toYmd } from '../shared/utils/date';
 import { LocaleContext } from '../i18n/context';
 import { useTimerKeyboardShortcuts } from '../features/task/hooks/useTimerKeyboardShortcuts';
 import { CommandPalette } from '../features/quickActions/CommandPalette';
-import { useCommandPaletteShortcut } from '../features/quickActions/useCommandPaletteShortcut';
 import {
   listenQuickActionsRequested,
   takePendingQuickActionsRequest,
@@ -35,11 +37,30 @@ import { platformRuntime } from '../infrastructure/platform';
 // NOTE: Initializing outside App prevents re-init on every render.
 initNotifier();
 
+function AppShell({ change, children }: { change: RestartChange | null; children: ReactNode }) {
+  const { t } = useContext(LocaleContext);
+  return (
+    <>
+      {change && (
+        <div role="status" className="fixed inset-0 z-[100] flex items-center justify-center bg-[var(--backdrop)] p-4">
+          <p className="rounded-lg bg-[var(--surface-elevated)] p-4 text-sm text-[var(--text-primary)] shadow">
+            {t(`common.restarting.${change}`)}
+          </p>
+        </div>
+      )}
+      <div inert={change !== null} className="app-shell flex w-screen flex-col-reverse overflow-hidden min-[640px]:flex-row bg-[var(--surface-base)] text-[var(--text-primary)]">
+        {children}
+      </div>
+    </>
+  );
+}
+
 export default function App() {
   useTargetReachedTick();
   useReminderTick();
 
   const m = useAppModel();
+  const change = useRestart((state) => state.change);
   const { t } = useContext(LocaleContext);
   const [createRoutineOpen, setCreateRoutineOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
@@ -63,7 +84,7 @@ export default function App() {
   }, []);
 
   const openCommandPalette = useCallback(() => {
-    setCommandPaletteOpen(true);
+    if (!isModalOpen()) setCommandPaletteOpen(true);
   }, []);
 
   const closeCommandPalette = useCallback(() => {
@@ -100,13 +121,6 @@ export default function App() {
     };
   }, [m.hydrated, openCommandPalette]);
 
-  useCommandPaletteShortcut({
-    enabled: m.hydrated,
-    isOpen: commandPaletteOpen,
-    onOpen: openCommandPalette,
-    onClose: closeCommandPalette,
-  });
-
   useTimerKeyboardShortcuts({
     tab: m.tab,
     setTab: m.setTab,
@@ -117,7 +131,7 @@ export default function App() {
     onPauseTimer: m.handleStopTimer,
     onFinishTimer: m.handleFinishTimer,
     t,
-    disabled: commandPaletteOpen || planDialog != null,
+    disabled: Boolean(change) || commandPaletteOpen || planDialog != null,
   });
 
   const scheduleWeekStartYmd = useMemo(() => {
@@ -126,7 +140,7 @@ export default function App() {
 
   if (!m.hydrated) {
     return (
-      <div className="flex h-screen w-screen items-center justify-center bg-[var(--surface-base)] text-xs text-[var(--text-muted)]">
+      <div className="frilday-launch" role="status">
         {t('common.loading')}
       </div>
     );
@@ -136,7 +150,7 @@ export default function App() {
   const hasPausedSession = m.openTimerTaskId != null && m.runningTaskId == null;
 
   return (
-    <div className="app-shell flex w-screen flex-col-reverse overflow-hidden min-[640px]:flex-row bg-[var(--surface-base)] text-[var(--text-primary)]">
+    <AppShell change={change}>
       <ToastHost durationMs={2200} />
 
       <AppSidebar
@@ -149,6 +163,8 @@ export default function App() {
 
       <CommandPalette
         open={commandPaletteOpen}
+        onOpen={openCommandPalette}
+        shortcutEnabled={!change}
         onClose={closeCommandPalette}
         tab={m.tab}
         onNavigate={m.setTab}
@@ -158,6 +174,7 @@ export default function App() {
         taskDayStates={m.taskDayStates}
         runningTaskId={m.runningTaskId}
         openTimerTaskId={m.openTimerTaskId}
+        openSessionId={m.openSessionId}
         activeTimerPhase={m.activeTimerPhase}
         getMemoText={m.getMemoText}
         onSaveMemo={m.handleSaveDailyMemo}
@@ -188,6 +205,7 @@ export default function App() {
         {m.errorMsg && (
           <ErrorBanner message={m.errorMsg} onDismiss={m.clearError} />
         )}
+        <UnsavedMemo onSave={m.handleSaveDailyMemo} />
 
         <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           {m.tab === 'today' && (
@@ -204,6 +222,7 @@ export default function App() {
               runningTaskId={m.runningTaskId}
               openTimerTaskId={m.openTimerTaskId}
               activeTimerTask={m.activeTimerTask}
+              activeTimerDate={m.activeTimerDate}
               activeTimerPlannedMinutes={m.activeTimerPlannedMinutes}
               activeTimerPhase={m.activeTimerPhase}
               getMemoText={m.getMemoText}
@@ -250,6 +269,7 @@ export default function App() {
               onReset={m.handleResetManage}
               createOpen={createRoutineOpen}
               setCreateOpen={setCreateRoutineOpen}
+              saveError={m.errorMsg}
               onCreate={m.handleCreate}
               onUpdateTaskMeta={m.handleUpdateTaskMeta}
               activitySuggestions={m.activitySuggestions}
@@ -331,6 +351,6 @@ export default function App() {
           )}
         </main>
       </div>
-    </div>
+    </AppShell>
   );
 }

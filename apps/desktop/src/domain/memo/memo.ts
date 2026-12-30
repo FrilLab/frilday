@@ -24,7 +24,7 @@ export function upsertDailyMemo(
   );
 
   const next: TaskDailyMemo = {
-    id: `${input.taskId}_${input.date}`,
+    id: memos[index]?.id ?? `${input.taskId}_${input.date}`,
     taskId: input.taskId,
     date: input.date,
     text,

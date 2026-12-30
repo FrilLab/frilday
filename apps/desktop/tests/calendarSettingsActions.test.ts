@@ -169,19 +169,21 @@ test('keeps a local Plan edit made while the calendar reload is reading', async 
     timeEntries: [],
     taskDailyMemos: [],
   };
+  let edit: Promise<boolean> | undefined;
   const load = spyOn(storage, 'loadAppData')
     .mockImplementationOnce(async () => {
-      expect(useFrilDayStore.getState().setPlanDurationOverride({
+      edit = useFrilDayStore.getState().setPlanDurationOverride({
         taskId: routine.id,
         date: plan.date,
         durationMinutes: 45,
-      })).toBe(true);
+      });
       return { ...data, plans: [unavailablePlan] };
     })
     .mockImplementation(async () => ({ ...data, plans: [...persistedPlans] }));
 
   await refreshCalendars();
 
+  expect(await edit).toBe(true);
   expect(load).toHaveBeenCalledTimes(2);
   expect(useFrilDayStore.getState().plans).toEqual([
     unavailablePlan,

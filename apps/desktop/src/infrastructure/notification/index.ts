@@ -1,14 +1,14 @@
 import { invoke } from '@tauri-apps/api/core';
 import { isTauri } from '../tauri/runtime';
 
-export type NotifyPermission = 'granted' | 'denied' | 'prompt' | 'unsupported';
+export type NotifyPermission = 'system' | 'granted' | 'denied' | 'prompt' | 'unsupported';
 
 // Desktop systems do not tell the app whether its notifications are allowed;
 // people change that in the system settings.
 export async function getNotifyPermission(): Promise<NotifyPermission> {
   try {
     if (isTauri()) {
-      return 'granted';
+      return 'system';
     }
     if (typeof window === 'undefined' || !('Notification' in window)) return 'unsupported';
     if (Notification.permission === 'granted' || Notification.permission === 'denied') {
@@ -23,7 +23,7 @@ export async function getNotifyPermission(): Promise<NotifyPermission> {
 export async function requestNotifyPermission(): Promise<NotifyPermission> {
   try {
     if (isTauri()) {
-      return 'granted';
+      return 'system';
     }
 
     if (typeof window === 'undefined' || !('Notification' in window)) {

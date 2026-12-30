@@ -1,3 +1,4 @@
+import { isModalOpen } from '../../shared/ui/dialogFocus';
 import { useEffect } from 'react';
 import {
   detectShortcutPlatform,
@@ -41,10 +42,7 @@ export function useCommandPaletteShortcut(props: {
     const resolvedPlatform = platform ?? detectShortcutPlatform();
 
     const onKeyDown = (event: KeyboardEvent) => {
-      const hasOtherOpenModal =
-        !isOpen &&
-        typeof document !== 'undefined' &&
-        document.querySelector('[role="dialog"][aria-modal="true"]') != null;
+      const hasOtherOpenModal = !isOpen && isModalOpen();
 
       const decision = resolveCommandPaletteShortcutDecision({
         event,

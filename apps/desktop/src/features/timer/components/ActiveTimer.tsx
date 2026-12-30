@@ -223,7 +223,7 @@ function TimerDial(props: {
       </svg>
 
       {children && (
-        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-6 text-center">
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-[min(1.4cqw,4px)] text-center">
           {children}
         </div>
       )}
@@ -298,7 +298,8 @@ export function ActiveTimer(props: ActiveTimerProps) {
   const titleId = `active-timer-title-${props.task.id}`;
   const displayValue = formatTimerClock(view.displaySeconds);
   const prefixedDisplayValue = `${view.displayIsOvertime ? '+' : ''}${displayValue}`;
-  const isLongClock = prefixedDisplayValue.length >= 7;
+  // Keep uncapped hours and the overtime sign inside the inner revolution ring.
+  const clockSize = Math.min(15, 92 / prefixedDisplayValue.length);
 
   const isFinished = view.status === 'finished';
   const isPaused = view.status === 'paused';
@@ -379,7 +380,7 @@ export function ActiveTimer(props: ActiveTimerProps) {
   return (
     <section
       aria-labelledby={titleId}
-      className="flex flex-1 shrink-0 flex-col items-center justify-center px-3 py-2 sm:px-6 sm:py-[clamp(0.75rem,2.5dvh,1.5rem)]">
+      className="active-timer flex flex-1 shrink-0 flex-col items-center justify-center px-3 py-2 sm:px-6 sm:py-[clamp(0.75rem,2.5dvh,1.5rem)]">
       {/* Single stable polite status region for discrete timer state transitions */}
       <div
         className="sr-only"
@@ -389,7 +390,7 @@ export function ActiveTimer(props: ActiveTimerProps) {
         {liveAnnouncement}
       </div>
 
-      <div className="flex w-full max-w-md flex-col items-center gap-2 sm:gap-[clamp(0.625rem,2dvh,1rem)]">
+      <div className="timer-layout flex w-full max-w-md flex-col items-center gap-2 sm:gap-[clamp(0.625rem,2dvh,1rem)]">
         {/* Optional return banner if inspecting another task while a session is open */}
         {props.activeSessionNotice && (
           <div className="flex w-full items-center justify-between gap-2 rounded-md border border-[var(--border-default)] bg-[var(--surface-base)] px-3 py-1.5 text-xs">
@@ -412,7 +413,7 @@ export function ActiveTimer(props: ActiveTimerProps) {
         )}
 
         {/* Active activity name above the timer, centered against the minimize control */}
-        <div className="grid w-full grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-start">
+        <div className="timer-heading grid w-full grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-start">
           <div className="col-start-2 flex min-w-0 flex-col items-center gap-1 text-center">
             <h2
               id={titleId}
@@ -471,28 +472,24 @@ export function ActiveTimer(props: ActiveTimerProps) {
           targetReached={view.targetReached}
           label={dialAriaLabel}
           sizeClassName="size-[clamp(160px,30dvh,268px)] @min-[740px]:size-[clamp(180px,min(100dvh_-_340px,35cqw),344px)]">
-          <span className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+          <span className="text-[min(7cqw,11px)] font-medium uppercase leading-tight tracking-wide text-[var(--text-secondary)]">
             {primaryLabel}
           </span>
           <span
-            className={clsx(
-              'mt-1 tabular-nums font-mono font-semibold leading-none tracking-tight text-[var(--text-primary)]',
-              isLongClock
-                ? 'text-[12cqw]'
-                : 'text-[15cqw]',
-            )}
+            className="whitespace-nowrap tabular-nums font-mono font-semibold leading-none tracking-tight text-[var(--text-primary)]"
+            style={{ fontSize: `${clockSize}cqw` }}
             role="timer"
             aria-live="off"
             aria-label={`${primaryLabel} ${prefixedDisplayValue}`}>
             {prefixedDisplayValue}
           </span>
-          <span className="mt-2 tabular-nums text-xs text-[var(--text-muted)]">
+          <span className="max-w-[49cqw] text-balance tabular-nums text-[clamp(11px,6.6cqw,0.8125rem)] leading-tight text-[var(--text-secondary)]">
             {secondaryLabel}
           </span>
         </TimerDial>
 
         {/* Controls below the timer */}
-        <div className="flex max-w-full flex-wrap items-center justify-center gap-2 sm:flex-col sm:gap-3">
+        <div className="timer-controls flex max-w-full flex-wrap items-center justify-center gap-2 sm:flex-col sm:gap-3">
           <div className="flex flex-wrap items-center justify-center gap-2">
             {isReady && (
               <Button

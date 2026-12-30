@@ -1,5 +1,10 @@
 export const en = {
   web: {
+    offline: {
+      checking: 'Preparing offline access…',
+      ready: 'Ready to open offline on this device.',
+      unavailable: 'Offline setup failed. Save your changes and reopen FrilDay while online.',
+    },
     storage: {
       title: 'Data on this device',
       statusOn: 'Protected from automatic cleanup when storage runs low.',
@@ -20,6 +25,8 @@ export const en = {
       action: 'Bring it back',
     },
     update: {
+      stale: 'Another window changed your data. Reload to see the changes.',
+      refresh: 'Reload',
       ready: 'A new version is ready. Your data and a running timer are kept.',
       applying: 'Updating. FrilDay will reopen in a moment.',
       failed: 'The update did not finish. Nothing was lost.',
@@ -33,6 +40,7 @@ export const en = {
       nothingStored: 'Nothing is stored on this device.',
     },
     error: {
+      cleared: 'Storage was cleared or replaced. Your changes were not saved. Copy any drafts, then reopen FrilDay.',
       conflict: 'FrilDay changed in another window at the same time. Try again.',
       full: 'This device has no room to store the change, so it was not saved. Free up storage and try again.',
       unreadable: 'This version of FrilDay cannot read the stored data. Nothing was deleted. Save a copy, then look for an update or restore a backup.',
@@ -101,6 +109,8 @@ export const en = {
     openMiniTimer: 'Failed to open Mini Timer.',
     action: 'The action failed.',
     setting: 'The setting could not be changed.',
+    webViewUpdate: 'FrilDay needs a newer web engine. Update Safari on macOS, WebView2 on Windows, WebKitGTK on Linux, or your mobile system and browser. Reopen FrilDay without deleting its data.',
+    openStorage: 'FrilDay could not read your saved day. Check disk space and access to the data folder, then try again. Keep the existing data.',
     database: 'The database could not be opened.',
     start: 'FrilDay could not start.',
     backupTooLarge: 'The backup file is too large.',
@@ -108,6 +118,12 @@ export const en = {
     noStorage: 'FrilDay storage is unavailable.',
   },
   common: {
+    saveBeforeRestart: 'Save or clear your quick note and resolve any save errors first.',
+    restarting: {
+      install: 'Installing the update and restarting…',
+      restore: 'Restoring your data…',
+      reload: 'Reopening FrilDay…',
+    },
     loading: 'Loading…',
     todaySections: 'Today sections',
     today: 'Today',
@@ -137,6 +153,8 @@ export const en = {
   },
 
   task: {
+    unsavedMemo: 'Unsaved memo',
+    discardMemo: 'Discard draft',
     noRoutines: 'No routines yet. Create one for something you repeat.',
     plansTodayOne: '{count} plan',
     routineCountOne: '{count} routine',
@@ -591,6 +609,7 @@ export const en = {
     noneToday: 'No reminders scheduled today.',
     noneScheduled: 'No reminders yet.',
     localLimit: 'FrilDay shows local notifications while it is running. After a full quit or OS stop, overdue reminders are marked missed when the app next runs.',
+    permissionSystem: 'Delivery depends on your system’s notification settings for FrilDay and Focus mode.',
     permissionGranted: 'Notifications are allowed.',
     permissionNeeded: 'Local notification permission is not enabled.',
     enableNotifications: 'Enable notifications',
@@ -699,6 +718,7 @@ export const en = {
       finishAction: 'Finish session',
       switchTitle: 'Switch active session?',
       switchAction: 'Switch plan',
+      sessionChanged: 'The active session changed. Go back to choose an action for the current timer.',
     },
     memo: {
       title: 'Quick memo',
@@ -767,6 +787,7 @@ export const en = {
 
   settings: {
     updates: {
+      downloading: 'Downloading and verifying. Cancel to skip installation.',
       title: 'FrilDay updates',
       automatic: 'Check GitHub on startup',
       check: 'Check now',

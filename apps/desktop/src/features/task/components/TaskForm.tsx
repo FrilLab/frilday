@@ -147,7 +147,7 @@ export type CreateTaskInput = Omit<
 export interface TaskFormProps {
   initialTask?: Task;
   suggestions?: readonly ActivitySuggestion[];
-  onCreate?: (input: CreateTaskInput) => void;
+  onCreate?: (input: CreateTaskInput) => void | Promise<boolean>;
   onUpdate?: (input: {
     taskId: string;
     title: string;
@@ -159,9 +159,10 @@ export interface TaskFormProps {
     completionLimit: number | null;
     occurrenceLimit: number | null;
     customDays: DayOfWeek[];
-  }) => boolean;
+  }) => boolean | Promise<boolean>;
   onCancel?: () => void;
   onSuccess?: () => void;
+  saveError?: string;
 }
 
 export function TaskForm({
@@ -171,6 +172,7 @@ export function TaskForm({
   onUpdate,
   onCancel,
   onSuccess,
+  saveError,
 }: TaskFormProps) {
   const { t } = useContext(LocaleContext);
   const isEditing = Boolean(initialTask);
@@ -194,7 +196,7 @@ export function TaskForm({
     handleSubmit,
     setValue,
     reset,
-    formState: { errors, isSubmitting, isValid },
+    formState: { errors, isSubmitting, isValid, submitCount },
   } = useForm<CreateTaskFormValues, unknown, CreateTaskFormOutput>({
     resolver: zodResolver(schema),
     defaultValues: initialTask
@@ -254,13 +256,13 @@ export function TaskForm({
     setValue('customDays', next, { shouldValidate: true, shouldDirty: true });
   };
 
-  const submit = handleSubmit((data) => {
+  const submit = handleSubmit(async (data) => {
     const resolvedDuration = data.noTargetDuration
       ? null
       : data.durationMinutes;
 
     if (initialTask && onUpdate) {
-      const saved = onUpdate({
+      const saved = await onUpdate({
         taskId: initialTask.id,
         title: data.title,
         description: data.description,
@@ -285,7 +287,7 @@ export function TaskForm({
         scheduledMinute: parseTimeOfDay(scheduledTime),
         customDays: data.category === 'custom' ? data.customDays : undefined,
       };
-      onCreate(payload);
+      if (await onCreate(payload) === false) return;
       reset({
         title: '',
         description: '',
@@ -303,7 +305,7 @@ export function TaskForm({
   });
 
   return (
-    <form onSubmit={submit} className="space-y-3.5">
+    <form onSubmit={submit} className="space-y-3.5" inert={isSubmitting} aria-busy={isSubmitting}>
       <div>
         <label
           htmlFor="routine-title"
@@ -420,10 +422,10 @@ export function TaskForm({
         </div>
 
         <div>
-          <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
+          <label htmlFor="routine-recurrence" className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
             {t('task.recurrence')}
           </label>
-          <Select {...register('category')}>
+          <Select id="routine-recurrence" {...register('category')}>
             <option value="weekday">{t('task.addScheduleWeekday')}</option>
             <option value="weekend">{t('task.addScheduleWeekend')}</option>
             <option value="daily">{t('task.addScheduleDaily')}</option>
@@ -463,10 +465,10 @@ export function TaskForm({
       )}
 
       <div>
-        <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
+        <label htmlFor="routine-description" className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
           {t('task.description')}
         </label>
-        <Textarea
+        <Textarea id="routine-description"
           {...register('description')}
           rows={2}
           placeholder={t('task.descriptionPlaceholder')}
@@ -491,10 +493,10 @@ export function TaskForm({
         {showAdvanced && (
           <div className="mt-3 grid gap-3 sm:grid-cols-3">
             <div>
-              <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
+              <label htmlFor="routine-start-date" className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
                 {t('task.startDate')}
               </label>
-              <Input
+              <Input id="routine-start-date"
                 type="date"
                 {...register('startYmd')}
                 className="tabular-nums"
@@ -510,10 +512,10 @@ export function TaskForm({
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
+              <label htmlFor="routine-completion-limit" className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
                 {t('task.autoArchiveAfter')}
               </label>
-              <Input
+              <Input id="routine-completion-limit"
                 type="number"
                 min={1}
                 step={1}
@@ -532,10 +534,10 @@ export function TaskForm({
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
+              <label htmlFor="routine-occurrence-limit" className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
                 {t('task.repeatCount')}
               </label>
-              <Input
+              <Input id="routine-occurrence-limit"
                 type="number"
                 min={1}
                 step={1}
@@ -556,6 +558,9 @@ export function TaskForm({
         )}
       </div>
 
+      {submitCount > 0 && saveError && (
+        <p role="alert" className="text-xs text-[var(--status-danger-fg)]">{saveError}</p>
+      )}
       {/* Stays in view while the fields scroll, as on a phone. */}
       <div className="sticky bottom-0 -mx-4 -mb-3.5 flex items-center justify-end gap-2 border-t border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-4 py-2.5">
         {onCancel && (

@@ -228,6 +228,67 @@
   }
 }
 
+.app-toast {
+  right: calc(1rem + env(safe-area-inset-right));
+  bottom: calc(1rem + env(safe-area-inset-bottom));
+  max-width: min(420px, calc(100vw - 2rem - env(safe-area-inset-left) - env(safe-area-inset-right)));
+}
+
+@media (max-width: 639px) {
+  .app-toast {
+    bottom: calc(4.5rem + env(safe-area-inset-bottom));
+  }
+}
+
+/* Keep the clock and controls together when a phone turns sideways. */
+@media (max-height: 499px) and (min-width: 480px) {
+  .active-timer {
+    padding: 0.25rem 0.5rem;
+  }
+
+  .timer-layout {
+    grid-auto-flow: row dense;
+    display: grid;
+    grid-template-columns: min(38%, 43dvh, 180px) minmax(0, 1fr);
+    max-width: 540px;
+    gap: 0.25rem 0.5rem;
+    justify-items: center;
+  }
+
+  .timer-layout > * {
+    grid-column: 1 / -1;
+  }
+
+  .timer-layout > [data-timer-dial] {
+    grid-column: 1;
+    grid-row: span 2;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1;
+  }
+
+  .timer-layout > .timer-heading {
+    grid-column: 2;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+
+  .timer-heading > div {
+    grid-column-start: 1;
+  }
+
+  .timer-layout > .timer-controls {
+    grid-column: 2;
+    flex-direction: row;
+    gap: 0.25rem;
+  }
+
+  .app-toast {
+    top: calc(0.25rem + env(safe-area-inset-top));
+    bottom: auto;
+  }
+}
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
@@ -255,6 +316,35 @@
   background-color: var(--scrollbar-thumb-hover);
 }
 
+/* Also used by the static page while the WebView is starting. */
+.frilday-launch {
+  display: grid;
+  height: 100%;
+  overflow: auto;
+  place-content: safe center;
+  justify-items: center;
+  gap: 0.75rem;
+  padding: 1.25rem;
+  background: var(--surface-base);
+  color: var(--text-primary);
+  text-align: center;
+  font-weight: 600;
+}
+
+.frilday-launch::before {
+  content: '';
+  width: clamp(36px, 14vmin, 64px);
+  aspect-ratio: 1;
+  background: center / contain no-repeat url('../../src-tauri/icons/128x128.png');
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .frilday-launch {
+    background: #111113;
+    color: #fafafa;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -262,6 +352,8 @@
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     scroll-behavior: auto !important;
-    transition-duration: 0.01ms !important;
+    /* A positive duration on every element starts transitions even for
+       font-size, briefly showing the previous size when a clock gains digits. */
+    transition: none !important;
   }
 }

@@ -153,7 +153,17 @@ pub struct DesktopSessionMutationOutput {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ExpectedOpenSession {
+    pub session_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DesktopStartSessionRequest {
+    /// An explicit empty expectation means the person saw an idle timer.
+    /// Older clients omit the field.
+    #[serde(default)]
+    pub expected_open: Option<ExpectedOpenSession>,
     pub session_id: String,
     pub task_id: String,
     #[serde(default)]
@@ -165,6 +175,8 @@ pub struct DesktopStartSessionRequest {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopSessionControlRequest {
+    #[serde(default)]
+    pub session_id: Option<String>,
     #[serde(default)]
     pub task_id: Option<String>,
     #[serde(default)]
@@ -212,6 +224,9 @@ fn sessions_to_records(
                 .map(|entry| entry.started_at.clone())
                 .unwrap_or_else(|| now_iso.to_owned());
             let ended_at = session.ended_at().map(|_| {
+                if session.accumulated_millis() == 0 {
+                    return started_at.clone();
+                }
                 prev.and_then(|entry| entry.ended_at.clone())
                     .unwrap_or_else(|| now_iso.to_owned())
             });
@@ -423,7 +438,13 @@ pub fn start(
     let date = LocalDate::parse(&request.date_ymd).map_err(|error| error.to_string())?;
     let routine_id = RoutineId::new(request.task_id.clone()).map_err(|error| error.to_string())?;
     let sessions = load_sessions(&data)?;
-    let same = open_session(&sessions).filter(|open| open.routine_id() == Some(&routine_id));
+    let open = open_session(&sessions);
+    if let Some(expected) = &request.expected_open {
+        if expected.session_id.as_deref() != open.map(|session| session.id().as_str()) {
+            return unchanged(data, now_millis);
+        }
+    }
+    let same = open.filter(|open| open.routine_id() == Some(&routine_id));
     if same.is_some_and(Session::is_running) {
         return unchanged(data, now_millis);
     }
@@ -483,9 +504,13 @@ pub fn control(
         .cloned()
         .ok_or("Open session has no associated routine")?;
     let applies = request
-        .task_id
+        .session_id
         .as_deref()
-        .is_none_or(|expected| expected == routine_id.as_str())
+        .is_none_or(|id| id == open.id().as_str())
+        && request
+            .task_id
+            .as_deref()
+            .is_none_or(|expected| expected == routine_id.as_str())
         && match action {
             SessionAction::Pause => open.is_running(),
             SessionAction::Resume => open.is_paused(),
@@ -497,6 +522,13 @@ pub fn control(
     let date = match request.date_ymd.as_deref() {
         Some(value) => LocalDate::parse(value).map_err(|error| error.to_string())?,
         None => open.date(),
+    };
+    // Travelling west can move the local date backwards while UTC advances.
+    // Exact session identity still anchors the ledger to the original day.
+    let date = if request.session_id.is_some() {
+        open.date()
+    } else {
+        date
     };
     let next = match action {
         SessionAction::Pause => pause_session_for_routine(&sessions, &routine_id, date, now),

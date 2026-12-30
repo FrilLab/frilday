@@ -3,6 +3,7 @@ import {
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -50,9 +51,12 @@ import {
   isSubmitShortcutEvent,
   type ShortcutPlatform,
 } from './shortcuts';
+import { useCommandPaletteShortcut } from './useCommandPaletteShortcut';
 
 export interface CommandPaletteProps {
   open: boolean;
+  onOpen: () => void;
+  shortcutEnabled: boolean;
   onClose: () => void;
   tab: Tab;
   onNavigate: (tab: Tab) => void;
@@ -62,9 +66,10 @@ export interface CommandPaletteProps {
   taskDayStates: ReadonlyMap<string, TaskDayState>;
   runningTaskId: string | null;
   openTimerTaskId: string | null;
+  openSessionId: string | null;
   activeTimerPhase: ActiveTimerPhase;
   getMemoText: (taskId: string, date: string) => string;
-  onSaveMemo: (input: { taskId: string; date: string; text: string }) => void;
+  onSaveMemo: (input: { taskId: string; date: string; text: string }) => void | Promise<boolean>;
   onStartTimer: (task: Task, options?: { skipSwitchConfirm?: boolean }) => void;
   onPauseTimer: (task: Task) => void;
   onResumeTimer: (task: Task) => void;
@@ -76,7 +81,7 @@ export interface CommandPaletteProps {
 
 type PaletteMode =
   | { kind: 'search' }
-  | { kind: 'confirm'; confirmation: CommandConfirmation; action: CommandAction }
+  | { kind: 'confirm'; confirmation: CommandConfirmation; action: CommandAction; sessionId: string | null }
   | ({ kind: 'memo' } & QuickMemoSession);
 
 const GROUP_LABEL_KEYS: Record<CommandGroup, string> = {
@@ -117,11 +122,13 @@ function CommandIcon({ action }: { action: CommandAction }) {
   }
 }
 
+type DismissInterceptor = (back: boolean) => boolean;
+
 interface CommandPaletteContentProps
-  extends Omit<CommandPaletteProps, 'open'> {
+  extends Omit<CommandPaletteProps, 'open' | 'onOpen' | 'shortcutEnabled'> {
   searchInputRef: RefObject<HTMLInputElement | null>;
   resolvedPlatform: ShortcutPlatform;
-  escapeInterceptorRef: RefObject<(() => boolean) | null>;
+  interceptDismissRef: RefObject<DismissInterceptor | null>;
 }
 
 function CommandPaletteContent(props: CommandPaletteContentProps) {
@@ -135,6 +142,7 @@ function CommandPaletteContent(props: CommandPaletteContentProps) {
     taskDayStates,
     runningTaskId,
     openTimerTaskId,
+    openSessionId,
     activeTimerPhase,
     getMemoText,
     onSaveMemo,
@@ -146,7 +154,7 @@ function CommandPaletteContent(props: CommandPaletteContentProps) {
     miniTimerAvailable,
     searchInputRef,
     resolvedPlatform,
-    escapeInterceptorRef,
+    interceptDismissRef,
   } = props;
 
   const { t } = useContext(LocaleContext);
@@ -159,19 +167,31 @@ function CommandPaletteContent(props: CommandPaletteContentProps) {
   const [mode, setMode] = useState<PaletteMode>({ kind: 'search' });
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const [savingMemo, setSavingMemo] = useState(false);
+  const [memoFailed, setMemoFailed] = useState(false);
 
-  useEffect(() => {
-    escapeInterceptorRef.current = () => {
-      if (mode.kind !== 'search') {
+  const canLeaveMemo = useCallback(() => {
+    if (mode.kind !== 'memo') return true;
+    if (savingMemo) return false;
+    return mode.draft === getMemoText(mode.taskId, mode.date)
+      || window.confirm(t('common.confirmDiscard'));
+  }, [getMemoText, mode, savingMemo, t]);
+
+  // Escape returns to the results. The backdrop, close button and keyboard
+  // toggle dismiss the entire palette. All exits share the same draft guard.
+  useLayoutEffect(() => {
+    interceptDismissRef.current = (back) => {
+      if (!canLeaveMemo()) return true;
+      if (back && mode.kind !== 'search') {
         setMode({ kind: 'search' });
         return true;
       }
       return false;
     };
     return () => {
-      escapeInterceptorRef.current = null;
+      interceptDismissRef.current = null;
     };
-  }, [escapeInterceptorRef, mode.kind]);
+  }, [interceptDismissRef, mode.kind, canLeaveMemo]);
 
   const optionRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
   const cancelConfirmRef = useRef<HTMLButtonElement>(null);
@@ -310,6 +330,7 @@ function CommandPaletteContent(props: CommandPaletteContentProps) {
           return;
         }
         case 'open-quick-memo': {
+          setMemoFailed(false);
           setMode({
             kind: 'memo',
             ...createQuickMemoSession({
@@ -349,12 +370,13 @@ function CommandPaletteContent(props: CommandPaletteContentProps) {
           kind: 'confirm',
           confirmation: item.confirmation,
           action: item.action,
+          sessionId: openSessionId,
         });
         return;
       }
       runAction(item.action, false);
     },
-    [runAction, setMode],
+    [runAction, setMode, openSessionId],
   );
 
   const handleSearchKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
@@ -380,6 +402,7 @@ function CommandPaletteContent(props: CommandPaletteContentProps) {
 
   if (mode.kind === 'confirm') {
     const { confirmation } = mode;
+    const changed = mode.sessionId !== openSessionId;
     const isFinish = confirmation.kind === 'finish-session';
     const titleText = isFinish
       ? t('commandPalette.confirm.finishTitle')
@@ -413,7 +436,7 @@ function CommandPaletteContent(props: CommandPaletteContentProps) {
             <p
               id={confirmDescriptionId}
               className="whitespace-pre-line text-xs leading-relaxed text-[var(--text-secondary)]">
-              {bodyText}
+              {changed ? t('commandPalette.confirm.sessionChanged') : bodyText}
             </p>
           </div>
         </div>
@@ -429,6 +452,7 @@ function CommandPaletteContent(props: CommandPaletteContentProps) {
           <Button
             variant="primary"
             size="sm"
+            disabled={changed}
             onClick={() => runAction(mode.action, true)}>
             {confirmLabel}
           </Button>
@@ -438,26 +462,34 @@ function CommandPaletteContent(props: CommandPaletteContentProps) {
   }
 
   if (mode.kind === 'memo') {
-    const capturedTask = findTaskById(mode.taskId);
+    // Never transfer an open draft to a different plan when its target disappears.
+    const selectedTask = findTaskById(mode.taskId);
     const memoTargets =
-      capturedTask &&
-      !model.memoTargets.some((target) => target.id === capturedTask.id)
-        ? [capturedTask, ...model.memoTargets]
+      selectedTask &&
+      !model.memoTargets.some((target) => target.id === selectedTask.id)
+        ? [selectedTask, ...model.memoTargets]
         : model.memoTargets;
-    const selectedTask = capturedTask ?? memoTargets[0] ?? null;
-    const effectiveTaskId = selectedTask?.id ?? mode.taskId;
+    const backToActions = () => {
+      if (canLeaveMemo()) setMode({ kind: 'search' });
+    };
     const capturedDate = mode.date;
     const saveShortcutLabel =
       resolvedPlatform === 'macos' ? '⌘↵' : 'Ctrl+Enter';
 
-    const saveMemoAndClose = () => {
-      if (!selectedTask) return;
-      onSaveMemo({
-        taskId: effectiveTaskId,
-        date: capturedDate,
-        text: mode.draft,
-      });
-      onClose();
+    const saveMemoAndClose = async () => {
+      if (!selectedTask || savingMemo) return;
+      setSavingMemo(true);
+      try {
+        const saved = await onSaveMemo({
+          taskId: mode.taskId,
+          date: capturedDate,
+          text: mode.draft,
+        });
+        setMemoFailed(saved === false);
+        if (saved !== false) onClose();
+      } finally {
+        setSavingMemo(false);
+      }
     };
 
     return (
@@ -467,7 +499,7 @@ function CommandPaletteContent(props: CommandPaletteContentProps) {
             <Button
               variant="ghost"
               size="xs"
-              onClick={() => setMode({ kind: 'search' })}
+              onClick={backToActions}
               aria-label={t('commandPalette.backToCommands')}>
               <ArrowLeft size={13} aria-hidden="true" />
               {t('commandPalette.back')}
@@ -481,7 +513,7 @@ function CommandPaletteContent(props: CommandPaletteContentProps) {
           </span>
         </div>
 
-        {memoTargets.length > 1 ? (
+        {selectedTask && memoTargets.length > 1 ? (
           <div className="space-y-1">
             <label
               htmlFor={memoSelectId}
@@ -490,9 +522,12 @@ function CommandPaletteContent(props: CommandPaletteContentProps) {
             </label>
             <Select
               id={memoSelectId}
-              value={effectiveTaskId}
+              value={mode.taskId}
+              disabled={savingMemo}
               onChange={(event) => {
                 const nextTaskId = event.target.value;
+                if (nextTaskId === mode.taskId || !canLeaveMemo()) return;
+                setMemoFailed(false);
                 setMode({
                   kind: 'memo',
                   ...switchQuickMemoTarget(mode, nextTaskId, getMemoText),
@@ -524,12 +559,11 @@ function CommandPaletteContent(props: CommandPaletteContentProps) {
             id={memoTextareaId}
             rows={3}
             value={mode.draft}
+            readOnly={savingMemo}
             placeholder={t('task.memoPlaceholder')}
             onChange={(event) =>
               setMode({
-                kind: 'memo',
-                taskId: effectiveTaskId,
-                date: capturedDate,
+                ...mode,
                 draft: event.target.value,
               })
             }
@@ -544,19 +578,20 @@ function CommandPaletteContent(props: CommandPaletteContentProps) {
           <p className="text-[11px] text-[var(--text-muted)]">
             {t('commandPalette.memo.hint', { shortcut: saveShortcutLabel })}
           </p>
+          {(memoFailed || !selectedTask) && <p role="alert" className="text-xs text-[var(--status-danger-fg)]">{t('error.saveMemo')}</p>}
         </div>
 
         <div className="flex items-center justify-end gap-2 border-t border-[var(--border-subtle)] pt-3">
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => setMode({ kind: 'search' })}>
+            onClick={backToActions}>
             {t('common.cancel')}
           </Button>
           <Button
             variant="primary"
             size="sm"
-            disabled={!selectedTask}
+            disabled={!selectedTask || savingMemo}
             onClick={saveMemoAndClose}>
             {t('common.save')}
           </Button>
@@ -745,17 +780,29 @@ function CommandPaletteContent(props: CommandPaletteContentProps) {
 }
 
 export function CommandPalette(props: CommandPaletteProps) {
-  const { open, onClose, platform, ...rest } = props;
+  const { open, onOpen, onClose, shortcutEnabled, platform, ...rest } = props;
   const { t } = useContext(LocaleContext);
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const escapeInterceptorRef = useRef<(() => boolean) | null>(null);
+  const interceptDismissRef = useRef<DismissInterceptor | null>(null);
   const resolvedPlatform = useMemo(
     () => platform ?? detectShortcutPlatform(),
     [platform],
   );
 
+  const requestClose = useCallback(() => {
+    if (!interceptDismissRef.current?.(false)) onClose();
+  }, [onClose]);
+
+  useCommandPaletteShortcut({
+    enabled: shortcutEnabled,
+    isOpen: open,
+    onOpen,
+    onClose: requestClose,
+    platform: resolvedPlatform,
+  });
+
   const handleEscapeKeyDown = useCallback((event: KeyboardEvent) => {
-    if (escapeInterceptorRef.current?.()) {
+    if (interceptDismissRef.current?.(true)) {
       event.preventDefault();
     }
   }, []);
@@ -763,11 +810,11 @@ export function CommandPalette(props: CommandPaletteProps) {
   return (
     <Dialog
       open={open}
-      onClose={onClose}
+      onClose={requestClose}
       title={t('commandPalette.title')}
       closeLabel={t('common.close')}
       maxWidthClassName="max-w-lg"
-      bodyClassName="!p-0 overflow-hidden"
+      bodyClassName="!p-0 overflow-x-hidden"
       initialFocusRef={searchInputRef}
       onEscapeKeyDown={handleEscapeKeyDown}>
       {open && (
@@ -776,7 +823,7 @@ export function CommandPalette(props: CommandPaletteProps) {
           onClose={onClose}
           searchInputRef={searchInputRef}
           resolvedPlatform={resolvedPlatform}
-          escapeInterceptorRef={escapeInterceptorRef}
+          interceptDismissRef={interceptDismissRef}
         />
       )}
     </Dialog>

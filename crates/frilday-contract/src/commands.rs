@@ -1538,6 +1538,10 @@ pub fn validate_task_record(record: &TaskRecord) -> Result<(), String> {
 
 /// Check a stored Plan with the same mapping the commands use.
 pub fn validate_plan_record(record: &PlanRecord) -> Result<(), String> {
+    plan_from_record(record).map(|_| ())
+}
+
+pub(crate) fn plan_from_record(record: &PlanRecord) -> Result<Plan, String> {
     plan_from_input(&PlanInput {
         id: record.id.clone(),
         routine_id: record.routine_id.clone(),
@@ -1557,7 +1561,6 @@ pub fn validate_plan_record(record: &PlanRecord) -> Result<(), String> {
             availability: record.source.availability.clone(),
         }),
     })
-    .map(|_| ())
 }
 
 fn routine_id_from_task(task_id: &str) -> Result<RoutineId, String> {
@@ -1781,6 +1784,9 @@ fn sessions_to_outputs(
                 .map(|input| input.started_at.clone())
                 .unwrap_or_else(|| now_iso.to_owned());
             let ended_at = session.ended_at().map(|_| {
+                if session.accumulated_millis() == 0 {
+                    return started_at.clone();
+                }
                 input
                     .and_then(|input| input.ended_at.clone())
                     .unwrap_or_else(|| now_iso.to_owned())

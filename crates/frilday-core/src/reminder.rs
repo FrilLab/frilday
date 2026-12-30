@@ -3,6 +3,7 @@ use std::{collections::BTreeSet, fmt};
 use crate::{
     date::{LocalDate, Weekday},
     ids::ReminderId,
+    plan::Plan,
     time::Timestamp,
 };
 
@@ -74,6 +75,40 @@ pub struct ReminderScheduleInput {
 }
 
 impl ReminderSchedule {
+    /// Reschedule the plan's own one-time reminder on its execution date.
+    /// Reopening an editor must never create an alarm for an elapsed minute.
+    pub fn upcoming_plan(
+        id: ReminderId,
+        plan: &Plan,
+        label: Option<String>,
+        clock: ReminderClock,
+    ) -> Result<Option<Self>, ReminderError> {
+        if clock.minute_of_day >= 24 * 60 {
+            return Err(ReminderError::InvalidTime);
+        }
+        let Some(minute_of_day) = plan.scheduled_minute() else {
+            return Ok(None);
+        };
+        let start_date = plan.effective_date();
+        if !plan.is_executable() || (start_date, minute_of_day) <= (clock.date, clock.minute_of_day)
+        {
+            return Ok(None);
+        }
+        Self::new(ReminderScheduleInput {
+            id,
+            target_kind: ReminderTargetKind::Plan,
+            target_id: Some(plan.id().to_string()),
+            label: plan.title().map(str::to_owned).or(label),
+            start_date,
+            minute_of_day,
+            rule: ReminderRule::Once,
+            enabled: true,
+            created_at: clock.now,
+            updated_at: clock.now,
+        })
+        .map(Some)
+    }
+
     pub fn new(input: ReminderScheduleInput) -> Result<Self, ReminderError> {
         if input.minute_of_day >= 24 * 60 {
             return Err(ReminderError::InvalidTime);

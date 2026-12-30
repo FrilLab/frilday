@@ -46,3 +46,9 @@ export function restoreDialogFocus(
     mainRegion.focus();
   }
 }
+
+/** Native actions and keyboard shortcuts must not unmount an open editor. */
+export function isModalOpen(): boolean {
+  return typeof document !== 'undefined' &&
+    document.querySelector('[role="dialog"][aria-modal="true"], .app-shell[inert]') != null;
+}

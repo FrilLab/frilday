@@ -13,6 +13,11 @@ export const MINI_TIMER_ALWAYS_ON_TOP_KEY = 'settings.desktop.miniTimerAlwaysOnT
 export const CLOSE_TO_TRAY_KEY = 'settings.desktop.closeToTray';
 export const TRAY_SHOW_ACTIVITY_TITLE_KEY = 'settings.desktop.trayShowActivityTitle';
 
+export async function retryDesktopStartup(): Promise<void> {
+  if (isTauri() && await invoke<boolean>('desktop_retry_startup').catch(() => false)) return;
+  window.location.reload();
+}
+
 export type DesktopSessionStatus = 'idle' | 'running' | 'paused' | 'overtime';
 export type DesktopSessionPhase = 'ready' | 'running' | 'paused';
 
@@ -241,6 +246,7 @@ export async function getDesktopSessionSnapshot(): Promise<DesktopSessionSnapsho
 }
 
 export async function startDesktopSession(input: {
+  expectedSessionId: string | null;
   sessionId: string;
   taskId: string;
   planId?: string | null;
@@ -252,6 +258,7 @@ export async function startDesktopSession(input: {
   }
   return invokeBackend<DesktopSessionMutationOutput>('desktop_session_start', {
     request: {
+      expectedOpen: { sessionId: input.expectedSessionId },
       sessionId: input.sessionId,
       taskId: input.taskId,
       planId: input.planId ?? null,
@@ -261,56 +268,24 @@ export async function startDesktopSession(input: {
   });
 }
 
-export async function pauseDesktopSession(input?: {
+type SessionControl = {
+  sessionId: string;
   taskId?: string;
   dateYmd?: string;
   timestampIso?: string;
-}): Promise<DesktopSessionMutationOutput> {
-  if (!hasBackend()) {
-    throw new Error(message('error.noStorage'));
-  }
-  return invokeBackend<DesktopSessionMutationOutput>('desktop_session_pause', {
-    request: {
-      taskId: input?.taskId ?? null,
-      dateYmd: input?.dateYmd ?? null,
-      timestampIso: input?.timestampIso ?? null,
-    },
-  });
+};
+
+async function controlSession(
+  action: 'pause' | 'resume' | 'finish',
+  request: SessionControl,
+): Promise<DesktopSessionMutationOutput> {
+  if (!hasBackend()) throw new Error(message('error.noStorage'));
+  return invokeBackend<DesktopSessionMutationOutput>(`desktop_session_${action}`, { request });
 }
 
-export async function resumeDesktopSession(input?: {
-  taskId?: string;
-  dateYmd?: string;
-  timestampIso?: string;
-}): Promise<DesktopSessionMutationOutput> {
-  if (!hasBackend()) {
-    throw new Error(message('error.noStorage'));
-  }
-  return invokeBackend<DesktopSessionMutationOutput>('desktop_session_resume', {
-    request: {
-      taskId: input?.taskId ?? null,
-      dateYmd: input?.dateYmd ?? null,
-      timestampIso: input?.timestampIso ?? null,
-    },
-  });
-}
-
-export async function finishDesktopSession(input?: {
-  taskId?: string;
-  dateYmd?: string;
-  timestampIso?: string;
-}): Promise<DesktopSessionMutationOutput> {
-  if (!hasBackend()) {
-    throw new Error(message('error.noStorage'));
-  }
-  return invokeBackend<DesktopSessionMutationOutput>('desktop_session_finish', {
-    request: {
-      taskId: input?.taskId ?? null,
-      dateYmd: input?.dateYmd ?? null,
-      timestampIso: input?.timestampIso ?? null,
-    },
-  });
-}
+export const pauseDesktopSession = (request: SessionControl) => controlSession('pause', request);
+export const resumeDesktopSession = (request: SessionControl) => controlSession('resume', request);
+export const finishDesktopSession = (request: SessionControl) => controlSession('finish', request);
 
 export async function shortenDesktopSession(input: {
   sessionId: string;

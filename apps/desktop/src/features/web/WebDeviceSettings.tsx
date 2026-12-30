@@ -1,5 +1,7 @@
 import { useContext, useEffect, useState } from 'react';
+import { beforeRestart } from '../../app/restart';
 import { LocaleContext } from '../../i18n/context';
+import { useOffline } from '../../infrastructure/web/start';
 import {
   getDeviceStorage,
   hasDataBeforeRestore,
@@ -11,6 +13,7 @@ import { Button } from '../../shared/ui';
 
 export function WebDeviceSettings() {
   const { t } = useContext(LocaleContext);
+  const offline = useOffline((s) => s.status);
   const [storage, setStorage] = useState<DeviceStorage | null>(null);
   const [canUndo, setCanUndo] = useState(false);
   const [declined, setDeclined] = useState(false);
@@ -37,8 +40,10 @@ export function WebDeviceSettings() {
 
   const onUndo = async () => {
     try {
-      await undoRestore();
-      window.location.reload();
+      await beforeRestart('restore', async () => {
+        await undoRestore();
+        window.location.reload();
+      });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     }
@@ -51,6 +56,7 @@ export function WebDeviceSettings() {
           <h3 className="text-sm font-medium text-[var(--text-primary)]">
             {t('web.storage.title')}
           </h3>
+          {offline !== 'unavailable' && <p>{t(`web.offline.${offline}`)}</p>}
           {storage && (
             <p className="font-medium text-[var(--text-primary)]">
               {t(storage.persisted ? 'web.storage.statusOn' : 'web.storage.statusOff')}

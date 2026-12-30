@@ -17,8 +17,16 @@ fn the_shared_day_ends_in_the_shared_state() {
     let day: Value = serde_json::from_str(DAY).unwrap();
     let mut vault = Vault::open(None).unwrap();
     for (index, step) in day["steps"].as_array().unwrap().iter().enumerate() {
-        let result = call(&mut vault, &step["command"], &step["args"]);
         let refused = step["refused"] == json!(true);
+        let before = refused.then(|| vault.snapshot().unwrap());
+        let result = call(&mut vault, &step["command"], &step["args"]);
+        if let Some(before) = before {
+            assert_eq!(
+                vault.snapshot().unwrap(),
+                before,
+                "partial write at step {index}"
+            );
+        }
         assert_eq!(result.is_err(), refused, "step {index}: {step} {result:?}");
         if let Some(expected) = step.get("result") {
             assert_eq!(result.as_ref(), Ok(expected), "step {index}: {step}");

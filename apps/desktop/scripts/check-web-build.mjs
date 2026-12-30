@@ -33,6 +33,8 @@ const required = [
   'sw.js',
   '_headers',
   'icon-180.png',
+  'apple-touch-icon.png',
+  'apple-touch-icon-precomposed.png',
   'icon-192.png',
   'icon-512.png',
   'icon-maskable-512.png',
@@ -75,6 +77,12 @@ check(png('icon-180.png').size === '180x180', 'icon-180.png is not 180x180');
 check(png('icon-180.png').opaque, 'icon-180.png is transparent, which iOS fills with black');
 
 const html = read('index.html');
+check(/<link[^>]*rel="apple-touch-icon"[^>]*href="\.\/apple-touch-icon\.png"/.test(html),
+  'iOS Home Screen icon must point to the packaged touch icon');
+for (const name of ['apple-touch-icon.png', 'apple-touch-icon-precomposed.png']) {
+  check(readFileSync(join(web, name)).equals(readFileSync(join(web, 'icon-180.png'))),
+    `${name} differs from the opaque 180px icon`);
+}
 for (const text of ['viewport-fit=cover', 'apple-touch-icon', 'apple-mobile-web-app-capable', 'manifest.webmanifest']) {
   check(html.includes(text), `index.html has no ${text}`);
 }

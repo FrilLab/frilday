@@ -282,7 +282,14 @@ impl Session {
         self.ensure_transition_time(ended_at)?;
         self.accumulate_active_time_until(ended_at)?;
         self.paused_at = None;
-        self.ended_at = Some(ended_at);
+        // A pause in the same millisecond as start may leave no active time.
+        // A zero-duration record must also have equal endpoints so older
+        // readers do not interpret the entire pause as a legacy work period.
+        self.ended_at = Some(if self.accumulated_millis == 0 {
+            self.started_at
+        } else {
+            ended_at
+        });
         Ok(self.actual_duration_at(ended_at))
     }
 

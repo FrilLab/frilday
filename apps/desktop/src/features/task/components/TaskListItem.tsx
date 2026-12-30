@@ -1,4 +1,4 @@
-import { useContext, useState } from 'react';
+import { useContext, useRef, useState } from 'react';
 import type {
   Completion,
   DayOfWeek,
@@ -36,26 +36,26 @@ interface TaskListItemProps {
   variant: 'today' | 'manage';
   memoText?: string;
   onSelectTask?: (task: Task) => void;
-  onToggleToday: (task: Task) => void;
+  onToggleToday: (task: Task) => void | Promise<boolean>;
   onSetPlanDuration?: (input: {
     taskId: string;
     date: string;
     planId?: string;
     durationMinutes: number | null;
     clearToNoTarget?: boolean;
-  }) => void;
-  onSkipPlan?: (input: { taskId: string; date: string }) => void;
+  }) => void | Promise<boolean>;
+  onSkipPlan?: (input: { taskId: string; date: string }) => void | Promise<boolean>;
   onRestorePlan?: (input: {
     taskId: string;
     date: string;
     planId?: string;
-  }) => void;
+  }) => void | Promise<boolean>;
   onArchive: (taskId: string) => void;
   onRestore?: (taskId: string) => void;
   onStartTimer: (task: Task) => void;
   onStopTimer: (task: Task) => void;
   onFinishTimer?: (task: Task) => void;
-  onSaveMemo?: (input: { taskId: string; date: string; text: string }) => void;
+  onSaveMemo?: (input: { taskId: string; date: string; text: string }) => void | Promise<boolean>;
   onEditTask?: (task: Task) => void;
   onEditOneOff?: (planId: string) => void;
   onOpenRoutineAnalytics?: (taskId: string) => void;
@@ -144,45 +144,45 @@ export function TaskListItem(props: TaskListItemProps) {
 
   const [memoOpen, setMemoOpen] = useState(false);
   const [memoDraft, setMemoDraft] = useState(memoText ?? '');
+  const memoEditor = useRef({ date: todayYmd, saved: memoText ?? '', writing: null as string | null });
+
+  const [savingPlan, setSavingPlan] = useState(false);
+  const [savingCompletion, setSavingCompletion] = useState(false);
+  const applyPlan = async (change: () => void | Promise<boolean>) => {
+    if (savingPlan) return;
+    setSavingPlan(true);
+    try {
+      if (await change() === false) return;
+      setPlanDraftState(null);
+      setPlanOpen(false);
+    } finally {
+      setSavingPlan(false);
+    }
+  };
 
   const saveTodayPlan = () => {
     if (!onSetPlanDuration) return;
-    if (planNoTarget) {
-      onSetPlanDuration({
-        taskId: task.id,
-        date: todayYmd,
-        planId: taskDayState?.planId ?? undefined,
-        durationMinutes: null,
-        clearToNoTarget: true,
-      });
-      setPlanDraftState(null);
-      setPlanOpen(false);
-      return;
-    }
-    const duration = Number(planDraft.trim());
-    if (!Number.isInteger(duration) || duration < 1 || duration > 720) {
+    const duration = planNoTarget ? null : Number(planDraft.trim());
+    if (duration !== null && (!Number.isInteger(duration) || duration < 1 || duration > 720)) {
       onError(tr('task.validation.durationInvalid'));
       return;
     }
-    onSetPlanDuration({
+    void applyPlan(() => onSetPlanDuration({
       taskId: task.id,
       date: todayYmd,
       planId: taskDayState?.planId ?? undefined,
       durationMinutes: duration,
-    });
-    setPlanDraftState(null);
-    setPlanOpen(false);
+      clearToNoTarget: planNoTarget,
+    }));
   };
 
   const onToggleMemo = () => {
-    setMemoOpen((prev) => {
-      const next = !prev;
-      if (next) {
-        setMemoDraft(memoText ?? '');
-        setPlanOpen(false);
-      }
-      return next;
-    });
+    if (!memoOpen) {
+      memoEditor.current = { date: todayYmd, saved: memoText ?? '', writing: null };
+      setMemoDraft(memoText ?? '');
+      setPlanOpen(false);
+    }
+    setMemoOpen(!memoOpen);
   };
 
   const onTogglePlanAdjust = () => {
@@ -196,13 +196,18 @@ export function TaskListItem(props: TaskListItemProps) {
     });
   };
 
-  const saveMemo = () => {
-    if (!onSaveMemo || memoDraft.trim() === (memoText ?? '').trim()) return;
-    onSaveMemo({
-      taskId: task.id,
-      date: todayYmd,
-      text: memoDraft,
-    });
+  const saveMemo = async () => {
+    const editor = memoEditor.current;
+    const text = memoDraft.trim();
+    // Blur and the Save click can be delivered before the same write settles.
+    if (!onSaveMemo || text === (editor.writing ?? editor.saved.trim())) return;
+    editor.writing = text;
+    try {
+      const saved = await onSaveMemo({ taskId: task.id, date: editor.date, text });
+      if (saved !== false) editor.saved = text;
+    } finally {
+      if (editor.writing === text) editor.writing = null;
+    }
   };
 
   const canAdjustTodayPlan =
@@ -244,19 +249,24 @@ export function TaskListItem(props: TaskListItemProps) {
           {/* Independent completion toggle (never equated with finishing a timer) */}
           <button
             type="button"
-            onClick={() => {
+            onClick={async () => {
               if (!scheduledToday) {
                 onError(tr('note.taskNotScheduledToday'));
                 return;
               }
-              onToggleToday(task);
+              setSavingCompletion(true);
+              try {
+                await onToggleToday(task);
+              } finally {
+                setSavingCompletion(false);
+              }
             }}
             aria-label={tr(
               doneToday ? 'task.markIncomplete' : 'task.markComplete',
               { task: task.title },
             )}
             aria-pressed={doneToday}
-            disabled={!scheduledToday}
+            disabled={!scheduledToday || savingCompletion}
             className={clsx(
               'completion-toggle group flex size-5 shrink-0 items-center justify-center rounded',
               !scheduledToday && 'opacity-40',
@@ -390,7 +400,7 @@ export function TaskListItem(props: TaskListItemProps) {
 
         {/* Expandable Today Plan Adjustment Strip */}
         {canAdjustTodayPlan && planOpen && (
-          <div className="mt-2 flex flex-wrap items-center gap-2 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-muted)] px-3 py-2">
+          <div inert={savingPlan} aria-busy={savingPlan} className="mt-2 flex flex-wrap items-center gap-2 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-muted)] px-3 py-2">
             <span className="text-xs font-medium text-[var(--text-secondary)]">
               {tr('task.todayPlan')}
             </span>
@@ -436,14 +446,11 @@ export function TaskListItem(props: TaskListItemProps) {
               <Button
                 variant="secondary"
                 size="xs"
-                onClick={() => {
-                  onRestorePlan({
-                    taskId: task.id,
-                    date: todayYmd,
-                    planId: taskDayState?.planId ?? undefined,
-                  });
-                  setPlanOpen(false);
-                }}>
+                onClick={() => applyPlan(() => onRestorePlan({
+                  taskId: task.id,
+                  date: todayYmd,
+                  planId: taskDayState?.planId ?? undefined,
+                }))}>
                 {tr('task.restoreRoutinePlan')}
               </Button>
             )}
@@ -451,10 +458,7 @@ export function TaskListItem(props: TaskListItemProps) {
               <Button
                 variant="ghost"
                 size="xs"
-                onClick={() => {
-                  onSkipPlan({ taskId: task.id, date: todayYmd });
-                  setPlanOpen(false);
-                }}>
+                onClick={() => applyPlan(() => onSkipPlan({ taskId: task.id, date: todayYmd }))}>
                 {tr('task.skipToday')}
               </Button>
             )}
@@ -482,7 +486,7 @@ export function TaskListItem(props: TaskListItemProps) {
                 onClick={() => setMemoOpen(false)}>
                 {tr('common.close')}
               </Button>
-              <Button variant="primary" size="xs" onClick={saveMemo}>
+              <Button variant="primary" size="xs" onMouseDown={(event) => event.preventDefault()} onClick={saveMemo}>
                 {tr('common.save')}
               </Button>
             </div>

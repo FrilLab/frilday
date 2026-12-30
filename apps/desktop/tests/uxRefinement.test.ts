@@ -243,6 +243,7 @@ function renderToday(
     locale,
     createElement(TodayPage, {
       todayYmd: '2026-12-23',
+      activeTimerDate: '2026-12-23',
       todayDow: 'Wed',
       todayTasks: [sampleTask],
       todayStats: { scheduledCount: 1, completedCount: 0, rate: 0 },
@@ -329,6 +330,13 @@ describe('Today sections and minimized timer', () => {
     expect(html).toContain('완료로 표시');
     expect(html).toContain('aria-label="타이머 펼치기"');
     expect(toggles).toBe(0);
+  });
+
+  test('finishing yesterday’s session never offers to complete today’s routine', () => {
+    const html = renderToday({ ...finishedSession, activeTimerDate: '2026-12-22' }, 'ko');
+    expect(html).toContain('세션 종료됨');
+    expect(html).not.toContain('완료로 표시');
+    expect(html).toContain('aria-label="타이머 펼치기"');
   });
 
   test('a running session keeps the dominant dial', () => {

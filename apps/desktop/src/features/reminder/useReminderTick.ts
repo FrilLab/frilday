@@ -1,5 +1,5 @@
-import { useEffect, useRef } from 'react';
-import { platformNotifications } from '../../infrastructure/platform';
+import { useEffect, useEffectEvent, useRef } from 'react';
+import { platformNotifications, platformRuntime } from '../../infrastructure/platform';
 import { completeReminderNotification, reconcileTodayReminders } from '../../infrastructure/storage';
 import { useLocale } from '../../i18n/useLocale';
 import { hasBackend } from '../../infrastructure/backend';
@@ -9,7 +9,8 @@ function localDate(date: Date): string {
 }
 
 export function useReminderTick(): void {
-  const { t } = useLocale();
+  // A language change must not abandon a reminder already claimed in storage.
+  const t = useEffectEvent(useLocale().t);
   const inFlight = useRef(false);
 
   useEffect(() => {
@@ -18,6 +19,7 @@ export function useReminderTick(): void {
 
     const check = async () => {
       if (!active || inFlight.current) return;
+      if (platformRuntime.isWebClient() && document.hidden) return;
       inFlight.current = true;
       const now = new Date();
       const nowMillis = now.getTime();
@@ -27,8 +29,8 @@ export function useReminderTick(): void {
         const due = await reconcileTodayReminders(date, nowMillis, minuteOfDay);
         for (const reminder of due) {
           if (!active || !reminder.shouldNotify) continue;
-          const permissionGranted = (await platformNotifications.getPermission()) === 'granted';
-          if (!permissionGranted) {
+          const permission = await platformNotifications.getPermission();
+          if (permission !== 'granted' && permission !== 'system') {
             try {
               await completeReminderNotification(
                 reminder.schedule.id,
@@ -76,7 +78,8 @@ export function useReminderTick(): void {
       }
     };
 
-    void check();
+    // Let a discarded mount clean up before making a durable claim.
+    queueMicrotask(() => void check());
     const interval = window.setInterval(() => void check(), 15_000);
     const onVisibilityChange = () => {
       if (document.visibilityState === 'visible') void check();
@@ -87,5 +90,5 @@ export function useReminderTick(): void {
       window.clearInterval(interval);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [t]);
+  }, []);
 }

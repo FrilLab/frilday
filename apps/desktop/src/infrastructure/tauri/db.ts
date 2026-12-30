@@ -69,8 +69,21 @@ async function saveTask(task: Task): Promise<void> {
   return invokePersistence<void>('save_task', { task });
 }
 
-async function savePlan(plan: Plan): Promise<void> {
-  return invokePersistence<void>('save_plan', { plan });
+/** An omitted choice preserves the existing reminder when moving a plan. */
+export type PlanReminderChange = { enabled?: boolean; label?: string };
+
+async function savePlan(plan: Plan, reminder?: PlanReminderChange): Promise<void> {
+  if (!reminder) return invokePersistence<void>('save_plan', { plan });
+  const now = new Date();
+  return invokePersistence<void>('save_plan', {
+    plan,
+    reminder: {
+      ...reminder,
+      date: toYmd(now),
+      currentMinuteOfDay: now.getHours() * 60 + now.getMinutes(),
+      nowMillis: now.getTime(),
+    },
+  });
 }
 
 async function deletePlan(planId: string): Promise<void> {
@@ -92,9 +105,18 @@ async function setCompletion(
   date: string,
   completed: boolean,
   planId?: string | null,
+  materializedPlan?: Plan | null,
+  autoArchive = false,
 ): Promise<void> {
   return invokePersistence<void>('set_completion', {
-    request: { taskId, date, completed, planId: planId ?? null },
+    request: {
+      taskId,
+      date,
+      completed,
+      planId: planId ?? null,
+      ...(materializedPlan ? { materializedPlan } : {}),
+      ...(autoArchive ? { autoArchive } : {}),
+    },
   });
 }
 

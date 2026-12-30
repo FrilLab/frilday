@@ -40,7 +40,7 @@ export function ToastHost(props: { durationMs?: number }) {
         : 'border-[var(--border-default)] text-[var(--text-primary)]';
 
   return (
-    <div className="pointer-events-none fixed right-4 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-50 min-[640px]:bottom-4 max-w-[min(420px,calc(100vw-2rem))]">
+    <div className="app-toast pointer-events-none fixed z-50 wrap-anywhere">
       <div
         role="status"
         aria-live="polite"

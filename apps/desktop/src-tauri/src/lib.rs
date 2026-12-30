@@ -15,6 +15,7 @@ mod notifications;
 mod oauth;
 mod persistence;
 mod plugins;
+mod profile;
 mod quick_actions;
 mod session_authority;
 mod system_open;
@@ -26,7 +27,8 @@ pub fn run() {
         .plugin(tauri_plugin_store::Builder::new().build())
         .on_window_event(desktop_shell::handle_window_event)
         .invoke_handler(tauri::generate_handler![
-            persistence::initialize_app_database,
+            bootstrap::initialize_app_database,
+            bootstrap::desktop_retry_startup,
             persistence::load_app_data,
             persistence::get_reading_due,
             persistence::import_legacy_app_data,
@@ -57,6 +59,8 @@ pub fn run() {
             persistence::set_migration_marker,
             updates::desktop_updates_enabled,
             updates::desktop_check_update,
+            updates::desktop_download_update,
+            updates::desktop_discard_update,
             updates::desktop_install_update,
             backup::export_readable_backup,
             backup::preview_readable_backup,

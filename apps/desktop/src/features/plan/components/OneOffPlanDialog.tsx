@@ -18,7 +18,7 @@ export type SaveOneOffPlan = (
   input: OneOffPlanInput & {
     planId?: string;
     linkedRoutineId?: string | null;
-    remind: boolean;
+    remind?: boolean;
   },
 ) => boolean | Promise<boolean>;
 
@@ -29,7 +29,7 @@ export function OneOffPlanDialog(props: {
   externalError?: string;
   onClose: () => void;
   onSave: SaveOneOffPlan;
-  onDelete: (planId: string) => boolean;
+  onDelete: (planId: string) => boolean | Promise<boolean>;
 }) {
   const { t } = useContext(LocaleContext);
   const { target, suggestions = [], externalError, onClose, onSave, onDelete } =
@@ -56,7 +56,8 @@ export function OneOffPlanDialog(props: {
   const [duration, setDuration] = useState(
     String(initialDuration ?? 60),
   );
-  const [remind, setRemind] = useState(false);
+  // An unreadable or still loading reminder is not an instruction to turn it off.
+  const [remind, setRemind] = useState<boolean | undefined>(plan ? undefined : false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // An error from before the dialog opened is not about this plan.
@@ -71,7 +72,7 @@ export function OneOffPlanDialog(props: {
       .then((data) => {
         if (!active) return;
         const id = planReminderId(planId);
-        setRemind(
+        setRemind((choice) => choice ??
           data.reminderSchedules.some((item) => item.id === id && item.isEnabled),
         );
       })
@@ -107,7 +108,7 @@ export function OneOffPlanDialog(props: {
         date,
         durationMinutes,
         scheduledMinute: parseTimeOfDay(time),
-        remind: remind && time !== '',
+        remind: time === '' ? false : remind,
       });
       if (saved) onClose();
     } finally {
@@ -121,13 +122,15 @@ export function OneOffPlanDialog(props: {
   return (
     <Dialog
       open
-      onClose={onClose}
+      onClose={() => { if (!saving) onClose(); }}
       title={plan ? t('plan.oneOff.edit') : t('plan.oneOff.add')}
       closeLabel={t('common.close')}
       maxWidthClassName="max-w-md"
       confirmDiscard={t('common.confirmDiscard')}
       initialFocusRef={titleRef}>
       <form
+        inert={saving}
+        aria-busy={saving}
         className="space-y-3.5"
         onSubmit={(event) => {
           event.preventDefault();
@@ -270,7 +273,7 @@ export function OneOffPlanDialog(props: {
         <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
           <input
             type="checkbox"
-            checked={remind && time !== ''}
+            checked={remind === true && time !== ''}
             disabled={time === ''}
             onChange={(event) => setRemind(event.target.checked)}
           />
@@ -287,9 +290,16 @@ export function OneOffPlanDialog(props: {
           {planId && (
             <Button
               variant="danger"
-              onClick={() => {
-                if (!window.confirm(t('plan.oneOff.deleteConfirm', { title }))) return;
-                if (onDelete(planId)) onClose();
+              disabled={saving}
+              onClick={async () => {
+                if (saving || !window.confirm(t('plan.oneOff.deleteConfirm', { title }))) return;
+                setEarlierError(undefined);
+                setSaving(true);
+                try {
+                  if (await onDelete(planId)) onClose();
+                } finally {
+                  setSaving(false);
+                }
               }}>
               {t('task.delete')}
             </Button>

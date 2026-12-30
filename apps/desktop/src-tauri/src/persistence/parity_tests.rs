@@ -7,10 +7,7 @@ use sqlx::sqlite::SqlitePoolOptions;
 use tauri::Manager;
 
 use super::*;
-use crate::session_authority::{
-    finish_session_authoritative, pause_session_authoritative, resume_session_authoritative,
-    shorten_session_authoritative, start_session_authoritative,
-};
+use crate::session_authority::{apply_session_mutation, Mutation, SessionAction};
 use frilday_contract::commands;
 
 const DAY: &str =
@@ -36,38 +33,59 @@ async fn call(
     // function behind the command.
     match command {
         "save_task" => save_task_in_pool(&pool, &arg(args, "task")).await.map(out),
-        "save_plan" => save_plan_in_pool(&pool, &arg(args, "plan")).await.map(out),
+        "save_plan" => save_plan_in_pool(
+            &pool,
+            &arg(args, "plan"),
+            arg::<Option<PlanReminderRequest>>(args, "reminder").as_ref(),
+        )
+        .await
+        .map(out),
         "set_setting" => {
             let request: SettingRequest = arg(args, "request");
             set_setting_value(&pool, &request.key, &request.value)
                 .await
                 .map(out)
         }
-        "desktop_session_start" => {
-            start_session_authoritative(&pool, &authority, arg(args, "request"))
-                .await
-                .map(out)
-        }
-        "desktop_session_pause" => {
-            pause_session_authoritative(&pool, &authority, arg(args, "request"))
-                .await
-                .map(out)
-        }
-        "desktop_session_resume" => {
-            resume_session_authoritative(&pool, &authority, arg(args, "request"))
-                .await
-                .map(out)
-        }
-        "desktop_session_finish" => {
-            finish_session_authoritative(&pool, &authority, arg(args, "request"))
-                .await
-                .map(out)
-        }
-        "desktop_session_shorten" => {
-            shorten_session_authoritative(&pool, &authority, arg(args, "request"))
-                .await
-                .map(out)
-        }
+        "desktop_session_start" => apply_session_mutation(
+            &pool,
+            &authority,
+            Mutation::Start(arg(args, "request")),
+            None,
+        )
+        .await
+        .map(out),
+        "desktop_session_pause" => apply_session_mutation(
+            &pool,
+            &authority,
+            Mutation::Control(SessionAction::Pause, arg(args, "request")),
+            None,
+        )
+        .await
+        .map(out),
+        "desktop_session_resume" => apply_session_mutation(
+            &pool,
+            &authority,
+            Mutation::Control(SessionAction::Resume, arg(args, "request")),
+            None,
+        )
+        .await
+        .map(out),
+        "desktop_session_finish" => apply_session_mutation(
+            &pool,
+            &authority,
+            Mutation::Control(SessionAction::Finish, arg(args, "request")),
+            None,
+        )
+        .await
+        .map(out),
+        "desktop_session_shorten" => apply_session_mutation(
+            &pool,
+            &authority,
+            Mutation::Shorten(arg(args, "request")),
+            None,
+        )
+        .await
+        .map(out),
         "core_shorten_session" => {
             crate::core_commands::core_shorten_session(arg(args, "request")).map(out)
         }
@@ -149,8 +167,20 @@ fn the_shared_day_ends_in_the_shared_state() {
         app.manage(SessionAuthorityState::default());
 
         for (index, step) in day["steps"].as_array().unwrap().iter().enumerate() {
-            let result = call(&app, step["command"].as_str().unwrap(), &step["args"]).await;
             let refused = step["refused"] == json!(true);
+            let before = if refused {
+                Some(call(&app, "load_app_data", &json!({})).await.unwrap())
+            } else {
+                None
+            };
+            let result = call(&app, step["command"].as_str().unwrap(), &step["args"]).await;
+            if let Some(before) = before {
+                assert_eq!(
+                    call(&app, "load_app_data", &json!({})).await.unwrap(),
+                    before,
+                    "partial write at step {index}"
+                );
+            }
             assert_eq!(result.is_err(), refused, "step {index}: {step} {result:?}");
             if let Some(expected) = step.get("result") {
                 assert_eq!(result.as_ref(), Ok(expected), "step {index}: {step}");

@@ -1,5 +1,10 @@
 export const ko = {
   web: {
+    offline: {
+      checking: '오프라인 사용을 준비하고 있습니다.',
+      ready: '이 기기에서 오프라인으로 열 수 있습니다.',
+      unavailable: '오프라인 준비를 마치지 못했습니다. 작업을 저장한 뒤 인터넷에 연결된 상태에서 FrilDay를 다시 여세요.',
+    },
     storage: {
       title: '이 기기의 데이터',
       statusOn: '저장 공간이 부족할 때 자동으로 삭제되지 않도록 보호 중입니다.',
@@ -20,6 +25,8 @@ export const ko = {
       action: '되돌리기',
     },
     update: {
+      stale: '다른 창에서 데이터가 바뀌었습니다. 다시 불러오면 반영됩니다.',
+      refresh: '다시 불러오기',
       ready: '새 버전이 준비되었습니다. 데이터와 실행 중인 타이머는 유지됩니다.',
       applying: '업데이트하는 중입니다. 잠시 후 FrilDay가 다시 열립니다.',
       failed: '업데이트를 마치지 못했습니다. 손실된 데이터는 없습니다.',
@@ -33,6 +40,7 @@ export const ko = {
       nothingStored: '이 기기에 저장된 데이터가 없습니다.',
     },
     error: {
+      cleared: '저장소가 비워지거나 교체되어 변경 내용을 저장하지 못했습니다. 작성 중인 내용을 복사한 뒤 FrilDay를 다시 여세요.',
       conflict: '다른 창에서 동시에 FrilDay가 변경되었습니다. 다시 시도하세요.',
       full: '기기의 저장 공간이 부족해 변경 내용을 저장하지 못했습니다. 공간을 확보한 뒤 다시 시도하세요.',
       unreadable: '이 버전의 FrilDay에서 저장된 데이터를 읽을 수 없습니다. 삭제된 데이터는 없습니다. 사본을 저장한 다음 업데이트를 확인하거나 백업을 복원하세요.',
@@ -101,6 +109,8 @@ export const ko = {
     openMiniTimer: '미니 타이머를 열지 못했습니다.',
     action: '작업을 완료하지 못했습니다.',
     setting: '설정을 바꾸지 못했습니다.',
+    webViewUpdate: 'FrilDay 실행에 필요한 웹 엔진을 업데이트해 주세요. Mac은 Safari, Windows는 WebView2, Linux는 WebKitGTK, 휴대폰은 운영체제와 브라우저를 업데이트한 뒤 기존 데이터를 유지한 채 앱을 다시 여세요.',
+    openStorage: '저장된 기록을 읽지 못했습니다. 기존 데이터를 지우지 말고 남은 디스크 공간과 데이터 폴더 접근 권한을 확인한 뒤 다시 시도해 주세요.',
     database: '데이터베이스를 열지 못했습니다.',
     start: 'FrilDay를 시작하지 못했습니다.',
     backupTooLarge: '백업 파일이 너무 큽니다.',
@@ -108,6 +118,12 @@ export const ko = {
     noStorage: 'FrilDay 저장소를 사용할 수 없습니다.',
   },
   common: {
+    saveBeforeRestart: '빠른 메모를 저장하거나 지우고 저장 오류를 먼저 해결해 주세요.',
+    restarting: {
+      install: '업데이트를 설치하고 다시 시작하고 있어요…',
+      restore: '데이터를 복원하고 있어요…',
+      reload: 'FrilDay를 다시 열고 있어요…',
+    },
     loading: '불러오는 중…',
     todaySections: '오늘 화면 구역',
     today: '오늘',
@@ -137,6 +153,8 @@ export const ko = {
   },
 
   task: {
+    unsavedMemo: '저장하지 못한 메모',
+    discardMemo: '초안 버리기',
     noRoutines: '아직 루틴이 없습니다. 반복하는 일을 루틴으로 만들어 보세요.',
     emptyTodayHint: '오늘만 할 계획을 추가하거나, 반복할 루틴을 만드세요.',
     createTask: '루틴 만들기',
@@ -578,6 +596,7 @@ export const ko = {
     noneToday: '오늘 예정된 알림이 없습니다.',
     noneScheduled: '알림이 없습니다.',
     localLimit: 'FrilDay가 실행 중일 때 로컬 알림을 표시합니다. 앱을 완전히 종료하거나 운영체제가 중지한 경우 다음 실행 때 지난 알림으로 표시합니다.',
+    permissionSystem: '알림 표시는 시스템의 FrilDay 알림 설정과 방해 금지 모드에 따라 달라집니다.',
     permissionGranted: '알림이 허용되었습니다.',
     permissionNeeded: '로컬 알림 권한이 설정되지 않았습니다.',
     enableNotifications: '알림 허용',
@@ -685,6 +704,7 @@ export const ko = {
       finishAction: '세션 종료',
       switchTitle: '활성 세션을 전환할까요?',
       switchAction: '계획 전환',
+      sessionChanged: '진행 중인 세션이 바뀌었습니다. 돌아가서 현재 타이머의 작업을 다시 선택하세요.',
     },
     memo: {
       title: '빠른 메모',
@@ -751,6 +771,7 @@ export const ko = {
 
   settings: {
     updates: {
+      downloading: '다운로드 후 서명을 확인합니다. 취소하면 설치하지 않습니다.',
       title: 'FrilDay 업데이트',
       automatic: '시작할 때 GitHub에서 새 버전 확인',
       check: '지금 확인',

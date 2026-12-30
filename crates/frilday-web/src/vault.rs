@@ -232,6 +232,92 @@ fn apply_session(
     out(output)
 }
 
+fn set_task_activity(data: &mut AppData, task_id: &str, active: bool) -> Result<(), String> {
+    let unavailable = "Routine is missing or still has an open timer";
+    if !active
+        && data
+            .time_entries
+            .iter()
+            .any(|entry| entry.task_id == task_id && entry.ended_at.is_none())
+    {
+        return Err(unavailable.to_owned());
+    }
+    data.tasks
+        .iter_mut()
+        .find(|item| item.id == task_id)
+        .ok_or(unavailable)?
+        .is_active = active;
+    Ok(())
+}
+
+fn ensure_editable_plan(data: &AppData, id: &str) -> Result<(), String> {
+    let Some(plan) = data.plans.iter().find(|item| item.id == id) else {
+        return Ok(());
+    };
+    let matches = |plan_id: Option<&str>, task: &str, date: &str| {
+        plan_id == Some(id)
+            || (plan_id.is_none()
+                && plan.routine_id.as_deref() == Some(task)
+                && (date == plan.date || Some(date) == plan.moved_to_ymd.as_deref()))
+    };
+    if data
+        .time_entries
+        .iter()
+        .any(|entry| matches(entry.plan_id.as_deref(), &entry.task_id, &entry.date))
+        || data
+            .completions
+            .iter()
+            .any(|entry| matches(entry.plan_id.as_deref(), &entry.task_id, &entry.date))
+    {
+        return Err("Cannot edit a plan with recorded activity".to_owned());
+    }
+    Ok(())
+}
+
+fn insert_plan(data: &mut AppData, plan: PlanRecord) -> Result<(), String> {
+    commands::validate_plan_record(&plan)?;
+    if plan.routine_id.is_some()
+        && data.plans.iter().any(|item| {
+            item.id != plan.id && item.routine_id == plan.routine_id && item.date == plan.date
+        })
+    {
+        return Err("This routine already has a plan on that date".to_owned());
+    }
+    let id = plan.id.clone();
+    upsert(&mut data.plans, plan, |item| item.id == id);
+    Ok(())
+}
+
+fn set_completion(data: &mut AppData, request: CompletionStateRequest) -> Result<(), String> {
+    request.validate()?;
+    if let Some(plan) = &request.materialized_plan {
+        if !data.plans.iter().any(|item| item.id == plan.id) {
+            insert_plan(data, plan.clone())?;
+        }
+    }
+    data.completions
+        .retain(|item| item.task_id != request.task_id || item.date != request.date);
+    if request.completed {
+        if let Some(id) = &request.plan_id {
+            let plan = data
+                .plans
+                .iter()
+                .find(|item| item.id == *id)
+                .ok_or("The plan no longer exists")?;
+            request.validate_plan(plan)?;
+        }
+        if request.auto_archive {
+            set_task_activity(data, &request.task_id, false)?;
+        }
+        data.completions.push(CompletionRecord {
+            task_id: request.task_id,
+            plan_id: request.plan_id,
+            date: request.date,
+        });
+    }
+    Ok(())
+}
+
 fn mutate(state: &mut State, command: &str, payload: &Value) -> Result<(), String> {
     let data = &mut state.data;
     match command {
@@ -242,6 +328,9 @@ fn mutate(state: &mut State, command: &str, payload: &Value) -> Result<(), Strin
                 return Err("Finish the current timer before restoring a backup".to_owned());
             }
             *data = backup.data;
+            state
+                .settings
+                .retain(|key, _| !EXPORTED_SETTING_KEYS.contains(&key.as_str()));
             state.settings.extend(backup.settings);
         }
         "set_setting" => {
@@ -260,13 +349,7 @@ fn mutate(state: &mut State, command: &str, payload: &Value) -> Result<(), Strin
         }
         "set_task_active" => {
             let request: TaskActiveRequest = arg(payload, "request")?;
-            if let Some(task) = data
-                .tasks
-                .iter_mut()
-                .find(|item| item.id == request.task_id)
-            {
-                task.is_active = request.is_active;
-            }
+            set_task_activity(data, &request.task_id, request.is_active)?;
         }
         "delete_task" => {
             let task_id: String = arg(payload, "taskId")?;
@@ -278,38 +361,43 @@ fn mutate(state: &mut State, command: &str, payload: &Value) -> Result<(), Strin
         }
         "save_plan" => {
             let plan: PlanRecord = arg(payload, "plan")?;
-            commands::validate_plan_record(&plan)?;
-            if plan.routine_id.is_some()
-                && data.plans.iter().any(|item| {
-                    item.id != plan.id
-                        && item.routine_id == plan.routine_id
-                        && item.date == plan.date
-                })
-            {
-                return Err("This routine already has a plan on that date".to_owned());
+            ensure_editable_plan(data, &plan.id)?;
+            if let Some(request) = arg::<Option<PlanReminderRequest>>(payload, "reminder")? {
+                let id = plan_reminder_id(&plan.id);
+                let enabled_label = data
+                    .reminder_schedules
+                    .iter()
+                    .find(|schedule| schedule.id == id && schedule.is_enabled)
+                    .map(|schedule| schedule.label.clone().unwrap_or_default());
+                if let Some(schedule) = request.for_plan(&plan, enabled_label)? {
+                    reschedule_reminder(
+                        data,
+                        &schedule,
+                        &request.date,
+                        request.current_minute_of_day,
+                    )?;
+                } else {
+                    disable_reminder(data, &id, None);
+                }
             }
-            let id = plan.id.clone();
-            upsert(&mut data.plans, plan, |item| item.id == id);
+            insert_plan(data, plan)?;
         }
         "delete_plan" => {
             let plan_id: String = arg(payload, "planId")?;
+            ensure_editable_plan(data, &plan_id)?;
+            disable_reminder(data, &plan_reminder_id(&plan_id), None);
             data.plans.retain(|item| item.id != plan_id);
         }
-        "set_completion" => {
-            let request: CompletionStateRequest = arg(payload, "request")?;
-            parse_date(&request.date)?;
-            data.completions
-                .retain(|item| item.task_id != request.task_id || item.date != request.date);
-            if request.completed {
-                data.completions.push(CompletionRecord {
-                    task_id: request.task_id,
-                    plan_id: request.plan_id,
-                    date: request.date,
-                });
-            }
-        }
+        "set_completion" => set_completion(data, arg(payload, "request")?)?,
         "save_task_daily_memo" => {
-            let memo: TaskDailyMemoRecord = arg(payload, "memo")?;
+            let mut memo: TaskDailyMemoRecord = arg(payload, "memo")?;
+            if let Some(existing) = data
+                .task_daily_memos
+                .iter()
+                .find(|item| item.task_id == memo.task_id && item.date == memo.date)
+            {
+                memo.id.clone_from(&existing.id);
+            }
             parse_date(&memo.date)?;
             data.task_daily_memos
                 .retain(|item| item.task_id != memo.task_id || item.date != memo.date);
@@ -349,16 +437,7 @@ fn mutate(state: &mut State, command: &str, payload: &Value) -> Result<(), Strin
             let schedule: ReminderScheduleRecord = arg(payload, "schedule")?;
             let date: String = arg(payload, "date")?;
             let current_minute: u16 = arg(payload, "currentMinuteOfDay")?;
-            parse_date(&date)?;
-            save_reminder_schedule(data, &schedule)?;
-            // While its time is still ahead today, an earlier outcome today
-            // must not silence it. Other days keep their history.
-            let reopened = schedule.is_enabled && schedule.minute_of_day > current_minute;
-            data.reminder_occurrences.retain(|item| {
-                item.schedule_id != schedule.id
-                    || !(matches!(item.status.as_str(), "scheduled" | "claimed")
-                        || reopened && item.date == date)
-            });
+            reschedule_reminder(data, &schedule, &date, current_minute)?;
         }
         "cancel_reminder_schedule" => cancel_reminder(data, arg(payload, "request")?)?,
         "snooze_reminder_occurrence" => {
@@ -584,6 +663,25 @@ fn set_reading_acknowledgement(
     Ok(())
 }
 
+fn reschedule_reminder(
+    data: &mut AppData,
+    schedule: &ReminderScheduleRecord,
+    date: &str,
+    current_minute: u16,
+) -> Result<(), String> {
+    parse_date(date)?;
+    save_reminder_schedule(data, schedule)?;
+    // While its time is still ahead today, an earlier outcome today
+    // must not silence it. Other days keep their history.
+    let reopened = schedule.is_enabled && schedule.minute_of_day > current_minute;
+    data.reminder_occurrences.retain(|item| {
+        item.schedule_id != schedule.id
+            || !(matches!(item.status.as_str(), "scheduled" | "claimed")
+                || reopened && item.date == date)
+    });
+    Ok(())
+}
+
 fn save_reminder_schedule(
     data: &mut AppData,
     schedule: &ReminderScheduleRecord,
@@ -620,20 +718,24 @@ fn cancel_reminder(data: &mut AppData, request: ReminderOccurrenceRequest) -> Re
             }
         }
     }
+    disable_reminder(data, &request.schedule_id, Some(&request.date));
+    Ok(())
+}
+
+fn disable_reminder(data: &mut AppData, id: &str, date: Option<&str>) {
     for schedule in &mut data.reminder_schedules {
-        if schedule.id == request.schedule_id {
+        if schedule.id == id {
             schedule.is_enabled = false;
         }
     }
     for occurrence in &mut data.reminder_occurrences {
-        if occurrence.schedule_id == request.schedule_id
-            && occurrence.date == request.date
+        if occurrence.schedule_id == id
+            && date.is_none_or(|value| occurrence.date == value)
             && matches!(occurrence.status.as_str(), "scheduled" | "claimed")
         {
             occurrence.status = "cancelled".to_owned();
         }
     }
-    Ok(())
 }
 
 /// Stored schedules plus the implied one of each unread timed passage.
@@ -845,6 +947,71 @@ mod tests {
     }
 
     #[test]
+    fn stale_session_identity_cannot_pause_finish_resume_or_switch_a_replacement() {
+        let mut vault = Vault::open(None).unwrap();
+        call(&mut vault, "save_plan", json!({ "plan": plan() })).unwrap();
+        call(&mut vault, "desktop_session_start", start("new", "10:00")).unwrap();
+        let mut stale = at("10:30");
+        stale["request"]["sessionId"] = json!("old");
+        for action in ["pause", "finish"] {
+            let result = call(
+                &mut vault,
+                &format!("desktop_session_{action}"),
+                stale.clone(),
+            )
+            .unwrap();
+            assert_eq!(result["changed"], false);
+            assert_eq!(result["snapshot"]["sessionId"], "new");
+        }
+        for expected in [json!(null), json!("old")] {
+            let mut switched = start("unexpected", "10:31");
+            switched["request"]["taskId"] = json!("other");
+            switched["request"]["expectedOpen"] = json!({ "sessionId": expected });
+            let refused = call(&mut vault, "desktop_session_start", switched).unwrap();
+            assert_eq!(refused["changed"], false);
+        }
+        call(&mut vault, "desktop_session_pause", at("10:33")).unwrap();
+        let result = call(&mut vault, "desktop_session_resume", stale).unwrap();
+        assert_eq!(result["changed"], false);
+        assert_eq!(result["snapshot"]["phase"], "paused");
+    }
+
+    #[test]
+    fn travelling_west_keeps_the_session_date_and_measures_real_time() {
+        let mut vault = Vault::open(None).unwrap();
+        call(&mut vault, "save_plan", json!({ "plan": plan() })).unwrap();
+        let mut request = start("flight", "00:01");
+        request["request"]["startedAt"] = json!("2026-12-24T00:01:00+09:00");
+        call(&mut vault, "desktop_session_start", request).unwrap();
+        for (action, time) in [("pause", "07:11"), ("resume", "07:31"), ("finish", "07:41")] {
+            let input = json!({"request": {
+                "taskId":"one-off:1", "sessionId":"flight", "dateYmd":"2026-12-23",
+                "timestampIso": format!("2026-12-23T{time}:00-08:00")
+            }});
+            let result = call(&mut vault, &format!("desktop_session_{action}"), input).unwrap();
+            assert_eq!(result["changed"], true);
+            assert_eq!(result["timeEntries"][0]["date"], "2026-12-24");
+            if action == "finish" {
+                assert_eq!(result["timeEntries"][0]["minutes"], 20);
+            }
+        }
+    }
+
+    #[test]
+    fn finishing_an_immediate_pause_cannot_turn_the_wait_into_work() {
+        let mut vault = Vault::open(None).unwrap();
+        call(&mut vault, "save_plan", json!({ "plan": plan() })).unwrap();
+        call(&mut vault, "desktop_session_start", start("a", "10:00")).unwrap();
+        call(&mut vault, "desktop_session_pause", at("10:00")).unwrap();
+        call(&mut vault, "desktop_session_finish", at("12:30")).unwrap();
+        let stored = vault.snapshot().unwrap();
+        let mut reopened = Vault::open(Some(&stored)).unwrap();
+        let result = call(&mut reopened, "desktop_session_start", start("b", "13:00")).unwrap();
+        assert_eq!(result["snapshot"]["priorElapsedMillis"], 0);
+        assert_eq!(result["timeEntries"][1]["minutes"], 0);
+    }
+
+    #[test]
     fn backup_moves_between_vaults_and_respects_the_active_timer() {
         let mut source = Vault::open(None).unwrap();
         call(&mut source, "save_plan", json!({ "plan": plan() })).unwrap();
@@ -866,6 +1033,8 @@ mod tests {
         let mut target = Vault::open(None).unwrap();
         call(&mut target, "desktop_session_start", start("b", "10:00")).unwrap();
         call(&mut target, "desktop_session_pause", at("10:05")).unwrap();
+        let capacity = json!({ "request": { "key": backup::DAILY_CAPACITY_KEY, "value": 365 } });
+        call(&mut target, "set_setting", capacity).unwrap();
         let restore = json!({ "contents": contents });
         assert!(call(&mut target, "restore_readable_backup", restore.clone()).is_err());
         call(&mut target, "desktop_session_finish", at("10:05")).unwrap();
@@ -876,6 +1045,13 @@ mod tests {
         );
         let setting = call(&mut target, "get_setting", json!({ "key": "locale" })).unwrap();
         assert_eq!(setting, "ko");
+        let capacity = call(
+            &mut target,
+            "get_setting",
+            json!({ "key": backup::DAILY_CAPACITY_KEY }),
+        )
+        .unwrap();
+        assert!(capacity.is_null());
     }
 
     #[test]
