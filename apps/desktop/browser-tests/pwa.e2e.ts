@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 import {
   addPlan,
   expect,
@@ -7,6 +8,27 @@ import {
   startTimer,
   test,
 } from './fixtures.ts';
+
+function stored(app: Page, state?: string) {
+  return app.evaluate(
+    (next) =>
+      new Promise<string>((resolve, reject) => {
+        const open = indexedDB.open('frilday');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const work = open.result.transaction('vault', 'readwrite');
+          const store = work.objectStore('vault');
+          if (next !== undefined) store.put(next, 'state');
+          const read = store.get('state');
+          work.oncomplete = () => {
+            open.result.close();
+            resolve(read.result);
+          };
+        };
+      }),
+    state,
+  );
+}
 
 test('plans, times and reviews a day without the host', async ({ app, phone, host }) => {
   await host.stop();
@@ -171,6 +193,12 @@ test('an update waits for the person and keeps a running timer', async ({ app, p
   await addPlan(app, 'Work across an update');
   await startTimer(app);
   await phone.pass(12);
+  const sessions = async () => JSON.parse(await stored(app)).data.timeEntries;
+  const before = await sessions();
+  expect(before).toHaveLength(1);
+  expect(before[0].endedAt).toBeNull();
+  const timer = app.getByRole('timer').first();
+  await expect(timer).toHaveText(/^12:\d\d$/);
 
   host.publishNextBuild();
   await app.reload();
@@ -183,7 +211,11 @@ test('an update waits for the person and keeps a running timer', async ({ app, p
   await update.click();
   await expect(update).toBeHidden();
   await expect.poll(caches).toEqual(['frilday-feedfacefeedface']);
-  await expect(app.getByRole('timer').first()).toHaveText(/^12:\d\d$/);
+  await expect(app.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+  expect(await sessions()).toEqual(before);
+  const now = await app.evaluate(() => Date.now());
+  expect(now - Date.parse(before[0].startedAt)).toBeGreaterThanOrEqual(12 * 60_000);
+  await expect(timer).toHaveText(/^12:\d\d$/);
 });
 
 test('a half-published update is not installed', async ({ app, host }) => {
@@ -284,33 +316,14 @@ test('times and counts read the same everywhere', async ({ app, phone }) => {
 
 test('unreadable data is reported, kept and can be saved', async ({ app }) => {
   await addPlan(app, 'Before the damage');
-  const stored = (state?: string) =>
-    app.evaluate(
-      (next) =>
-        new Promise<unknown>((resolve, reject) => {
-          const open = indexedDB.open('frilday');
-          open.onerror = () => reject(open.error);
-          open.onsuccess = () => {
-            const work = open.result.transaction('vault', 'readwrite');
-            const store = work.objectStore('vault');
-            if (next !== undefined) store.put(next, 'state');
-            const read = store.get('state');
-            work.oncomplete = () => {
-              open.result.close();
-              resolve(read.result);
-            };
-          };
-        }),
-      state,
-    );
-  await stored('{"damaged":');
+  await stored(app, '{"damaged":');
   await app.reload();
 
   await expect(app.getByRole('alert')).toContainText('cannot read the stored data');
   await app.getByRole('button', { name: 'Try again' }).click();
   await expect(app.getByRole('alert')).toContainText('cannot read the stored data');
   expect(await sharedFile(app, 'Save a copy of the data')).toBe('{"damaged":');
-  expect(await stored()).toBe('{"damaged":');
+  expect(await stored(app)).toBe('{"damaged":');
 });
 
 test('typed text is not lost by a tap beside the form', async ({ app, phone }) => {
