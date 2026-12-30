@@ -205,3 +205,60 @@ test('an outdated WebView shows the update path before touching the day', async 
   await expect(app.getByRole('navigation')).toHaveCount(0);
   expect(await stored(app)).toEqual(before);
 });
+
+test('a failed initial installation warns before going offline and recovers on reopen', async ({ host, phone }) => {
+  host.publishNextBuild(/^icon-maskable-512\.png$/);
+  const page = await phone.open({ waitForOffline: false });
+  const warning = page.getByText(/Offline setup failed/);
+  await expect(warning).toBeVisible();
+  await addPlan(page, 'Retained across setup');
+  host.publishNextBuild();
+  await page.reload();
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+  await expect(warning).toBeHidden();
+  await host.stop();
+  await page.reload();
+  await expect(page.getByText('Retained across setup').first()).toBeVisible();
+  await openPage(page, 'Settings');
+  await expect(page.getByText(/Ready to open offline/)).toBeVisible();
+});
+
+test('a window left open when storage was cleared cannot recreate the deleted profile', async ({ app }) => {
+  await addPlan(app, 'Cleared');
+  await app.getByRole('tab', { name: 'Journal' }).tap();
+  const memo = app.getByLabel('Quick journal memo');
+  await memo.fill('Still in the editor');
+  await app.evaluate(() => new Promise<void>((resolve, reject) => {
+    const remove = indexedDB.deleteDatabase('frilday');
+    remove.onsuccess = () => resolve();
+    remove.onerror = () => reject(remove.error);
+  }));
+  await app.getByRole('button', { name: 'Save quick memo' }).tap();
+  await expect(app.getByText(/Storage was cleared/).first()).toBeVisible();
+  await expect(memo).toHaveValue('Still in the editor');
+  await expect.poll(() => app.evaluate(async () =>
+    (await indexedDB.databases()).some((db) => db.name === 'frilday'),
+  )).toBe(false);
+});
+
+test('restricted storage and file sharing still allow a readable backup download', async ({ app }) => {
+  await addPlan(app, 'Offline export');
+  await app.evaluate(() => {
+    Object.defineProperty(navigator, 'storage', {
+      configurable: true,
+      get() { throw new DOMException('Restricted', 'SecurityError'); },
+    });
+    navigator.canShare = () => { throw new DOMException('Restricted', 'SecurityError'); };
+  });
+  await openPage(app, 'Settings');
+  await expect(app.getByText(/Not protected yet/)).toBeVisible();
+  await expect(app.getByRole('button', { name: 'Protect data' })).toHaveCount(0);
+  const download = app.waitForEvent('download');
+  await app.getByRole('button', { name: 'Export', exact: true }).tap();
+  const file = await download;
+  expect(file.suggestedFilename()).toMatch(/^frilday-backup.*\.json$/);
+  const { readFile } = await import('node:fs/promises');
+  const backup = JSON.parse(await readFile(await file.path(), 'utf8'));
+  expect(backup.data.plans).toHaveLength(1);
+  expect(backup.data.plans[0].title).toBe('Offline export');
+});

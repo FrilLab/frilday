@@ -34,22 +34,34 @@ function request<T>(source: IDBRequest<T>): Promise<T> {
 function open(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const source = indexedDB.open(DATABASE, 1);
+    let blocked = false;
     source.onupgradeneeded = () => source.result.createObjectStore(STORE);
-    source.onsuccess = () => resolve(source.result);
+    source.onsuccess = () => {
+      // A blocked request may still finish after the error screen is shown.
+      if (blocked) source.result.close();
+      else resolve(source.result);
+    };
     source.onerror = () => reject(source.error);
-    source.onblocked = () => reject(new VaultError('blocked'));
+    source.onblocked = () => {
+      blocked = true;
+      reject(new VaultError('blocked'));
+    };
   });
 }
 
 export function createIndexedDbStore(): VaultStore {
   let connection: Promise<IDBDatabase> | null = null;
+  let deleted = false;
   const database = () => {
+    if (deleted) throw new VaultError('cleared');
     connection ??= open().then((db) => {
       // iOS can drop the connection while the app is in the background.
       db.onclose = () => {
         connection = null;
       };
-      db.onversionchange = () => {
+      db.onversionchange = (event) => {
+        // Do not recreate a cleared database from an old window.
+        if (event.newVersion === null) deleted = true;
         db.close();
         connection = null;
       };

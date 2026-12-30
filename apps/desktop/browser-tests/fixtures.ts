@@ -37,7 +37,7 @@ export class Phone {
     this.origin = origin;
   }
 
-  async open(): Promise<Page> {
+  async open({ waitForOffline = true } = {}): Promise<Page> {
     const android = this.engine === 'chromium';
     const browser = android ? chromium : webkit;
     const context = await browser.launchPersistentContext(this.directory, {
@@ -68,7 +68,7 @@ export class Phone {
     await page.goto(this.origin);
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     // Stored for offline use from here on.
-    await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+    if (waitForOffline) await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
     return page;
   }
 

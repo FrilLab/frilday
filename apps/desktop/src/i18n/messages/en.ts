@@ -1,5 +1,10 @@
 export const en = {
   web: {
+    offline: {
+      checking: 'Preparing offline access…',
+      ready: 'Ready to open offline on this device.',
+      unavailable: 'Offline setup failed. Save your changes and reopen FrilDay while online.',
+    },
     storage: {
       title: 'Data on this device',
       statusOn: 'Protected from automatic cleanup when storage runs low.',
@@ -35,6 +40,7 @@ export const en = {
       nothingStored: 'Nothing is stored on this device.',
     },
     error: {
+      cleared: 'Storage was cleared or replaced. Your changes were not saved. Copy any drafts, then reopen FrilDay.',
       conflict: 'FrilDay changed in another window at the same time. Try again.',
       full: 'This device has no room to store the change, so it was not saved. Free up storage and try again.',
       unreadable: 'This version of FrilDay cannot read the stored data. Nothing was deleted. Save a copy, then look for an update or restore a backup.',

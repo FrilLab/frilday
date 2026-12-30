@@ -52,7 +52,8 @@ export function createVaultBackend(
   const drop = () => {
     const dropped = vault;
     vault = null;
-    revision = -1;
+    // Remember the last durable revision even after a failed write. A
+    // cleared store must not silently turn an existing day into a fresh one.
     try {
       dropped?.free();
     } catch {
@@ -76,8 +77,9 @@ export function createVaultBackend(
       if (replace) throw new VaultConflictError();
       changedElsewhere?.();
     }
-    drop();
     const stored = await store.read();
+    if ((stored?.revision ?? 0) < revision) throw new VaultError('cleared');
+    drop();
     vault = openStored(stored?.state, 'unreadable');
     revision = stored?.revision ?? 0;
     return vault;

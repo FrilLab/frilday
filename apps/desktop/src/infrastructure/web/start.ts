@@ -12,6 +12,8 @@ type WasmModule = {
 // A refresh must never silently discard an editor or an unsubmitted note.
 export const useWebChanges = create(() => ({ stale: false }));
 const changedElsewhere = () => useWebChanges.setState({ stale: true });
+type OfflineStatus = 'checking' | 'ready' | 'unavailable';
+export const useOffline = create(() => ({ status: 'checking' as OfflineStatus }));
 
 let backend: ReturnType<typeof createVaultBackend> | null = null;
 // Created on start, not on import, so the desktop bundle stays free of it.
@@ -35,11 +37,37 @@ export async function applyUpdate(): Promise<void> {
 }
 
 async function registerServiceWorker(): Promise<void> {
-  if (!updater) return;
-  const registration = await navigator.serviceWorker.register('./sw.js', {
+  const container = navigator.serviceWorker;
+  if (!container) {
+    useOffline.setState({ status: 'unavailable' });
+    return;
+  }
+  const check = () => useOffline.setState({
+    status: container.controller ? 'ready' : 'unavailable',
+  });
+  if (container.controller) check();
+  container.addEventListener('controllerchange', check);
+  updater ??= createUpdater({
+    container,
+    hold: () => backend?.hold() ?? Promise.resolve(() => {}),
+    reload: () => window.location.reload(),
+  });
+  const registration = await container.register('./sw.js', {
     updateViaCache: 'none',
   });
   updater.watch(registration);
+  // A successful registration can still lose its first cache download. A
+  // failed *upgrade* leaves the previous controlling version usable offline.
+  const first = registration.installing;
+  if (!container.controller && first) {
+    const checkInstall = () => {
+      if (first.state === 'redundant') check();
+    };
+    first.addEventListener('statechange', checkInstall);
+    checkInstall();
+  } else if (!registration.waiting && !registration.active) {
+    check();
+  }
   // An installed app can stay open for days without a navigation, which is the
   // only time the browser looks for a new version by itself.
   document.addEventListener('visibilitychange', () => {
@@ -78,18 +106,12 @@ async function openVaultBackend(): Promise<void> {
 }
 
 export async function startWebClient(): Promise<void> {
-  if ('serviceWorker' in navigator) {
-    updater ??= createUpdater({
-      container: navigator.serviceWorker,
-      hold: () => backend?.hold() ?? Promise.resolve(() => {}),
-      reload: () => window.location.reload(),
-    });
-  }
   try {
     await openVaultBackend();
   } finally {
     // Also after a failure: a fixed version must still be able to arrive.
     void registerServiceWorker().catch((error) => {
+      if (useOffline.getState().status !== 'ready') useOffline.setState({ status: 'unavailable' });
       console.error('Offline support could not be enabled', error);
     });
   }

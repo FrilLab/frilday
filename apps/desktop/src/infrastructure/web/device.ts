@@ -16,17 +16,27 @@ export function isInstalled(): boolean {
 }
 
 export async function getDeviceStorage(): Promise<DeviceStorage> {
-  const storage = navigator.storage as StorageManager | undefined;
-  return {
-    persisted: (await storage?.persisted?.().catch(() => false)) ?? false,
-    installed: isInstalled(),
-    canProtect: typeof storage?.persist === 'function',
-  };
+  const installed = isInstalled();
+  try {
+    const storage = navigator.storage as StorageManager | undefined;
+    return {
+      persisted: (await storage?.persisted?.().catch(() => false)) ?? false,
+      installed,
+      canProtect: typeof storage?.persist === 'function',
+    };
+  } catch {
+    // A restricted browser can reject access to the storage manager itself.
+    return { installed, persisted: false, canProtect: false };
+  }
 }
 
 /** Ask the browser not to evict data. It may decline without a prompt. */
 export async function requestPersistentStorage(): Promise<DeviceStorage> {
-  await navigator.storage?.persist?.().catch(() => false);
+  try {
+    await navigator.storage?.persist?.();
+  } catch {
+    // Keep showing the actual protection state and backup controls.
+  }
   return getDeviceStorage();
 }
 
@@ -49,16 +59,16 @@ export async function handOffFile(
 ): Promise<boolean> {
   const file = new File([contents], fileName, { type });
   const touch = window.matchMedia('(pointer: coarse)').matches;
-  if (touch && navigator.canShare?.({ files: [file] })) {
-    try {
+  try {
+    if (touch && navigator.canShare?.({ files: [file] })) {
       await navigator.share({ files: [file] });
       return true;
-    } catch (error) {
-      const name = (error as { name?: unknown } | null)?.name;
-      // Closed, or a second tap while the sheet is still open.
-      if (name === 'AbortError' || name === 'InvalidStateError') return false;
-      // Fall through: a share needs a recent tap, a download does not.
     }
+  } catch (error) {
+    const name = (error as { name?: unknown } | null)?.name;
+    // Closed, or a second tap while the sheet is still open.
+    if (name === 'AbortError' || name === 'InvalidStateError') return false;
+    // Fall through if the share capability check or the share itself failed.
   }
   const url = URL.createObjectURL(file);
   const link = document.createElement('a');

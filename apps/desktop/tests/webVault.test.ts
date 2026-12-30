@@ -148,6 +148,19 @@ describe('web vault storage', () => {
     expect(await first.isStale()).toBe(false);
   });
 
+  test('a suspended window cannot populate a cleared store with old edits', async () => {
+    const { store, db } = memoryStore();
+    const backend = open(store);
+    await backend.invoke('add');
+    await expect(backend.invoke('crash')).rejects.toThrow('unreachable');
+    db.revision = 0;
+    db.state = null;
+    await expect(backend.invoke('add')).rejects.toMatchObject({ code: 'cleared' });
+    await expect(backend.invoke('get')).rejects.toMatchObject({ code: 'cleared' });
+    expect(db).toMatchObject({ revision: 0, state: null });
+    expect(await open(store).invoke('get')).toBe(0);
+  });
+
   test('unreadable data fails at open and is left in place', async () => {
     const { db, store } = memoryStore();
     db.revision = 3;
