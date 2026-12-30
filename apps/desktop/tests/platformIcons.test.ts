@@ -52,4 +52,10 @@ test('Linux launchers have a category and square icons for common display scales
     return png.readUInt32BE(16);
   });
   expect(sizes).toEqual(expect.arrayContaining([32, 48, 64, 128, 256, 512]));
+  // Tauri adds a scale suffix to @2x PNGs, leaving the normal 256px slot empty.
+  expect(bundle.icon).toContain('icons/256x256.png');
+  for (const target of [bundle.linux.deb, bundle.linux.appimage]) {
+    const svg = target.files['/usr/share/icons/hicolor/scalable/apps/frilday-desktop.svg'];
+    expect(native(svg).toString()).toContain('<title>FrilDay</title>');
+  }
 });
