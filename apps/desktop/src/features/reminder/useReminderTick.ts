@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useEffectEvent, useRef } from 'react';
 import { platformNotifications, platformRuntime } from '../../infrastructure/platform';
 import { completeReminderNotification, reconcileTodayReminders } from '../../infrastructure/storage';
 import { useLocale } from '../../i18n/useLocale';
@@ -9,7 +9,8 @@ function localDate(date: Date): string {
 }
 
 export function useReminderTick(): void {
-  const { t } = useLocale();
+  // A language change must not abandon a reminder already claimed in storage.
+  const t = useEffectEvent(useLocale().t);
   const inFlight = useRef(false);
 
   useEffect(() => {
@@ -77,7 +78,8 @@ export function useReminderTick(): void {
       }
     };
 
-    void check();
+    // Let a discarded mount clean up before making a durable claim.
+    queueMicrotask(() => void check());
     const interval = window.setInterval(() => void check(), 15_000);
     const onVisibilityChange = () => {
       if (document.visibilityState === 'visible') void check();
@@ -88,5 +90,5 @@ export function useReminderTick(): void {
       window.clearInterval(interval);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [t]);
+  }, []);
 }

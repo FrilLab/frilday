@@ -85,6 +85,10 @@ export function LocaleProvider(props: {
   // value 객체가 매 렌더마다 바뀌지 않게 메모이즈 (불필요한 re-render 감소)
   const value = useMemo(() => ({ locale, setLocale, t }), [locale, t]);
 
+  // The first reminder and timer check can run on mount. Resolve the saved
+  // language before either sends an OS notification in the device language.
+  if (!localeLoaded) return <div className="frilday-launch" role="status">{t('common.loading')}</div>;
+
   return (
     <LocaleContext.Provider value={value}>
       {props.children}

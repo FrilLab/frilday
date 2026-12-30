@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useEffectEvent, useRef } from 'react';
 import { useFrilDayStore } from '../../../app/store/useFrilDayStore';
 import { getNotifier } from '../../../app/di/notifierDI';
 import { useLocale } from '../../../i18n/useLocale';
@@ -14,7 +14,8 @@ const TIMER_DONE_NOTIFY_KEY = 'settings.notifications.timerDone';
 // Target feedback is a polling fallback for backgrounded/sleeping windows. It
 // observes durable timestamps; it never changes session or completion state.
 export function useTargetReachedTick() {
-  const { t } = useLocale();
+  // Use the current language without cancelling an in-flight notification.
+  const t = useEffectEvent(useLocale().t);
   const hasRunningSession = useFrilDayStore((state) =>
     state.timeEntries.some(
       (timeEntry) =>
@@ -97,5 +98,5 @@ export function useTargetReachedTick() {
       document.removeEventListener('visibilitychange', onVisibility);
       window.clearInterval(id);
     };
-  }, [hasRunningSession, t]);
+  }, [hasRunningSession]);
 }

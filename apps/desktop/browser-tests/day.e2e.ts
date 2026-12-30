@@ -139,25 +139,50 @@ for (const [transition, start, expected] of [
   });
 }
 
+async function recordNotifications(app: Page, permission: string) {
+  await app.context().addInitScript((state) => {
+    Object.defineProperty(window, 'Notification', { configurable: true, value: { permission: state } });
+    ServiceWorkerRegistration.prototype.showNotification = async (title, options) => {
+      const previous = JSON.parse(localStorage.getItem('deliveries') ?? '[]');
+      localStorage.setItem('deliveries', JSON.stringify([...previous, { title, body: options?.body }]));
+    };
+  }, permission);
+}
+
+async function schedulePrivateReminder(app: Page) {
+  await app.reload();
+  await app.getByRole('tab', { name: 'Reminders' }).tap();
+  await app.getByRole('button', { name: 'Manage reminders' }).tap();
+  const dialog = app.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Add reminder' }).tap();
+  await dialog.getByLabel('Private label (optional)').fill('Private appointment details');
+  await dialog.getByLabel('Local time').fill('10:02');
+  await dialog.getByRole('button', { name: 'Save', exact: true }).tap();
+  await expect(dialog.getByText('Private appointment details')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close', exact: true }).tap();
+}
+
+test('a due reminder survives a cold start with a different saved language', async ({ app }) => {
+  await recordNotifications(app, 'granted');
+  await schedulePrivateReminder(app);
+  await openPage(app, 'Settings');
+  await app.getByRole('combobox', { name: 'Language' }).selectOption('ko');
+  await expect.poll(async () => JSON.parse(await stored(app)).settings.locale).toBe('ko');
+  await app.clock.setSystemTime(new Date('2026-03-10T10:02:00+09:00'));
+  await app.reload();
+  await expect(app.locator('html')).toHaveAttribute('lang', 'ko');
+  await expect.poll(async () => (await day(app)).reminderOccurrences[0]?.status).toBe('delivered');
+  await app.reload();
+  await expect(app.getByRole('heading', { level: 1 })).toBeVisible();
+  expect(await app.evaluate(() => JSON.parse(localStorage.getItem('deliveries') ?? '[]'))).toEqual([
+    { title: 'FrilDay 알림', body: '예정된 알림이 있습니다.' },
+  ]);
+});
+
 for (const permission of ['granted', 'denied']) {
   test(`reminder privacy, delivery and restart with permission ${permission}`, async ({ app, phone }) => {
-    await app.context().addInitScript((state) => {
-      Object.defineProperty(window, 'Notification', { configurable: true, value: { permission: state } });
-      ServiceWorkerRegistration.prototype.showNotification = async (title, options) => {
-        const previous = JSON.parse(localStorage.getItem('deliveries') ?? '[]');
-        localStorage.setItem('deliveries', JSON.stringify([...previous, { title, body: options?.body }]));
-      };
-    }, permission);
-    await app.reload();
-    await app.getByRole('tab', { name: 'Reminders' }).tap();
-    await app.getByRole('button', { name: 'Manage reminders' }).tap();
-    const dialog = app.getByRole('dialog');
-    await dialog.getByRole('button', { name: 'Add reminder' }).tap();
-    await dialog.getByLabel('Private label (optional)').fill('Private appointment details');
-    await dialog.getByLabel('Local time').fill('10:02');
-    await dialog.getByRole('button', { name: 'Save', exact: true }).tap();
-    await expect(dialog.getByText('Private appointment details')).toBeVisible();
-    await dialog.getByRole('button', { name: 'Close', exact: true }).tap();
+    await recordNotifications(app, permission);
+    await schedulePrivateReminder(app);
     await phone.pass(2);
     const status = permission === 'granted' ? 'delivered' : 'permissionDenied';
     await expect.poll(async () => (await day(app)).reminderOccurrences[0]?.status).toBe(status);
