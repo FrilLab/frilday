@@ -40,6 +40,8 @@ tauri-plugin-log = "2"
 tauri-plugin-store = "2.4.2"
 url = "2.5"
 time = { version = "0.3", features = ["formatting", "macros", "parsing"] }
+tauri-plugin-updater = "2.14.1"
+tempfile = "3"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6"

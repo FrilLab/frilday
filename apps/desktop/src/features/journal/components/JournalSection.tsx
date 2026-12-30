@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { create } from 'zustand';
+import { useQuickMemo } from '../quickMemo';
 import { ChevronLeft, ChevronRight, Download, NotebookPen, Plus, Search, Trash2 } from 'lucide-react';
 import { LocaleContext } from '../../../i18n/context';
 import { platformRuntime } from '../../../infrastructure/platform';
@@ -8,10 +8,6 @@ import { deleteJournalEntry, loadAppData, saveJournalEntry } from '../../../infr
 import { draftAfterQuickMemoSave, shiftJournalDate } from '../journalModel';
 import type { JournalEntry, Plan, Task, TaskDailyMemo, TimeEntry } from '../../../shared/types';
 import { Button, Dialog } from '../../../shared/ui';
-
-// Today unmounts on main navigation. Keep one unsaved note in this window
-// only, separate from saved entries, backups and the app's persistence layer.
-const useQuickMemo = create(() => ({ text: '', date: '', saving: false }));
 
 function makeId(): string {
   return crypto.randomUUID();

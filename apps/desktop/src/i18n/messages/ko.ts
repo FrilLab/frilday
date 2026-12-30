@@ -750,6 +750,22 @@ export const ko = {
   },
 
   settings: {
+    updates: {
+      title: 'FrilDay 업데이트',
+      automatic: '시작할 때 GitHub에서 새 버전 확인',
+      check: '지금 확인',
+      checking: '확인 중…',
+      current: '최신 버전입니다.',
+      available: '설정에서 FrilDay {version} 버전을 설치할 수 있어요.',
+      install: '{version} 설치…',
+      confirm: '설치 후 다시 시작',
+      disclosure: '다운로드한 파일을 검증한 뒤 앱 데이터 폴더에 암호화되지 않은 JSON 백업을 저장하고 다시 시작합니다. 파일을 열 수 있는 사람은 일지와 메모를 읽을 수 있습니다.',
+      installing: '업데이트를 검증하고 재시작을 준비하고 있어요…',
+      active: '진행 중이거나 일시 정지한 타이머를 먼저 종료해 주세요.',
+      pending: '빠른 메모를 저장하고 저장 오류를 해결한 뒤 다시 시도해 주세요.',
+      backup: '백업을 확인할 수 없어 설치를 중단했습니다.',
+      failed: '업데이트에 실패했습니다. 연결을 확인하고 다시 시도해 주세요.',
+    },
     backup: {
       title: '백업 및 복원',
       desc: '루틴, 계획, 측정 시간, 읽기, 저널, 알림을 파일 하나로 저장합니다.',

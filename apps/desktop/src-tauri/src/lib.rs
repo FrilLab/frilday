@@ -18,6 +18,7 @@ mod plugins;
 mod quick_actions;
 mod session_authority;
 mod system_open;
+mod updates;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -54,6 +55,9 @@ pub fn run() {
             persistence::set_setting,
             persistence::get_migration_marker,
             persistence::set_migration_marker,
+            updates::desktop_updates_enabled,
+            updates::desktop_check_update,
+            updates::desktop_install_update,
             backup::export_readable_backup,
             backup::preview_readable_backup,
             backup::restore_readable_backup,

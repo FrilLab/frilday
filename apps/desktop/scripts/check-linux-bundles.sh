@@ -10,7 +10,7 @@ image=$(realpath "$bundle"/appimage/*.AppImage)
 for root in "$tmp/deb" "$tmp/squashfs-root"; do
   launcher="$root/usr/share/applications/FrilDay.desktop"
   grep -Fxq 'Name=FrilDay' "$launcher"
-  grep -Eq '^Categories=.+;' "$launcher"
+  grep -Eq '^Categories=[^;[:space:]]+' "$launcher"
   grep -Fxq 'Icon=frilday-desktop' "$launcher"
   test -x "$root/usr/bin/frilday-desktop"
   for size in 32 48 64 128 512; do

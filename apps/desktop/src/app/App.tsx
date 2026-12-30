@@ -1,5 +1,6 @@
 import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 
+import { initializeUpdates } from './desktopUpdateStore';
 import { AppSidebar } from './layout/AppSidebar';
 import { WebUpdateBar } from '../features/web/WebUpdateBar';
 import { ErrorBanner } from './layout/ErrorBanner';
@@ -71,6 +72,7 @@ export default function App() {
 
   useEffect(() => {
     if (!m.hydrated) return;
+    if (platformRuntime.isNativeDesktop()) void initializeUpdates();
 
     let active = true;
     let unlisten: (() => void) | null = null;

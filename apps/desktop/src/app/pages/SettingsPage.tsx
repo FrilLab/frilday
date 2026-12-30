@@ -38,6 +38,7 @@ import {
   type DesktopCapabilities,
 } from '../../infrastructure/tauri/desktopShell';
 import { platformRuntime } from '../../infrastructure/platform';
+import { DesktopUpdates } from '../DesktopUpdates';
 import { BackupSettings } from '../../features/backup/BackupSettings';
 import { WebDeviceSettings } from '../../features/web/WebDeviceSettings';
 import { Badge, Button, Input, Select } from '../../shared/ui';
@@ -700,6 +701,7 @@ export function SettingsPage(props: {
           {!isWeb && (
             <SettingsSection title={t('settings.sections.desktop')}>
               <DesktopTraySettings />
+              {isNative && <DesktopUpdates />}
             </SettingsSection>
           )}
 

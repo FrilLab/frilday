@@ -32,6 +32,13 @@
       }
     }
   },
+  "plugins": {
+    "updater": {
+      "pubkey": "",
+      "requireSignedVersion": true,
+      "endpoints": ["https://github.com/FrilLab/frilday/releases/latest/download/latest.json"]
+    }
+  },
   "bundle": {
     "linux": {
       "deb": {
