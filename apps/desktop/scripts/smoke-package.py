@@ -72,19 +72,28 @@ def check_controls(process, database):
     raise TimeoutError("Mini Timer did not finish the original session")
 
 
+def check_hidden(process, *, hide=False):
+    # NSRunningApplication caches the current state until the main run loop
+    # advances. A fixed delay can still return the state from before hide().
+    subprocess.run(["osascript", "-l", "JavaScript", "-e", f"""
+        ObjC.import('AppKit');
+        const app = $.NSRunningApplication.runningApplicationWithProcessIdentifier({process.pid});
+        const tick = () => $.NSRunLoop.mainRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.1));
+        if ({str(hide).lower()}) {{
+            for (let n = 0; !app.isFinishedLaunching && n < 30; n++) tick();
+            if (!app.isHidden) app.hide;
+            for (let n = 0; (!app.isHidden || app.isActive) && n < 40; n++) tick();
+        }}
+        if (!app.isHidden || app.isActive) throw Error('The test app is not hidden');
+    """], check=True, timeout=10)
+
+
 def check_background_reminders(process, database):
     # Hide only the test copy. WebKit can suspend its timers after a short
     # grace period, even when the app is still running in the menu bar.
     if int(platform.mac_ver()[0].split(".")[0]) < 14:
         return  # WebKit does not expose a background scheduling policy here.
-    subprocess.run(["osascript", "-l", "JavaScript", "-e", f"""
-        ObjC.import('AppKit');
-        const app = $.NSRunningApplication.runningApplicationWithProcessIdentifier({process.pid});
-        for (let n = 0; !app.isFinishedLaunching && n < 30; n++) delay(0.1);
-        if (!app.isHidden) app.hide;
-        delay(1);
-        if (app.isActive) throw Error('Could not background the test app');
-    """], check=True, timeout=10)
+    check_hidden(process, hide=True)
     time.sleep(13)
     # An expired claim should become missed on the next background check.
     # It can never send a real notification, including across midnight.
@@ -105,6 +114,7 @@ def check_background_reminders(process, database):
         while process.poll() is None and time.monotonic() < deadline:
             if db.execute("""SELECT 1 FROM reminder_occurrences
                             WHERE schedule_id LIKE 'hidden-%' AND status='missed'""").fetchone():
+                check_hidden(process)
                 print("Verified reminder reconciliation with the app in the background")
                 return
             time.sleep(0.5)
