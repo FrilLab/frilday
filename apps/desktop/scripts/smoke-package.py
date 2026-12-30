@@ -2,11 +2,12 @@
 
 import argparse
 import os
+import signal
 import sqlite3
 import subprocess
 import sys
 import time
-from contextlib import closing
+from contextlib import closing, suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -70,7 +71,10 @@ def check_controls(process, database):
 
 
 def launch(executable, env, database, expected, entries, controls=False):
-    process = subprocess.Popen([str(executable)], env=env)
+    # Extract-and-run keeps the AppImage runtime as a parent. Give each
+    # launch its own process group so a child cannot keep the profile locked.
+    group = sys.platform == "linux"
+    process = subprocess.Popen([str(executable)], env=env, start_new_session=group)
     try:
         deadline = time.monotonic() + 60
         while time.monotonic() < deadline:
@@ -113,12 +117,19 @@ def launch(executable, env, database, expected, entries, controls=False):
                     raise
         raise TimeoutError("Packaged client did not initialize its database")
     finally:
-        if process.poll() is None:
+        if group:
+            with suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGTERM)
+        elif process.poll() is None:
             process.terminate()
         try:
             process.wait(timeout=10)
         except subprocess.TimeoutExpired:
-            process.kill()
+            if group:
+                with suppress(ProcessLookupError):
+                    os.killpg(process.pid, signal.SIGKILL)
+            else:
+                process.kill()
             process.wait()
 
 
