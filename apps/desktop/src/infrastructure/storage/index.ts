@@ -20,6 +20,7 @@ import type {
 import {
   appDb,
   type PersistedAppData,
+  type PlanReminderChange,
 } from '../tauri/db';
 import { hasBackend } from '../backend';
 import { isTauri } from '../tauri/runtime';
@@ -367,16 +368,18 @@ export async function setCompletion(
   date: string,
   completed: boolean,
   planId?: string | null,
+  materializedPlan?: Plan | null,
+  autoArchive = false,
 ): Promise<void> {
   if (!hasBackend()) return;
   await ensureLegacyMigration();
-  await appDb.setCompletion(taskId, date, completed, planId);
+  await appDb.setCompletion(taskId, date, completed, planId, materializedPlan, autoArchive);
 }
 
-export async function savePlan(plan: Plan): Promise<void> {
+export async function savePlan(plan: Plan, reminder?: PlanReminderChange): Promise<void> {
   if (!hasBackend()) return;
   await ensureLegacyMigration();
-  await appDb.savePlan(plan);
+  await appDb.savePlan(plan, reminder);
 }
 
 export async function deletePlan(planId: string): Promise<void> {

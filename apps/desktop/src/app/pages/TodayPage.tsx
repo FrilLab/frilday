@@ -77,19 +77,19 @@ export function TodayPage(props: {
   activeTimerPhase: ActiveTimerPhase;
   getMemoText: (taskId: string, date: string) => string;
   onSaveMemo: (input: { taskId: string; date: string; text: string }) => void | Promise<boolean>;
-  onToggleToday: (task: Task) => void;
+  onToggleToday: (task: Task) => void | Promise<boolean>;
   onSetPlanDuration: (input: {
     taskId: string;
     date: string;
     planId?: string;
     durationMinutes: number | null;
     clearToNoTarget?: boolean;
-  }) => void;
+  }) => void | Promise<boolean>;
   onAddPlan: () => void;
   onCreateRoutine: () => void;
   onEditOneOff: (planId: string) => void;
-  onSkipPlan: (input: { taskId: string; date: string }) => void;
-  onRestorePlan: (input: { taskId: string; date: string }) => void;
+  onSkipPlan: (input: { taskId: string; date: string }) => void | Promise<boolean>;
+  onRestorePlan: (input: { taskId: string; date: string }) => void | Promise<boolean>;
   onArchive: (taskId: string) => void;
   onStartTimer: (task: Task) => void;
   onStopTimer: (task: Task) => void;
@@ -453,9 +453,11 @@ export function TodayPage(props: {
           }}
           onMarkComplete={
             canMarkComplete
-              ? () => {
+              ? async () => {
                   setCompletionRequestedId(compactTimer.task.id);
-                  onToggleToday(compactTimer.task);
+                  if (await onToggleToday(compactTimer.task) === false) {
+                    setCompletionRequestedId(null);
+                  }
                 }
               : undefined
           }

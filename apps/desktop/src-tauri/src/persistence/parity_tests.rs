@@ -33,7 +33,13 @@ async fn call(
     // function behind the command.
     match command {
         "save_task" => save_task_in_pool(&pool, &arg(args, "task")).await.map(out),
-        "save_plan" => save_plan_in_pool(&pool, &arg(args, "plan")).await.map(out),
+        "save_plan" => save_plan_in_pool(
+            &pool,
+            &arg(args, "plan"),
+            arg::<Option<PlanReminderRequest>>(args, "reminder").as_ref(),
+        )
+        .await
+        .map(out),
         "set_setting" => {
             let request: SettingRequest = arg(args, "request");
             set_setting_value(&pool, &request.key, &request.value)
@@ -161,8 +167,20 @@ fn the_shared_day_ends_in_the_shared_state() {
         app.manage(SessionAuthorityState::default());
 
         for (index, step) in day["steps"].as_array().unwrap().iter().enumerate() {
-            let result = call(&app, step["command"].as_str().unwrap(), &step["args"]).await;
             let refused = step["refused"] == json!(true);
+            let before = if refused {
+                Some(call(&app, "load_app_data", &json!({})).await.unwrap())
+            } else {
+                None
+            };
+            let result = call(&app, step["command"].as_str().unwrap(), &step["args"]).await;
+            if let Some(before) = before {
+                assert_eq!(
+                    call(&app, "load_app_data", &json!({})).await.unwrap(),
+                    before,
+                    "partial write at step {index}"
+                );
+            }
             assert_eq!(result.is_err(), refused, "step {index}: {step} {result:?}");
             if let Some(expected) = step.get("result") {
                 assert_eq!(result.as_ref(), Ok(expected), "step {index}: {step}");

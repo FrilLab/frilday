@@ -9,11 +9,9 @@ import type {
   TimeEntry,
 } from '../../shared/types';
 import {
-  cancelReminderSchedule,
   loadAppData,
   deletePlan,
   savePlan,
-  saveReminderSchedule,
   saveTask,
   saveTaskDailyMemo,
   saveTimeEntries,
@@ -22,7 +20,6 @@ import {
 } from '../../infrastructure/storage';
 import { hasBackend } from '../../infrastructure/backend';
 import { isValidYmd, toYmd } from '../../shared/utils/date';
-import { formatTimeOfDay } from '../../shared/utils/timeOfDay';
 import {
   createSerialQueue,
   type AsyncOperation,
@@ -38,7 +35,6 @@ import { upsertDailyMemo } from '../../domain/memo';
 import { createRoutinePlan, routinePlanId } from '../../domain/plan/plan';
 import {
   createOneOffPlan,
-  planReminderId,
   type OneOffPlanInput,
 } from '../../domain/plan/oneOffPlan';
 import {
@@ -124,24 +120,24 @@ interface FrilDayState {
 
   archiveTask: (taskId: string) => Promise<boolean>;
   restoreTask: (taskId: string) => Promise<boolean>;
-  toggleToday: (input: { taskId: string; today: Date }) => Promise<void>;
+  toggleToday: (input: { taskId: string; today: Date }) => Promise<boolean>;
   setPlanDurationOverride: (input: {
     taskId: string;
     date: string;
     planId?: string;
     durationMinutes: number | null;
     clearToNoTarget?: boolean;
-  }) => boolean;
+  }) => Promise<boolean>;
   saveOneOffPlan: (
     input: OneOffPlanInput & {
       planId?: string;
       linkedRoutineId?: string | null;
-      remind: boolean;
+      remind?: boolean;
     },
   ) => Promise<boolean>;
-  deleteOneOffPlan: (planId: string) => boolean;
-  skipPlan: (input: { taskId: string; date: string }) => boolean;
-  restorePlan: (input: { taskId: string; date: string; planId?: string }) => boolean;
+  deleteOneOffPlan: (planId: string) => Promise<boolean>;
+  skipPlan: (input: { taskId: string; date: string }) => Promise<boolean>;
+  restorePlan: (input: { taskId: string; date: string; planId?: string }) => Promise<boolean>;
   movePlan: (input: {
     taskId: string;
     planId?: string;
@@ -246,32 +242,33 @@ async function persist(
   }
 }
 
-/** Keep at most one reminder per Plan, and never schedule one in the past. */
-async function syncPlanReminder(plan: Plan, remind: boolean): Promise<void> {
-  const id = planReminderId(plan.id);
-  const minute = plan.scheduledMinute ?? null;
-  const now = Date.now();
-  const startsAt =
-    minute == null
-      ? null
-      : new Date(`${plan.date}T${formatTimeOfDay(minute)}:00`).getTime();
-  if (!remind || minute == null || startsAt == null || startsAt <= now) {
-    await cancelReminderSchedule(id, plan.date);
-    return;
-  }
-  await saveReminderSchedule({
-    id,
-    targetKind: 'plan',
-    targetId: plan.id,
-    label: plan.title ?? null,
-    startDate: plan.date,
-    minuteOfDay: minute,
-    ruleKind: 'once',
-    daysOfWeek: [],
-    isEnabled: true,
-    createdAtMillis: now,
-    updatedAtMillis: now,
-  });
+// A calendar reload that has already started must also see queued local edits.
+let planEditRevision = 0;
+
+function commitPlan(
+  plan: Plan,
+  failure: string,
+  reminder?: Parameters<typeof savePlan>[1],
+): Promise<boolean> {
+  planEditRevision += 1;
+  return persist(async () => {
+    await savePlan(plan, reminder);
+    useFrilDayStore.setState((state) => ({
+      plans: [plan, ...state.plans.filter((item) => item.id !== plan.id)],
+      errorMsg: '',
+    }));
+  }, failure);
+}
+
+function removePlan(id: string, failure: string): Promise<boolean> {
+  planEditRevision += 1;
+  return persist(async () => {
+    await deletePlan(id);
+    useFrilDayStore.setState((state) => ({
+      plans: state.plans.filter((plan) => plan.id !== id),
+      errorMsg: '',
+    }));
+  }, failure);
 }
 
 function persistTimerEntries(entries: TimeEntry[], failureMessage: string) {
@@ -279,14 +276,14 @@ function persistTimerEntries(entries: TimeEntry[], failureMessage: string) {
 }
 
 const enqueuePersistence = createSerialQueue();
-const enqueueCompletionToggle = createSerialQueue();
+const enqueueCompletionToggle = createSerialQueue<boolean>();
 // Serialize starts and stops so two quick actions cannot observe the same
 // stale session list and create competing active sessions.
 const enqueueTimerMutation = createSerialQueue<TimerMutationResult>();
 
 export async function flushPendingWrites() {
   await Promise.all([
-    enqueueCompletionToggle(async () => {}),
+    enqueueCompletionToggle(async () => true),
     enqueueTimerMutation(async () => ({ ok: true, changed: false })),
   ]);
   await enqueuePersistence(async () => {});
@@ -324,9 +321,10 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
       while (!applied) {
         await enqueuePersistence(async () => {
           const currentPlans = get().plans;
+          const revision = planEditRevision;
           const { plans } = await loadAppData();
           // Retry after queued writes if a local edit arrived during the read.
-          if (get().plans === currentPlans) {
+          if (get().plans === currentPlans && revision === planEditRevision) {
             set({ plans });
             applied = true;
           }
@@ -459,15 +457,10 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
         movedToYmd: null,
       });
 
-      set({
-        plans: [plan, ...get().plans.filter((item) => item.id !== plan.id)],
-        errorMsg: '',
+      return commitPlan(plan, message('error.savePlan'), {
+        enabled: remind,
+        label: routine.title,
       });
-      persist(async () => {
-        await savePlan(plan);
-        await syncPlanReminder({ ...plan, title: routine.title }, remind);
-      }, message('error.savePlan'));
-      return true;
     }
 
     const current = planId
@@ -492,18 +485,10 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
       return false;
     }
 
-    set({
-      plans: [plan, ...get().plans.filter((item) => item.id !== plan.id)],
-      errorMsg: '',
-    });
-    persist(async () => {
-      await savePlan(plan);
-      await syncPlanReminder(plan, remind);
-    }, message('error.savePlan'));
-    return true;
+    return commitPlan(plan, message('error.savePlan'), { enabled: remind });
   },
 
-  deleteOneOffPlan: (planId) => {
+  deleteOneOffPlan: async (planId) => {
     const current = get().plans.find(
       (plan) => plan.id === planId && isOneOffPlan(plan),
     );
@@ -512,15 +497,10 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
       set({ errorMsg: message('error.pastPlan') });
       return false;
     }
-    set({ plans: get().plans.filter((plan) => plan.id !== planId), errorMsg: '' });
-    persist(async () => {
-      await cancelReminderSchedule(planReminderId(planId), current.date);
-      await deletePlan(planId);
-    }, message('error.removePlan'));
-    return true;
+    return removePlan(planId, message('error.removePlan'));
   },
 
-  setPlanDurationOverride: ({
+  setPlanDurationOverride: async ({
     taskId,
     date,
     planId,
@@ -547,12 +527,7 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
               : durationMinutes,
           scheduledMinute: oneOff.scheduledMinute ?? null,
         });
-        set({
-          plans: [nextPlan, ...get().plans.filter((plan) => plan.id !== oneOff.id)],
-          errorMsg: '',
-        });
-        persist(() => savePlan(nextPlan), message('error.updatePlan'));
-        return true;
+        return commitPlan(nextPlan, message('error.updatePlan'));
       } catch (error) {
         set({
           errorMsg: error instanceof Error ? error.message : message('error.updatePlan'),
@@ -603,26 +578,14 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
             baselineDurationMinutes: null,
             durationOverrideMinutes: null,
           });
-      set({
-        plans: [nextPlan, ...get().plans.filter((plan) => plan.id !== nextPlan.id)],
-        errorMsg: '',
-      });
-      persist(() => savePlan(nextPlan), message('error.updatePlan'));
-      return true;
+      return commitPlan(nextPlan, message('error.updatePlan'));
     }
     if (durationMinutes == null && current?.status === 'moved') {
       const nextPlan = { ...current, durationOverrideMinutes: null };
-      set({
-        plans: [nextPlan, ...get().plans.filter((plan) => plan.id !== id)],
-        errorMsg: '',
-      });
-      persist(() => savePlan(nextPlan), message('error.restorePlan'));
-      return true;
+      return commitPlan(nextPlan, message('error.restorePlan'));
     }
     if (durationMinutes == null && current) {
-      set({ plans: get().plans.filter((plan) => plan.id !== id), errorMsg: '' });
-      persist(() => deletePlan(id), message('error.restorePlan'));
-      return true;
+      return removePlan(id, message('error.restorePlan'));
     }
     if (durationMinutes == null) return true;
     const nextPlan = current
@@ -639,16 +602,10 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
           baselineDurationMinutes: task.durationMinutes,
           durationOverrideMinutes: durationMinutes,
         });
-    const nextPlans = [
-      nextPlan,
-      ...get().plans.filter((plan) => plan.id !== nextPlan.id),
-    ];
-    set({ plans: nextPlans, errorMsg: '' });
-    persist(() => savePlan(nextPlan), message('error.updatePlan'));
-    return true;
+    return commitPlan(nextPlan, message('error.updatePlan'));
   },
 
-  skipPlan: ({ taskId, date }) => {
+  skipPlan: async ({ taskId, date }) => {
     const task = get().tasks.find((candidate) => candidate.id === taskId);
     if (!task) {
       set({ errorMsg: message('error.taskNotFound') });
@@ -668,15 +625,10 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
       status: 'skipped',
       movedToYmd: null,
     });
-    set({
-      plans: [nextPlan, ...get().plans.filter((plan) => plan.id !== nextPlan.id)],
-      errorMsg: '',
-    });
-    persist(() => savePlan(nextPlan), message('error.skipPlan'));
-    return true;
+    return commitPlan(nextPlan, message('error.skipPlan'), { enabled: false });
   },
 
-  restorePlan: ({ taskId, date, planId }) => {
+  restorePlan: async ({ taskId, date, planId }) => {
     const id = planId ?? routinePlanId(taskId, date);
     const current = get().plans.find((plan) => plan.id === id);
     if (!current) return true;
@@ -695,17 +647,10 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
 
     if (current.status === 'moved') {
       const nextPlan = { ...current, durationOverrideMinutes: null };
-      set({
-        plans: [nextPlan, ...get().plans.filter((plan) => plan.id !== id)],
-        errorMsg: '',
-      });
-      persist(() => savePlan(nextPlan), message('error.restorePlan'));
-      return true;
+      return commitPlan(nextPlan, message('error.restorePlan'));
     }
 
-    set({ plans: get().plans.filter((plan) => plan.id !== id), errorMsg: '' });
-    persist(() => deletePlan(id), message('error.restorePlan'));
-    return true;
+    return removePlan(id, message('error.restorePlan'));
   },
 
   movePlan: async ({ taskId, planId, fromDate, destinationDate }) => {
@@ -763,23 +708,10 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
         status: 'planned' as const,
         movedToYmd: null,
       };
-      if (restoredPlan.durationOverrideMinutes == null) {
-        set({
-          plans: get().plans.filter((plan) => plan.id !== sourcePlan.id),
-          errorMsg: '',
-        });
-        persist(() => deletePlan(sourcePlan.id), message('error.restorePlan'));
-      } else {
-        set({
-          plans: [
-            restoredPlan,
-            ...get().plans.filter((plan) => plan.id !== sourcePlan.id),
-          ],
-          errorMsg: '',
-        });
-        persist(() => savePlan(restoredPlan), message('error.restorePlan'));
+      if (restoredPlan.durationOverrideMinutes == null && restoredPlan.scheduledMinute == null) {
+        return removePlan(sourcePlan.id, message('error.restorePlan'));
       }
-      return true;
+      return commitPlan(restoredPlan, message('error.restorePlan'), {});
     }
 
     const conflicts = get().plans.some(
@@ -822,12 +754,7 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
       status: 'moved' as const,
       movedToYmd: destinationDate,
     };
-    set({
-      plans: [nextPlan, ...get().plans.filter((plan) => plan.id !== sourcePlan.id)],
-      errorMsg: '',
-    });
-    persist(() => savePlan(nextPlan), message('error.movePlan'));
-    return true;
+    return commitPlan(nextPlan, message('error.movePlan'), {});
   },
 
   createTask: async ({
@@ -946,7 +873,7 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
           !planIsExecutable(standalonePlan)
         ) {
           set({ errorMsg: message('error.planUnavailableToday') });
-          return;
+          return false;
         }
 
         const completed = !get().completions.some(
@@ -968,12 +895,12 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
                   completion.date === date
                 ),
             );
-        set({ completions: nextCompletions, errorMsg: '' });
-        persist(
+        const saved = await persist(
           () => setCompletion(taskId, date, completed, completed ? standalonePlan.id : null),
           message('error.updateCompletion'),
         );
-        return;
+        if (saved) set({ completions: nextCompletions, errorMsg: '' });
+        return saved;
       }
 
       try {
@@ -1005,53 +932,42 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
                 movedToYmd: null,
               })
             : null;
-        const nextPlans = materializedPlan
-          ? [materializedPlan, ...get().plans]
-          : get().plans;
         const toggledTask = get().tasks.find((task) => task.id === taskId);
-        const taskHasOpenSession = hasOpenTimeEntry(get().timeEntries, taskId);
-        const autoArchived = result.autoArchived && !taskHasOpenSession;
-        const nextTasks =
-          autoArchived && toggledTask
-            ? get().tasks.map((task) =>
-                task.id === taskId ? { ...task, isActive: false } : task,
-              )
-            : get().tasks;
-
+        const autoArchived =
+          completed && result.autoArchived && !hasOpenTimeEntry(get().timeEntries, taskId);
+        if (materializedPlan) planEditRevision += 1;
+        const saved = await persist(
+          () => setCompletion(
+            taskId,
+            date,
+            completed,
+            completed ? planId : null,
+            materializedPlan,
+            autoArchived,
+          ),
+          message('error.updateCompletion'),
+        );
+        if (!saved) return false;
+        set((state) => ({
+          tasks: autoArchived
+            ? state.tasks.map((task) => task.id === taskId ? { ...task, isActive: false } : task)
+            : state.tasks,
+          completions: result.completions,
+          plans: materializedPlan
+            ? [materializedPlan, ...state.plans.filter((plan) => plan.id !== materializedPlan.id)]
+            : state.plans,
+          errorMsg: '',
+        }));
         if (autoArchived && toggledTask) {
           getNotifier().notify({
             level: 'info',
             message: message('toast.autoArchived', { title: toggledTask.title }),
           });
         }
-
-        const next = {
-          tasks: nextTasks,
-          completions: result.completions,
-          plans: nextPlans,
-          timeEntries: get().timeEntries,
-          taskDailyMemos: get().taskDailyMemos,
-        };
-
-        set({ ...next, errorMsg: '' });
-        persist(
-          () =>
-            Promise.all([
-              setCompletion(
-                taskId,
-                date,
-                completed,
-                completed ? planId : null,
-              ),
-              ...(materializedPlan ? [savePlan(materializedPlan)] : []),
-              ...(autoArchived
-                ? [setTaskActive(taskId, false)]
-                : []),
-            ]).then(() => undefined),
-          message('error.updateCompletion'),
-        );
+        return true;
       } catch (error) {
         set({ errorMsg: `${message('error.updateCompletion')} ${formatError(error)}` });
+        return false;
       }
     }),
 
@@ -1139,7 +1055,9 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
         }
         if (!existingPlan) {
           await enqueuePersistence(() => savePlan(executionPlan));
-          set({ plans: [executionPlan, ...get().plans] });
+          set((state) => ({
+            plans: [executionPlan, ...state.plans.filter((plan) => plan.id !== executionPlan.id)],
+          }));
         }
         if (hasBackend()) {
           const output = await startDesktopSession({

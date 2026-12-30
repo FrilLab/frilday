@@ -5,8 +5,8 @@
 
 use frilday_core::{
     JournalEntry, JournalEntryId, JournalEntryInput, LocalDate, ReadingItem, ReadingItemId,
-    ReadingItemInput, ReadingSchedule, ReminderId, ReminderOccurrenceState, ReminderRule,
-    ReminderSchedule, ReminderScheduleInput, ReminderTargetKind, Timestamp, Weekday,
+    ReadingItemInput, ReadingSchedule, ReminderClock, ReminderId, ReminderOccurrenceState,
+    ReminderRule, ReminderSchedule, ReminderScheduleInput, ReminderTargetKind, Timestamp, Weekday,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -250,6 +250,89 @@ pub struct CompletionStateRequest {
     pub completed: bool,
     #[serde(default)]
     pub plan_id: Option<String>,
+    /// A virtual routine occurrence becomes durable with its first completion.
+    pub materialized_plan: Option<PlanRecord>,
+    #[serde(default)]
+    pub auto_archive: bool,
+}
+
+impl CompletionStateRequest {
+    pub fn validate_plan(&self, record: &PlanRecord) -> Result<(), String> {
+        let plan = crate::commands::plan_from_record(record)?;
+        if !plan.is_executable()
+            || plan.effective_date().to_string() != self.date
+            || record.routine_id.as_ref().unwrap_or(&record.id) != &self.task_id
+            || self
+                .materialized_plan
+                .as_ref()
+                .is_some_and(|expected| expected != record)
+        {
+            return Err("The plan changed before completion".to_owned());
+        }
+        Ok(())
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        LocalDate::parse(&self.date).map_err(|error| error.to_string())?;
+        if !self.completed && (self.auto_archive || self.materialized_plan.is_some()) {
+            return Err(
+                "Removing a completion cannot create a plan or archive a routine".to_owned(),
+            );
+        }
+        if let Some(plan) = &self.materialized_plan {
+            if Some(&plan.id) != self.plan_id.as_ref()
+                || plan.routine_id.as_ref() != Some(&self.task_id)
+                || plan.date != self.date
+                || plan.status != "planned"
+                || plan.source.kind != "local"
+            {
+                return Err("Completion and routine occurrence do not match".to_owned());
+            }
+            crate::commands::validate_plan_record(plan)?;
+        }
+        Ok(())
+    }
+}
+
+pub fn plan_reminder_id(plan_id: &str) -> String {
+    format!("plan-reminder:{plan_id}")
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanReminderRequest {
+    /// Omitted when moving a plan. Only move an already enabled reminder.
+    pub enabled: Option<bool>,
+    pub label: Option<String>,
+    pub date: String,
+    pub current_minute_of_day: u16,
+    pub now_millis: i64,
+}
+
+impl PlanReminderRequest {
+    pub fn for_plan(
+        &self,
+        plan: &PlanRecord,
+        enabled_label: Option<String>,
+    ) -> Result<Option<ReminderScheduleRecord>, String> {
+        if !self.enabled.unwrap_or(enabled_label.is_some()) {
+            return Ok(None);
+        }
+        let schedule = ReminderSchedule::upcoming_plan(
+            ReminderId::new(plan_reminder_id(&plan.id)).map_err(|error| error.to_string())?,
+            &crate::commands::plan_from_record(plan)?,
+            self.label
+                .clone()
+                .or(enabled_label.filter(|_| self.enabled.is_none())),
+            ReminderClock {
+                date: LocalDate::parse(&self.date).map_err(|error| error.to_string())?,
+                minute_of_day: self.current_minute_of_day,
+                now: Timestamp::from_unix_millis(self.now_millis),
+            },
+        )
+        .map_err(|error| error.to_string())?;
+        Ok(schedule.as_ref().map(reminder_schedule_to_record))
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]

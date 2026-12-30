@@ -36,20 +36,20 @@ interface TaskListItemProps {
   variant: 'today' | 'manage';
   memoText?: string;
   onSelectTask?: (task: Task) => void;
-  onToggleToday: (task: Task) => void;
+  onToggleToday: (task: Task) => void | Promise<boolean>;
   onSetPlanDuration?: (input: {
     taskId: string;
     date: string;
     planId?: string;
     durationMinutes: number | null;
     clearToNoTarget?: boolean;
-  }) => void;
-  onSkipPlan?: (input: { taskId: string; date: string }) => void;
+  }) => void | Promise<boolean>;
+  onSkipPlan?: (input: { taskId: string; date: string }) => void | Promise<boolean>;
   onRestorePlan?: (input: {
     taskId: string;
     date: string;
     planId?: string;
-  }) => void;
+  }) => void | Promise<boolean>;
   onArchive: (taskId: string) => void;
   onRestore?: (taskId: string) => void;
   onStartTimer: (task: Task) => void;
@@ -146,33 +146,34 @@ export function TaskListItem(props: TaskListItemProps) {
   const [memoDraft, setMemoDraft] = useState(memoText ?? '');
   const memoEditor = useRef({ date: todayYmd, saved: memoText ?? '', writing: null as string | null });
 
-  const saveTodayPlan = () => {
-    if (!onSetPlanDuration) return;
-    if (planNoTarget) {
-      onSetPlanDuration({
-        taskId: task.id,
-        date: todayYmd,
-        planId: taskDayState?.planId ?? undefined,
-        durationMinutes: null,
-        clearToNoTarget: true,
-      });
+  const [savingPlan, setSavingPlan] = useState(false);
+  const [savingCompletion, setSavingCompletion] = useState(false);
+  const applyPlan = async (change: () => void | Promise<boolean>) => {
+    if (savingPlan) return;
+    setSavingPlan(true);
+    try {
+      if (await change() === false) return;
       setPlanDraftState(null);
       setPlanOpen(false);
-      return;
+    } finally {
+      setSavingPlan(false);
     }
-    const duration = Number(planDraft.trim());
-    if (!Number.isInteger(duration) || duration < 1 || duration > 720) {
+  };
+
+  const saveTodayPlan = () => {
+    if (!onSetPlanDuration) return;
+    const duration = planNoTarget ? null : Number(planDraft.trim());
+    if (duration !== null && (!Number.isInteger(duration) || duration < 1 || duration > 720)) {
       onError(tr('task.validation.durationInvalid'));
       return;
     }
-    onSetPlanDuration({
+    void applyPlan(() => onSetPlanDuration({
       taskId: task.id,
       date: todayYmd,
       planId: taskDayState?.planId ?? undefined,
       durationMinutes: duration,
-    });
-    setPlanDraftState(null);
-    setPlanOpen(false);
+      clearToNoTarget: planNoTarget,
+    }));
   };
 
   const onToggleMemo = () => {
@@ -248,19 +249,24 @@ export function TaskListItem(props: TaskListItemProps) {
           {/* Independent completion toggle (never equated with finishing a timer) */}
           <button
             type="button"
-            onClick={() => {
+            onClick={async () => {
               if (!scheduledToday) {
                 onError(tr('note.taskNotScheduledToday'));
                 return;
               }
-              onToggleToday(task);
+              setSavingCompletion(true);
+              try {
+                await onToggleToday(task);
+              } finally {
+                setSavingCompletion(false);
+              }
             }}
             aria-label={tr(
               doneToday ? 'task.markIncomplete' : 'task.markComplete',
               { task: task.title },
             )}
             aria-pressed={doneToday}
-            disabled={!scheduledToday}
+            disabled={!scheduledToday || savingCompletion}
             className={clsx(
               'completion-toggle group flex size-5 shrink-0 items-center justify-center rounded',
               !scheduledToday && 'opacity-40',
@@ -394,7 +400,7 @@ export function TaskListItem(props: TaskListItemProps) {
 
         {/* Expandable Today Plan Adjustment Strip */}
         {canAdjustTodayPlan && planOpen && (
-          <div className="mt-2 flex flex-wrap items-center gap-2 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-muted)] px-3 py-2">
+          <div inert={savingPlan} aria-busy={savingPlan} className="mt-2 flex flex-wrap items-center gap-2 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-muted)] px-3 py-2">
             <span className="text-xs font-medium text-[var(--text-secondary)]">
               {tr('task.todayPlan')}
             </span>
@@ -440,14 +446,11 @@ export function TaskListItem(props: TaskListItemProps) {
               <Button
                 variant="secondary"
                 size="xs"
-                onClick={() => {
-                  onRestorePlan({
-                    taskId: task.id,
-                    date: todayYmd,
-                    planId: taskDayState?.planId ?? undefined,
-                  });
-                  setPlanOpen(false);
-                }}>
+                onClick={() => applyPlan(() => onRestorePlan({
+                  taskId: task.id,
+                  date: todayYmd,
+                  planId: taskDayState?.planId ?? undefined,
+                }))}>
                 {tr('task.restoreRoutinePlan')}
               </Button>
             )}
@@ -455,10 +458,7 @@ export function TaskListItem(props: TaskListItemProps) {
               <Button
                 variant="ghost"
                 size="xs"
-                onClick={() => {
-                  onSkipPlan({ taskId: task.id, date: todayYmd });
-                  setPlanOpen(false);
-                }}>
+                onClick={() => applyPlan(() => onSkipPlan({ taskId: task.id, date: todayYmd }))}>
                 {tr('task.skipToday')}
               </Button>
             )}

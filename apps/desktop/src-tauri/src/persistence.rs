@@ -1319,7 +1319,6 @@ async fn insert_memo(
         "INSERT INTO task_daily_memos (id, task_id, date, text, updated_at)
          VALUES (?, ?, ?, ?, ?)
          ON CONFLICT(task_id, date) DO UPDATE SET
-            id = excluded.id,
             text = excluded.text,
             updated_at = excluded.updated_at",
     )
@@ -1873,19 +1872,77 @@ pub async fn save_plan(
     app: AppHandle,
     database: State<'_, SqlitePool>,
     plan: PlanRecord,
+    reminder: Option<PlanReminderRequest>,
 ) -> Result<(), String> {
     let pool = database.inner().clone();
-    save_plan_in_pool(&pool, &plan).await?;
+    save_plan_in_pool(&pool, &plan, reminder.as_ref()).await?;
     desktop_shell::sync_session_snapshot_from_db(&app, &pool).await;
     Ok(())
 }
 
-async fn save_plan_in_pool(pool: &SqlitePool, plan: &PlanRecord) -> Result<(), String> {
+// An editor may have opened before a timer or completion arrived in another
+// window. Check again while holding the write transaction.
+async fn ensure_editable_plan(
+    transaction: &mut Transaction<'_, Sqlite>,
+    plan_id: &str,
+) -> Result<(), String> {
+    let history = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(
+            SELECT 1 FROM plans p WHERE p.id = ? AND (
+                EXISTS (SELECT 1 FROM time_entries t WHERE t.plan_id = p.id
+                    OR (t.plan_id IS NULL AND t.task_id = p.routine_id AND t.date IN (p.date, p.moved_to_ymd)))
+                OR EXISTS (SELECT 1 FROM completions c WHERE c.plan_id = p.id
+                    OR (c.plan_id IS NULL AND c.task_id = p.routine_id AND c.date IN (p.date, p.moved_to_ymd)))
+            )
+        )",
+    )
+    .bind(plan_id)
+    .fetch_one(&mut **transaction)
+    .await
+    .map_err(|error| format!("Failed to check plan history: {error}"))?;
+    if history {
+        return Err("Cannot edit a plan with recorded activity".to_owned());
+    }
+    Ok(())
+}
+
+async fn save_plan_in_pool(
+    pool: &SqlitePool,
+    plan: &PlanRecord,
+    reminder: Option<&PlanReminderRequest>,
+) -> Result<(), String> {
+    frilday_contract::commands::validate_plan_record(plan)?;
     let mut transaction = pool
-        .begin()
+        .begin_with("BEGIN IMMEDIATE")
         .await
         .map_err(|error| format!("Failed to begin app data transaction: {error}"))?;
+    ensure_editable_plan(&mut transaction, &plan.id).await?;
     insert_plan(&mut transaction, plan).await?;
+    if let Some(request) = reminder {
+        let id = plan_reminder_id(&plan.id);
+        let enabled_label = if request.enabled.is_none() {
+            sqlx::query_scalar::<_, String>(
+                "SELECT COALESCE(label, '') FROM reminder_schedules WHERE id = ? AND is_enabled = 1",
+            )
+            .bind(&id)
+            .fetch_optional(&mut *transaction)
+            .await
+            .map_err(|error| format!("Failed to load the plan reminder: {error}"))?
+        } else {
+            None
+        };
+        if let Some(schedule) = request.for_plan(plan, enabled_label)? {
+            reschedule_reminder(
+                &mut transaction,
+                &schedule,
+                &request.date,
+                request.current_minute_of_day,
+            )
+            .await?;
+        } else {
+            disable_reminder(&mut transaction, &id, None).await?;
+        }
+    }
     transaction
         .commit()
         .await
@@ -1894,13 +1951,43 @@ async fn save_plan_in_pool(pool: &SqlitePool, plan: &PlanRecord) -> Result<(), S
 
 #[tauri::command]
 pub async fn delete_plan(database: State<'_, SqlitePool>, plan_id: String) -> Result<(), String> {
-    let pool = database.inner().clone();
+    let mut transaction = database
+        .begin_with("BEGIN IMMEDIATE")
+        .await
+        .map_err(|error| format!("Failed to begin plan deletion: {error}"))?;
+    ensure_editable_plan(&mut transaction, &plan_id).await?;
+    disable_reminder(&mut transaction, &plan_reminder_id(&plan_id), None).await?;
     sqlx::query("DELETE FROM plans WHERE id = ?")
         .bind(plan_id)
-        .execute(&pool)
+        .execute(&mut *transaction)
         .await
-        .map(|_| ())
-        .map_err(|error| format!("Failed to remove plan: {error}"))
+        .map_err(|error| format!("Failed to remove plan: {error}"))?;
+    transaction
+        .commit()
+        .await
+        .map_err(|error| format!("Failed to commit plan deletion: {error}"))
+}
+
+async fn update_task_activity(
+    connection: &mut SqliteConnection,
+    task_id: &str,
+    active: bool,
+) -> Result<(), String> {
+    let result = sqlx::query(
+        "UPDATE tasks SET is_active = ? WHERE id = ? AND
+            (? OR NOT EXISTS (SELECT 1 FROM time_entries WHERE task_id = ? AND ended_at IS NULL))",
+    )
+    .bind(active)
+    .bind(task_id)
+    .bind(active)
+    .bind(task_id)
+    .execute(connection)
+    .await
+    .map_err(|error| format!("Failed to update task state: {error}"))?;
+    if result.rows_affected() == 0 {
+        return Err("Routine is missing or still has an open timer".to_owned());
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -1908,14 +1995,11 @@ pub async fn set_task_active(
     database: State<'_, SqlitePool>,
     request: TaskActiveRequest,
 ) -> Result<(), String> {
-    let pool = database.inner().clone();
-    sqlx::query("UPDATE tasks SET is_active = ? WHERE id = ?")
-        .bind(if request.is_active { 1_i64 } else { 0_i64 })
-        .bind(request.task_id)
-        .execute(&pool)
+    let mut connection = database
+        .acquire()
         .await
-        .map(|_| ())
-        .map_err(|error| format!("Failed to update task state: {error}"))
+        .map_err(|error| error.to_string())?;
+    update_task_activity(&mut connection, &request.task_id, request.is_active).await
 }
 
 #[tauri::command]
@@ -1956,28 +2040,49 @@ pub async fn set_completion(
     database: State<'_, SqlitePool>,
     request: CompletionStateRequest,
 ) -> Result<(), String> {
-    let pool = database.inner().clone();
+    request.validate()?;
+    let mut transaction = database
+        .begin_with("BEGIN IMMEDIATE")
+        .await
+        .map_err(|error| format!("Failed to begin completion update: {error}"))?;
     if request.completed {
+        if let Some(plan) = &request.materialized_plan {
+            insert_plan_if_absent(&mut transaction, plan).await?;
+        }
+        if let Some(id) = &request.plan_id {
+            let row = sqlx::query_as::<_, PlanRow>("SELECT * FROM plans WHERE id = ?")
+                .bind(id)
+                .fetch_optional(&mut *transaction)
+                .await
+                .map_err(|error| format!("Failed to read completion plan: {error}"))?
+                .ok_or("The plan no longer exists")?;
+            request.validate_plan(&plan_from_row(row)?)?;
+        }
         sqlx::query(
             "INSERT INTO completions (task_id, plan_id, date) VALUES (?, ?, ?)
              ON CONFLICT(task_id, date) DO UPDATE SET plan_id = excluded.plan_id",
         )
-        .bind(request.task_id)
-        .bind(request.plan_id)
-        .bind(request.date)
-        .execute(&pool)
+        .bind(&request.task_id)
+        .bind(&request.plan_id)
+        .bind(&request.date)
+        .execute(&mut *transaction)
         .await
-        .map(|_| ())
-        .map_err(|error| format!("Failed to save completion: {error}"))
+        .map_err(|error| format!("Failed to save completion: {error}"))?;
+        if request.auto_archive {
+            update_task_activity(&mut transaction, &request.task_id, false).await?;
+        }
     } else {
         sqlx::query("DELETE FROM completions WHERE task_id = ? AND date = ?")
             .bind(request.task_id)
             .bind(request.date)
-            .execute(&pool)
+            .execute(&mut *transaction)
             .await
-            .map(|_| ())
-            .map_err(|error| format!("Failed to remove completion: {error}"))
+            .map_err(|error| format!("Failed to remove completion: {error}"))?;
     }
+    transaction
+        .commit()
+        .await
+        .map_err(|error| format!("Failed to commit completion: {error}"))
 }
 
 #[tauri::command]
@@ -2078,7 +2183,20 @@ async fn save_reminder_schedule_in_pool(
         .begin()
         .await
         .map_err(|error| format!("Failed to begin reminder transaction: {error}"))?;
-    insert_reminder_schedule(&mut transaction, schedule, false).await?;
+    reschedule_reminder(&mut transaction, schedule, date, current_minute_of_day).await?;
+    transaction
+        .commit()
+        .await
+        .map_err(|error| format!("Failed to save reminder schedule: {error}"))
+}
+
+async fn reschedule_reminder(
+    transaction: &mut Transaction<'_, Sqlite>,
+    schedule: &ReminderScheduleRecord,
+    date: &str,
+    current_minute_of_day: u16,
+) -> Result<(), String> {
+    insert_reminder_schedule(transaction, schedule, false).await?;
     // While its time is still ahead today, an occurrence that was cancelled or
     // already delivered must not silence it. Other days keep their history.
     let reopened =
@@ -2090,13 +2208,10 @@ async fn save_reminder_schedule_in_pool(
     )
     .bind(&schedule.id)
     .bind(reopened)
-    .execute(&mut *transaction)
+    .execute(&mut **transaction)
     .await
     .map_err(|error| format!("Failed to reschedule reminder occurrences: {error}"))?;
-    transaction
-        .commit()
-        .await
-        .map_err(|error| format!("Failed to save reminder schedule: {error}"))
+    Ok(())
 }
 
 #[tauri::command]
@@ -2151,24 +2266,34 @@ async fn cancel_reminder_schedule_in_pool(
             }
         }
     }
-    sqlx::query("UPDATE reminder_schedules SET is_enabled = 0 WHERE id = ?")
-        .bind(schedule_id.as_str())
-        .execute(&mut *transaction)
-        .await
-        .map_err(|error| format!("Failed to cancel reminder schedule: {error}"))?;
-    sqlx::query(
-        "UPDATE reminder_occurrences SET status = 'cancelled'
-         WHERE schedule_id = ? AND occurrence_date = ? AND status IN ('scheduled', 'claimed')",
-    )
-    .bind(schedule_id.as_str())
-    .bind(&request.date)
-    .execute(&mut *transaction)
-    .await
-    .map_err(|error| format!("Failed to cancel reminder occurrence: {error}"))?;
+    disable_reminder(&mut transaction, schedule_id.as_str(), Some(&request.date)).await?;
     transaction
         .commit()
         .await
         .map_err(|error| format!("Failed to commit reminder cancellation: {error}"))
+}
+
+async fn disable_reminder(
+    transaction: &mut Transaction<'_, Sqlite>,
+    schedule_id: &str,
+    date: Option<&str>,
+) -> Result<(), String> {
+    sqlx::query("UPDATE reminder_schedules SET is_enabled = 0 WHERE id = ?")
+        .bind(schedule_id)
+        .execute(&mut **transaction)
+        .await
+        .map_err(|error| format!("Failed to cancel reminder schedule: {error}"))?;
+    sqlx::query(
+        "UPDATE reminder_occurrences SET status = 'cancelled'
+         WHERE schedule_id = ? AND (? IS NULL OR occurrence_date = ?) AND status IN ('scheduled', 'claimed')",
+    )
+    .bind(schedule_id)
+    .bind(date)
+    .bind(date)
+    .execute(&mut **transaction)
+    .await
+    .map_err(|error| format!("Failed to cancel reminder occurrence: {error}"))?;
+    Ok(())
 }
 
 #[tauri::command]

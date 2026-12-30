@@ -342,3 +342,90 @@ test('a failed daily memo can be retrieved after leaving Today and saved once', 
     expect.objectContaining({ text: 'Remember my draft', date: '2026-03-10' }),
   ]);
 });
+
+test('a plan and its reminder survive failed saves, rescheduling and deletion together', async ({ app }) => {
+  await app.getByRole('button', { name: 'Add plan' }).first().tap();
+  const dialog = app.getByRole('dialog');
+  const save = dialog.getByRole('button', { name: 'Save' });
+  const alert = dialog.getByRole('alert');
+  const title = dialog.getByLabel('Title');
+  const time = dialog.getByLabel('Start time (optional)', { exact: true });
+  const remind = dialog.getByLabel('Remind me at the start time');
+  const data = async () => JSON.parse(await stored(app)).data;
+  const before = await stored(app);
+  await title.fill('Meeting');
+  await time.fill('12:30');
+  await remind.check();
+  const recover = await rejectWrites(app);
+  await save.tap();
+  await expect(alert).toContainText('Failed to save plan');
+  await expect(title).toHaveValue('Meeting');
+  expect(await stored(app)).toBe(before);
+  await recover();
+  await save.tap();
+  await expect(dialog).toBeHidden();
+  await app.reload();
+  const edit = app.getByRole('button', { name: /Edit plan.*Meeting/ });
+  await edit.tap();
+  await expect(remind).toBeChecked();
+  const plan = (await data()).plans[0];
+  const original = (await data()).reminderSchedules[0];
+  expect(original).toMatchObject({
+    id: 'plan-reminder:' + plan.id, targetId: plan.id, minuteOfDay: 750, isEnabled: true,
+  });
+  await time.fill('13:00');
+  await save.tap();
+  await expect(dialog).toBeHidden();
+  const schedules = (await data()).reminderSchedules;
+  expect(schedules).toHaveLength(1);
+  expect(schedules[0]).toMatchObject({
+    id: original.id, minuteOfDay: 780, isEnabled: true, createdAtMillis: original.createdAtMillis,
+  });
+  await edit.tap();
+  const remove = dialog.getByRole('button', { name: 'Delete' });
+  const freeSpace = await rejectWrites(app);
+  await remove.tap();
+  await expect(alert).toContainText('Failed to remove plan');
+  expect((await data()).plans[0].scheduledMinute).toBe(780);
+  expect((await data()).reminderSchedules[0].isEnabled).toBe(true);
+  await freeSpace();
+  await remove.tap();
+  await expect(dialog).toBeHidden();
+  await app.reload();
+  await expect(app.getByRole('heading', { level: 1 })).toBeVisible();
+  expect((await data()).plans).toHaveLength(0);
+  expect((await data()).reminderSchedules[0].isEnabled).toBe(false);
+});
+
+test('completion and auto-archive retry once without fabricating elapsed time', async ({ app }) => {
+  await app.getByRole('button', { name: 'Create routine' }).tap();
+  const dialog = app.getByRole('dialog');
+  await dialog.getByRole('combobox', { name: 'Title' }).fill('Final rehearsal');
+  await dialog.getByRole('button', { name: 'Advanced options' }).tap();
+  await dialog.getByLabel('Auto-archive after completions').fill('1');
+  await dialog.getByRole('button', { name: 'Add', exact: true }).tap();
+  await expect(dialog).toBeHidden();
+  await openPage(app, 'Today');
+  const complete = app.getByRole('button', { name: 'Mark "Final rehearsal" complete' });
+  const recover = await rejectWrites(app);
+  await complete.tap();
+  await expect(app.getByRole('alert')).toContainText('Failed to update completion');
+  await expect(complete).toHaveAttribute('aria-pressed', 'false');
+  await expect(app.getByText(/Archived after its last completion/)).toHaveCount(0);
+  const before = JSON.parse(await stored(app)).data;
+  expect(before.tasks[0].isActive).toBe(true);
+  expect(before.completions).toHaveLength(0);
+  expect(before.plans).toHaveLength(0);
+  await recover();
+  await complete.tap();
+  await expect(app.getByText(/Archived after its last completion/)).toBeVisible();
+  await app.reload();
+  await expect(app.getByRole('heading', { level: 1 })).toBeVisible();
+  const after = JSON.parse(await stored(app)).data;
+  expect(after.tasks[0].isActive).toBe(false);
+  expect(after.plans).toHaveLength(1);
+  expect(after.completions).toEqual([
+    { date: '2026-03-10', taskId: after.tasks[0].id, planId: after.plans[0].id },
+  ]);
+  expect(after.timeEntries).toHaveLength(0);
+});
