@@ -1,5 +1,6 @@
 """Exercise a packaged binary with disposable fresh and upgraded profiles."""
 
+import argparse
 import os
 import sqlite3
 import subprocess
@@ -39,7 +40,36 @@ def reject_duplicate(executable, env, database, owner):
     print("Verified single profile ownership on double launch")
 
 
-def launch(executable, env, database, expected, entries):
+def check_controls(process, database):
+    # Use the installed binary and its real accessibility tree, including on
+    # Windows where a synchronous WebView2 launch can leave the mini window blank.
+    if sys.platform == "win32":
+        driver = ["powershell.exe", "-NoProfile", "-NonInteractive", "-File",
+                  str(Path(__file__).with_name("smoke-windows-ui.ps1"))]
+    elif sys.platform == "linux":
+        driver = ["/usr/bin/python3", str(Path(__file__).with_name("smoke-linux-ui.py"))]
+    else:
+        raise RuntimeError("No accessibility driver for this OS")
+    subprocess.run([*driver, str(process.pid)], check=True, timeout=105)
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline and process.poll() is None:
+        with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
+            rows = db.execute(
+                "SELECT id, minutes, accumulated_millis, ended_at FROM time_entries ORDER BY id"
+            ).fetchall()
+            if len(rows) != 2 or rows[0][:2] != ("legacy-session", 20) or rows[1][0] != "session":
+                raise RuntimeError("Cross-window controls changed session identity or history")
+            if rows[1][3] is not None:
+                if rows[1][1] != 4 or not 240_000 <= rows[1][2] < 300_000:
+                    raise RuntimeError("Unexpected duration after resuming the paused session")
+                verify_migration(db)
+                print("Verified Mini Timer, main window, finished session and legacy records")
+                return
+        time.sleep(0.2)
+    raise TimeoutError("Mini Timer did not finish the original session")
+
+
+def launch(executable, env, database, expected, entries, controls=False):
     process = subprocess.Popen([str(executable)], env=env)
     try:
         deadline = time.monotonic() + 60
@@ -75,6 +105,8 @@ def launch(executable, env, database, expected, entries):
                     print(f"Verified {expected or 'fresh'} profile and WebView startup")
                 if expected == "running":
                     reject_duplicate(executable, env, database, process)
+                if controls:
+                    check_controls(process, database)
                 return
             except sqlite3.OperationalError as error:
                 if "locked" not in str(error) and "no such table" not in str(error):
@@ -90,7 +122,7 @@ def launch(executable, env, database, expected, entries):
             process.wait()
 
 
-def smoke(executable, home):
+def smoke(executable, home, controls):
     env = dict(os.environ, HOME=str(home))
     if sys.platform == "win32":
         # Known folders on Windows ignore HOME. Only use a clean hosted runner.
@@ -181,12 +213,17 @@ def smoke(executable, home):
         db.execute("UPDATE app_meta SET value='paused' WHERE key='package_smoke'")
         db.execute("DELETE FROM app_meta WHERE key='legacy_storage_migrated_v1'")
         db.commit()
-    launch(executable, env, database, "paused", history + [("session", 4, paused, None, 240000)])
+    launch(executable, env, database, "paused",
+           history + [("session", 4, paused, None, 240000)], controls=controls)
     with closing(sqlite3.connect(old / "daily_check.db")) as db:
         if list(db.iterdump()) != original:
             raise RuntimeError("Migration changed the source profile")
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("executable", type=Path)
+    parser.add_argument("--controls", action="store_true")
+    args = parser.parse_args()
     with TemporaryDirectory(prefix="FrilDay 검증 ") as directory:
-        smoke(Path(sys.argv[1]).absolute(), Path(directory))
+        smoke(args.executable.absolute(), Path(directory), args.controls)

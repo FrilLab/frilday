@@ -395,7 +395,7 @@ jobs:
           $app = Join-Path $folder 'frilday-desktop.exe'
           $remove = Join-Path $folder 'uninstall.exe'
           ./apps/desktop/scripts/check-windows-icons.ps1 -Paths @($app, $remove)
-          python apps/desktop/scripts/smoke-package.py $app
+          python apps/desktop/scripts/smoke-package.py $app --controls
           if ($LASTEXITCODE -ne 0) { throw 'Windows startup failed' }
           $uninstall = Start-Process $remove -ArgumentList '/S' -Wait -PassThru
           if ($uninstall.ExitCode -ne 0 -or (Test-Path $app)) { throw 'NSIS removal failed' }
@@ -405,15 +405,29 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          sudo apt-get install -y xvfb xauth dbus-x11
-          stage="$(mktemp -d)"
-          trap 'rm -rf "$stage"' EXIT
-          dpkg-deb --extract release-assets/*.deb "$stage/deb"
-          image=$(realpath release-assets/*.AppImage)
-          (cd "$stage" && "$image" --appimage-extract >/dev/null)
-          for app in "$stage/deb/usr/bin/frilday-desktop" "$stage/squashfs-root/AppRun"; do
-            xvfb-run -a dbus-run-session -- python3 apps/desktop/scripts/smoke-package.py "$app"
-          done
+          (cd release-assets && sha256sum -c SHA256SUMS-linux-x64.txt)
+          deb=$(realpath release-assets/*.deb)
+          package=$(dpkg-deb --field "$deb" Package)
+          test "$package" = fril-day
+          sudo apt-get install -y --no-install-recommends xvfb xauth dbus-x11 at-spi2-core \
+            python3-pyatspi libfuse2t64 desktop-file-utils "$deb"
+          desktop-file-validate /usr/share/applications/FrilDay.desktop
+          runtime="$(mktemp -d)"
+          trap 'rm -rf "$runtime"' EXIT
+          export XDG_RUNTIME_DIR="$runtime" NO_AT_BRIDGE=0
+          xvfb-run -a dbus-run-session -- python3 apps/desktop/scripts/smoke-package.py \
+            /usr/bin/frilday-desktop --controls
+          sudo apt-get remove -y "$package"
+          test ! -e /usr/bin/frilday-desktop
+          test ! -e /usr/share/applications/FrilDay.desktop
+          # Run the AppImage without the DEB on PATH, using the official
+          # extract-and-run fallback on workers with no FUSE device.
+          if [[ ! -c /dev/fuse || ! -w /dev/fuse ]]; then
+            export APPIMAGE_EXTRACT_AND_RUN=1
+            echo "FUSE unavailable, using AppImage extract-and-run"
+          fi
+          xvfb-run -a dbus-run-session -- python3 apps/desktop/scripts/smoke-package.py \
+            release-assets/*.AppImage
 
       - name: Sign final updater payloads with their release version
         if: env.ARTIFACT_KIND == 'release' && env.FRILDAY_UPDATER_PUBLIC_KEY != ''
