@@ -2,12 +2,14 @@
 
 import argparse
 import os
+import platform
 import signal
 import sqlite3
 import subprocess
 import sys
 import time
 from contextlib import closing, suppress
+from datetime import date, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -70,6 +72,45 @@ def check_controls(process, database):
     raise TimeoutError("Mini Timer did not finish the original session")
 
 
+def check_background_reminders(process, database):
+    # Hide only the test copy. WebKit can suspend its timers after a short
+    # grace period, even when the app is still running in the menu bar.
+    if int(platform.mac_ver()[0].split(".")[0]) < 14:
+        return  # WebKit does not expose a background scheduling policy here.
+    subprocess.run(["osascript", "-l", "JavaScript", "-e", f"""
+        ObjC.import('AppKit');
+        const app = $.NSRunningApplication.runningApplicationWithProcessIdentifier({process.pid});
+        for (let n = 0; !app.isFinishedLaunching && n < 30; n++) delay(0.1);
+        if (!app.isHidden) app.hide;
+        delay(1);
+        if (app.isActive) throw Error('Could not background the test app');
+    """], check=True, timeout=10)
+    time.sleep(13)
+    # An expired claim should become missed on the next background check.
+    # It can never send a real notification, including across midnight.
+    with closing(sqlite3.connect(database)) as db:
+        today = date.today()
+        for day in (today, today + timedelta(days=1)):
+            key = f"hidden-{day}"
+            db.execute("""INSERT INTO reminder_schedules
+                (id, target_kind, label, start_date, minute_of_day, rule_kind, days_of_week,
+                 is_enabled, created_at_millis, updated_at_millis)
+                VALUES (?, 'custom', 'test', ?, 0, 'once', '[]', 1, 1, 1)""",
+                       (key, day.isoformat()))
+            db.execute("""INSERT INTO reminder_occurrences
+                (schedule_id, occurrence_date, status, updated_at_millis)
+                VALUES (?, ?, 'claimed', 1)""", (key, day.isoformat()))
+        db.commit()
+        deadline = time.monotonic() + 70
+        while process.poll() is None and time.monotonic() < deadline:
+            if db.execute("""SELECT 1 FROM reminder_occurrences
+                            WHERE schedule_id LIKE 'hidden-%' AND status='missed'""").fetchone():
+                print("Verified reminder reconciliation with the app in the background")
+                return
+            time.sleep(0.5)
+    raise TimeoutError("Background window stopped reconciling reminders")
+
+
 def launch(executable, env, database, expected, entries, controls=False):
     # Extract-and-run keeps the AppImage runtime as a parent. Give each
     # launch its own process group so a child cannot keep the profile locked.
@@ -107,6 +148,8 @@ def launch(executable, env, database, expected, entries, controls=False):
                     if expected:
                         verify_migration(db)
                     print(f"Verified {expected or 'fresh'} profile and WebView startup")
+                if expected is None and sys.platform == "darwin":
+                    check_background_reminders(process, database)
                 if expected == "running":
                     reject_duplicate(executable, env, database, process)
                 if controls:

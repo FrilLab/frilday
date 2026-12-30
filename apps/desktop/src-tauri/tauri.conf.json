@@ -16,6 +16,7 @@
         "title": "FrilDay",
         "width": 800,
         "height": 600,
+        "backgroundThrottling": "throttle",
         "resizable": true,
         "fullscreen": false
       }
