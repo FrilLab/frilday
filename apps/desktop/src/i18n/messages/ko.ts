@@ -594,6 +594,7 @@ export const ko = {
     noneToday: '오늘 예정된 알림이 없습니다.',
     noneScheduled: '알림이 없습니다.',
     localLimit: 'FrilDay가 실행 중일 때 로컬 알림을 표시합니다. 앱을 완전히 종료하거나 운영체제가 중지한 경우 다음 실행 때 지난 알림으로 표시합니다.',
+    permissionSystem: '알림 표시는 시스템의 FrilDay 알림 설정과 방해 금지 모드에 따라 달라집니다.',
     permissionGranted: '알림이 허용되었습니다.',
     permissionNeeded: '로컬 알림 권한이 설정되지 않았습니다.',
     enableNotifications: '알림 허용',

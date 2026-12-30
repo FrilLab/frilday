@@ -607,6 +607,7 @@ export const en = {
     noneToday: 'No reminders scheduled today.',
     noneScheduled: 'No reminders yet.',
     localLimit: 'FrilDay shows local notifications while it is running. After a full quit or OS stop, overdue reminders are marked missed when the app next runs.',
+    permissionSystem: 'Delivery depends on your system’s notification settings for FrilDay and Focus mode.',
     permissionGranted: 'Notifications are allowed.',
     permissionNeeded: 'Local notification permission is not enabled.',
     enableNotifications: 'Enable notifications',

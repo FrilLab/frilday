@@ -171,3 +171,91 @@ for (const permission of ['granted', 'denied']) {
     expect((await day(app)).reminderOccurrences).toHaveLength(1);
   });
 }
+
+test('reminder permissions refresh after returning from system settings', async ({ app }) => {
+  const setPermission = (permission: string) => app.evaluate((value) => {
+    Object.defineProperty(window, 'Notification', { configurable: true, value: { permission: value } });
+    window.dispatchEvent(new Event('focus'));
+  }, permission);
+  await setPermission('denied');
+  await app.getByRole('tab', { name: 'Reminders' }).tap();
+  await app.getByRole('button', { name: 'Manage reminders' }).tap();
+  const dialog = app.getByRole('dialog');
+  await expect(dialog).toContainText('There are no background alarms');
+  await expect(dialog).toContainText('Notifications are blocked');
+  await setPermission('granted');
+  await expect(dialog).toContainText('Notifications are allowed');
+  await setPermission('default');
+  await expect(dialog.getByRole('button', { name: 'Enable notifications' })).toBeVisible();
+  await expect(dialog).not.toContainText('Notifications are allowed');
+});
+
+test('a week of adjustments, overtime and archiving preserves the daily comparison', async ({ app, phone, host }) => {
+  await host.stop();
+  await app.setViewportSize({ width: 800, height: 600 });
+  const dialog = app.getByRole('dialog');
+  const click = (name: string) => app.getByRole('button', { name, exact: true }).click();
+  await click('Create routine');
+  await dialog.getByRole('combobox', { name: 'Title' }).fill('Practice');
+  await dialog.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(dialog).toBeHidden();
+
+  await openPage(app, 'Schedule');
+  const dateTab = (date: string, minutes: number) =>
+    app.getByRole('tab', { name: new RegExp(`2026-03-${date}, ${minutes}m`) });
+  await click('Adjust plan');
+  await dialog.getByRole('spinbutton').fill('20');
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(dateTab('10', 20)).toBeVisible();
+  await dateTab('11', 30).click();
+  await click('Adjust plan');
+  await click('Skip plan');
+  await expect(dateTab('11', 0)).toBeVisible();
+  await dateTab('12', 30).click();
+  await click('Adjust plan');
+  await dialog.getByLabel('Move to date').fill('2026-03-14');
+  await click('Move plan');
+  await expect(dateTab('12', 0)).toBeVisible();
+  await expect(dateTab('14', 30)).toBeVisible();
+
+  await openPage(app, 'Today');
+  await startTimer(app);
+  await phone.pass(10);
+  await click('Pause');
+  await expect(app.getByRole('button', { name: 'Resume', exact: true })).toBeVisible();
+  await phone.pass(5);
+  await click('Resume');
+  await expect(app.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+  await phone.pass(15);
+  await click('Finish');
+  await expect(app.getByRole('button', { name: 'Mark complete', exact: true })).toBeVisible();
+  expect((await day(app)).completions).toHaveLength(0);
+  await click('Mark complete');
+  await click('Back to plan');
+  await click('Expand timer');
+  await addPlan(app, 'Read');
+  await startTimer(app);
+  await phone.pass(10);
+  await click('Finish');
+  await expect.poll(async () => (await day(app)).timeEntries.map(
+    (entry: { minutes: number }) => entry.minutes,
+  ).sort((a: number, b: number) => a - b)).toEqual([10, 25]);
+
+  await app.setViewportSize({ width: 375, height: 667 });
+  await app.reload();
+  await openPage(app, 'Review');
+  const summary = app.getByRole('region', { name: /time summary$/ });
+  await click('Week');
+  await expect(summary).toContainText(/Planned\s*1h 50m\s*Actual\s*35m\s*Variance\s*−1h 15m/);
+  await openPage(app, 'Manage');
+  await click('Archive');
+  await expect(app.getByText(/Routine archived/)).toBeVisible();
+  await app.reload();
+  await openPage(app, 'Review');
+  await click('Day');
+  await expect(summary).toContainText(/Planned\s*50m\s*Actual\s*35m\s*Variance\s*−15m/);
+  await expect(summary).toContainText('1 of 2 planned occurrences marked complete');
+  const routine = app.getByRole('region', { name: 'By Routine' });
+  await expect(routine).toContainText('Archived Routine');
+  await expect(routine).toContainText(/Variance:\s*\+5m/);
+});

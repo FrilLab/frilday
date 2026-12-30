@@ -28,8 +28,8 @@ export function useReminderTick(): void {
         const due = await reconcileTodayReminders(date, nowMillis, minuteOfDay);
         for (const reminder of due) {
           if (!active || !reminder.shouldNotify) continue;
-          const permissionGranted = (await platformNotifications.getPermission()) === 'granted';
-          if (!permissionGranted) {
+          const permission = await platformNotifications.getPermission();
+          if (permission !== 'granted' && permission !== 'system') {
             try {
               await completeReminderNotification(
                 reminder.schedule.id,

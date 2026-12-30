@@ -11,7 +11,7 @@ mock.module('@tauri-apps/api/core', () => ({
   },
 }));
 
-const { getNotifyPermission, sendTimerDoneNotification } = await import(
+const { getNotifyPermission, requestNotifyPermission, sendTimerDoneNotification } = await import(
   '../src/infrastructure/notification'
 );
 
@@ -35,7 +35,8 @@ afterAll(() => {
 });
 
 test('the desktop app sends title and body to its own command', async () => {
-  expect(await getNotifyPermission()).toBe('granted');
+  expect(await getNotifyPermission()).toBe('system');
+  expect(await requestNotifyPermission()).toBe('system');
   expect(await sendTimerDoneNotification({ title: 'FrilDay', body: 'Target reached' })).toBe(true);
   expect(calls).toEqual([
     {

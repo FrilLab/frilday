@@ -8,7 +8,7 @@ case "${1:-}" in
 esac
 [[ $# == 2 && -f "$2" ]] || { echo "Expected exactly one DMG" >&2; exit 1; }
 scripts="$(cd "$(dirname "$0")" && pwd)"
-stage="$(mktemp -d)"
+stage="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/FrilDay-install.XXXXXX")"
 mounted=false
 cleanup() {
   if $mounted; then

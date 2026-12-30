@@ -594,6 +594,7 @@ export const ja = {
     noneToday: '今日のリマインダーはありません。',
     noneScheduled: 'リマインダーはありません。',
     localLimit: 'FrilDay の実行中にローカル通知を表示します。アプリの完全終了や OS による停止後は、次回起動時に期限切れとして表示します。',
+    permissionSystem: '通知の表示は、システムのFrilDayの通知設定や集中モードによって変わります。',
     permissionGranted: '通知は許可されています。',
     permissionNeeded: 'ローカル通知の権限が有効ではありません。',
     enableNotifications: '通知を許可',
