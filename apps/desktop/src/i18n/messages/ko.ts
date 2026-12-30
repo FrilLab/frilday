@@ -153,6 +153,8 @@ export const ko = {
   },
 
   task: {
+    unsavedMemo: '저장하지 못한 메모',
+    discardMemo: '초안 버리기',
     noRoutines: '아직 루틴이 없습니다. 반복하는 일을 루틴으로 만들어 보세요.',
     emptyTodayHint: '오늘만 할 계획을 추가하거나, 반복할 루틴을 만드세요.',
     createTask: '루틴 만들기',

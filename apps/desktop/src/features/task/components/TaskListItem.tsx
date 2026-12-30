@@ -1,4 +1,4 @@
-import { useContext, useState } from 'react';
+import { useContext, useRef, useState } from 'react';
 import type {
   Completion,
   DayOfWeek,
@@ -55,7 +55,7 @@ interface TaskListItemProps {
   onStartTimer: (task: Task) => void;
   onStopTimer: (task: Task) => void;
   onFinishTimer?: (task: Task) => void;
-  onSaveMemo?: (input: { taskId: string; date: string; text: string }) => void;
+  onSaveMemo?: (input: { taskId: string; date: string; text: string }) => void | Promise<boolean>;
   onEditTask?: (task: Task) => void;
   onEditOneOff?: (planId: string) => void;
   onOpenRoutineAnalytics?: (taskId: string) => void;
@@ -144,6 +144,7 @@ export function TaskListItem(props: TaskListItemProps) {
 
   const [memoOpen, setMemoOpen] = useState(false);
   const [memoDraft, setMemoDraft] = useState(memoText ?? '');
+  const memoEditor = useRef({ date: todayYmd, saved: memoText ?? '', writing: null as string | null });
 
   const saveTodayPlan = () => {
     if (!onSetPlanDuration) return;
@@ -175,14 +176,12 @@ export function TaskListItem(props: TaskListItemProps) {
   };
 
   const onToggleMemo = () => {
-    setMemoOpen((prev) => {
-      const next = !prev;
-      if (next) {
-        setMemoDraft(memoText ?? '');
-        setPlanOpen(false);
-      }
-      return next;
-    });
+    if (!memoOpen) {
+      memoEditor.current = { date: todayYmd, saved: memoText ?? '', writing: null };
+      setMemoDraft(memoText ?? '');
+      setPlanOpen(false);
+    }
+    setMemoOpen(!memoOpen);
   };
 
   const onTogglePlanAdjust = () => {
@@ -196,13 +195,18 @@ export function TaskListItem(props: TaskListItemProps) {
     });
   };
 
-  const saveMemo = () => {
-    if (!onSaveMemo || memoDraft.trim() === (memoText ?? '').trim()) return;
-    onSaveMemo({
-      taskId: task.id,
-      date: todayYmd,
-      text: memoDraft,
-    });
+  const saveMemo = async () => {
+    const editor = memoEditor.current;
+    const text = memoDraft.trim();
+    // Blur and the Save click can be delivered before the same write settles.
+    if (!onSaveMemo || text === (editor.writing ?? editor.saved.trim())) return;
+    editor.writing = text;
+    try {
+      const saved = await onSaveMemo({ taskId: task.id, date: editor.date, text });
+      if (saved !== false) editor.saved = text;
+    } finally {
+      if (editor.writing === text) editor.writing = null;
+    }
   };
 
   const canAdjustTodayPlan =
@@ -482,7 +486,7 @@ export function TaskListItem(props: TaskListItemProps) {
                 onClick={() => setMemoOpen(false)}>
                 {tr('common.close')}
               </Button>
-              <Button variant="primary" size="xs" onClick={saveMemo}>
+              <Button variant="primary" size="xs" onMouseDown={(event) => event.preventDefault()} onClick={saveMemo}>
                 {tr('common.save')}
               </Button>
             </div>

@@ -153,6 +153,8 @@ export const ja = {
   },
 
   task: {
+    unsavedMemo: '未保存のメモ',
+    discardMemo: '下書きを破棄',
     noRoutines: 'ルーティンはまだありません。繰り返すことをルーティンにしましょう。',
     emptyTodayHint: '今日だけの予定を追加するか、繰り返すルーティンを作成してください。',
     createTask: 'ルーティン作成',

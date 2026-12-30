@@ -6,6 +6,7 @@ import { initializeUpdates } from './desktopUpdateStore';
 import { AppSidebar } from './layout/AppSidebar';
 import { WebUpdateBar } from '../features/web/WebUpdateBar';
 import { ErrorBanner } from './layout/ErrorBanner';
+import { UnsavedMemo } from './layout/UnsavedMemo';
 
 import { TodayPage } from './pages/TodayPage';
 import { ManagePage } from './pages/ManagePage';
@@ -199,6 +200,7 @@ export default function App() {
         {m.errorMsg && (
           <ErrorBanner message={m.errorMsg} onDismiss={m.clearError} />
         )}
+        <UnsavedMemo onSave={m.handleSaveDailyMemo} />
 
         <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           {m.tab === 'today' && (
@@ -262,6 +264,7 @@ export default function App() {
               onReset={m.handleResetManage}
               createOpen={createRoutineOpen}
               setCreateOpen={setCreateRoutineOpen}
+              saveError={m.errorMsg}
               onCreate={m.handleCreate}
               onUpdateTaskMeta={m.handleUpdateTaskMeta}
               activitySuggestions={m.activitySuggestions}

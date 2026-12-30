@@ -76,7 +76,7 @@ export function TodayPage(props: {
   activeTimerPlannedMinutes: number | null;
   activeTimerPhase: ActiveTimerPhase;
   getMemoText: (taskId: string, date: string) => string;
-  onSaveMemo: (input: { taskId: string; date: string; text: string }) => void;
+  onSaveMemo: (input: { taskId: string; date: string; text: string }) => void | Promise<boolean>;
   onToggleToday: (task: Task) => void;
   onSetPlanDuration: (input: {
     taskId: string;

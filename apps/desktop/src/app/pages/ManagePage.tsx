@@ -41,7 +41,8 @@ export function ManagePage(props: {
   onReset: () => void;
   createOpen: boolean;
   setCreateOpen: (open: boolean) => void;
-  onCreate: (input: CreateTaskInput) => void;
+  onCreate: (input: CreateTaskInput) => void | Promise<boolean>;
+  saveError?: string;
   onUpdateTaskMeta: (input: {
     taskId: string;
     title: string;
@@ -53,7 +54,7 @@ export function ManagePage(props: {
     completionLimit: number | null;
     occurrenceLimit: number | null;
     customDays: DayOfWeek[];
-  }) => boolean;
+  }) => boolean | Promise<boolean>;
   activitySuggestions?: readonly ActivitySuggestion[];
   onToggleToday: (task: Task) => void;
   onArchive: (taskId: string) => void;
@@ -223,7 +224,6 @@ export function ManagePage(props: {
           openTimerTaskId={openTimerTaskId}
           onEditTask={(task) => setEditingTask(task)}
           onOpenRoutineAnalytics={onOpenRoutineAnalytics}
-          onUpdateTaskMeta={onUpdateTaskMeta}
           onToggleToday={onToggleToday}
           onArchive={onArchive}
           onRestore={onRestore}
@@ -249,6 +249,7 @@ export function ManagePage(props: {
         closeLabel={t('common.close')}>
         <TaskForm
           suggestions={activitySuggestions}
+          saveError={props.saveError}
           onCreate={onCreate}
           onCancel={() => setCreateOpen(false)}
           onSuccess={() => setCreateOpen(false)}
@@ -267,6 +268,7 @@ export function ManagePage(props: {
             key={editingTask.id}
             initialTask={editingTask}
             suggestions={activitySuggestions}
+            saveError={props.saveError}
             onUpdate={onUpdateTaskMeta}
             onCancel={() => setEditingTask(null)}
             onSuccess={() => setEditingTask(null)}

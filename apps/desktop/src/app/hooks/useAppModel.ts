@@ -470,16 +470,16 @@ export function useAppModel() {
   };
 
   // Handlers
-  const handleCreate = (input: CreateTaskInput) => {
-    const created = createTask(input);
-    if (!created) return;
+  const handleCreate = async (input: CreateTaskInput) => {
+    if (!(await createTask(input))) return false;
     notifier.notify({
       level: 'success',
       message: t('toast.routineCreated', { title: input.title }),
     });
+    return true;
   };
 
-  const handleUpdateTaskMeta = (input: {
+  const handleUpdateTaskMeta = async (input: {
     taskId: string;
     title: string;
     description: string;
@@ -490,8 +490,8 @@ export function useAppModel() {
     completionLimit: number | null;
     occurrenceLimit: number | null;
     customDays: Task['daysOfWeek'][number][];
-  }): boolean => {
-    const updated = updateTaskMeta(input);
+  }): Promise<boolean> => {
+    const updated = await updateTaskMeta(input);
     if (!updated) return false;
     notifier.notify({
       level: 'success',
@@ -500,34 +500,30 @@ export function useAppModel() {
     return true;
   };
 
-  const handleSaveDailyMemo = (input: {
+  const handleSaveDailyMemo = async (input: {
     taskId: string;
     date: string;
     text: string;
   }) => {
-    setDailyMemo(input);
+    if (!(await setDailyMemo(input))) return false;
     notifier.notify({
       level: 'info',
       message: t('toast.memoSaved'),
     });
+    return true;
   };
 
   const getMemoText = (taskId: string, date: string): string =>
     getDailyMemoText(taskDailyMemos, taskId, date);
 
-  const handleArchive = (taskId: string) => {
-    archiveTask(taskId);
-    // Refused while its timer is open; the store then explains why.
-    const archived = useFrilDayStore
-      .getState()
-      .tasks.some((task) => task.id === taskId && !task.isActive);
-    if (archived) {
+  const handleArchive = async (taskId: string) => {
+    if (await archiveTask(taskId)) {
       notifier.notify({ level: 'info', message: t('toast.routineArchived') });
     }
   };
 
-  const handleRestore = (taskId: string) => {
-    restoreTask(taskId);
+  const handleRestore = async (taskId: string) => {
+    if (!(await restoreTask(taskId))) return;
     setShowArchived(false);
     notifier.notify({
       level: 'success',

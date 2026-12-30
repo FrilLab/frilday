@@ -64,7 +64,7 @@ export interface CommandPaletteProps {
   openTimerTaskId: string | null;
   activeTimerPhase: ActiveTimerPhase;
   getMemoText: (taskId: string, date: string) => string;
-  onSaveMemo: (input: { taskId: string; date: string; text: string }) => void;
+  onSaveMemo: (input: { taskId: string; date: string; text: string }) => void | Promise<boolean>;
   onStartTimer: (task: Task, options?: { skipSwitchConfirm?: boolean }) => void;
   onPauseTimer: (task: Task) => void;
   onResumeTimer: (task: Task) => void;
@@ -159,6 +159,8 @@ function CommandPaletteContent(props: CommandPaletteContentProps) {
   const [mode, setMode] = useState<PaletteMode>({ kind: 'search' });
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const [savingMemo, setSavingMemo] = useState(false);
+  const [memoFailed, setMemoFailed] = useState(false);
 
   useEffect(() => {
     escapeInterceptorRef.current = () => {
@@ -450,14 +452,20 @@ function CommandPaletteContent(props: CommandPaletteContentProps) {
     const saveShortcutLabel =
       resolvedPlatform === 'macos' ? '⌘↵' : 'Ctrl+Enter';
 
-    const saveMemoAndClose = () => {
-      if (!selectedTask) return;
-      onSaveMemo({
-        taskId: effectiveTaskId,
-        date: capturedDate,
-        text: mode.draft,
-      });
-      onClose();
+    const saveMemoAndClose = async () => {
+      if (!selectedTask || savingMemo) return;
+      setSavingMemo(true);
+      try {
+        const saved = await onSaveMemo({
+          taskId: effectiveTaskId,
+          date: capturedDate,
+          text: mode.draft,
+        });
+        setMemoFailed(saved === false);
+        if (saved !== false) onClose();
+      } finally {
+        setSavingMemo(false);
+      }
     };
 
     return (
@@ -524,6 +532,7 @@ function CommandPaletteContent(props: CommandPaletteContentProps) {
             id={memoTextareaId}
             rows={3}
             value={mode.draft}
+            readOnly={savingMemo}
             placeholder={t('task.memoPlaceholder')}
             onChange={(event) =>
               setMode({
@@ -544,6 +553,7 @@ function CommandPaletteContent(props: CommandPaletteContentProps) {
           <p className="text-[11px] text-[var(--text-muted)]">
             {t('commandPalette.memo.hint', { shortcut: saveShortcutLabel })}
           </p>
+          {memoFailed && <p role="alert" className="text-xs text-[var(--status-danger-fg)]">{t('error.saveMemo')}</p>}
         </div>
 
         <div className="flex items-center justify-end gap-2 border-t border-[var(--border-subtle)] pt-3">
@@ -556,7 +566,7 @@ function CommandPaletteContent(props: CommandPaletteContentProps) {
           <Button
             variant="primary"
             size="sm"
-            disabled={!selectedTask}
+            disabled={!selectedTask || savingMemo}
             onClick={saveMemoAndClose}>
             {t('common.save')}
           </Button>

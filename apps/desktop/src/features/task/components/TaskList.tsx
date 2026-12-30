@@ -38,22 +38,10 @@ interface TaskListProps {
   }) => void;
   onArchive: (taskId: string) => void;
   onRestore?: (taskId: string) => void;
-  onSaveMemo?: (input: { taskId: string; date: string; text: string }) => void;
+  onSaveMemo?: (input: { taskId: string; date: string; text: string }) => void | Promise<boolean>;
   onEditTask?: (task: Task) => void;
   onEditOneOff?: (planId: string) => void;
   onOpenRoutineAnalytics?: (taskId: string) => void;
-  onUpdateTaskMeta?: (input: {
-    taskId: string;
-    title: string;
-    description: string;
-    category: Task['category'];
-    durationMinutes: number | null;
-    scheduledMinute: number | null;
-    startYmd: string | null;
-    completionLimit: number | null;
-    occurrenceLimit: number | null;
-    customDays: DayOfWeek[];
-  }) => boolean;
   onStartTimer: (task: Task) => void;
   onStopTimer: (task: Task) => void;
   onFinishTimer?: (task: Task) => void;

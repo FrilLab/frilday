@@ -153,6 +153,8 @@ export const en = {
   },
 
   task: {
+    unsavedMemo: 'Unsaved memo',
+    discardMemo: 'Discard draft',
     noRoutines: 'No routines yet. Create one for something you repeat.',
     plansTodayOne: '{count} plan',
     routineCountOne: '{count} routine',

@@ -14,7 +14,8 @@ export class PendingChanges extends Error {
 
 export function hasPendingChanges() {
   const memo = useQuickMemo.getState();
-  return Boolean(memo.text.trim() || memo.saving || useFrilDayStore.getState().errorMsg);
+  const { errorMsg, failedMemos } = useFrilDayStore.getState();
+  return Boolean(memo.text.trim() || memo.saving || errorMsg || failedMemos.length);
 }
 
 // Make the shell inert before draining the queues. The native timer authority

@@ -19,7 +19,7 @@ export function WebUpdateBar() {
   const stale = useWebChanges((s) => s.stale);
   const unavailable = useOffline((s) => s.status === 'unavailable');
   const pending = useQuickMemo((memo) => Boolean(memo.text.trim() || memo.saving));
-  const failedWrite = useFrilDayStore((s) => Boolean(s.errorMsg));
+  const failedWrite = useFrilDayStore((s) => Boolean(s.errorMsg || s.failedMemos.length));
   if (state === 'none' && !stale) {
     return unavailable ? (
       <p role="status" className="shrink-0 bg-[var(--status-warning-bg)] px-4 py-2 text-xs text-[var(--status-warning-fg)]">

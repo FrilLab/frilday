@@ -85,6 +85,8 @@ interface FrilDayState {
   plans: Plan[];
   timeEntries: TimeEntry[];
   taskDailyMemos: TaskDailyMemo[];
+  // A blur can unmount the editor before its write fails. Retain only in RAM.
+  failedMemos: TaskDailyMemo[];
   targetReached: TargetReachedTask[];
   filter: Filter;
   errorMsg: string;
@@ -105,7 +107,7 @@ interface FrilDayState {
     completionLimit?: number | null;
     occurrenceLimit?: number | null;
     customDays?: DayOfWeek[];
-  }) => boolean;
+  }) => Promise<boolean>;
 
   updateTaskMeta: (input: {
     taskId: string;
@@ -118,10 +120,10 @@ interface FrilDayState {
     completionLimit?: number | null;
     occurrenceLimit?: number | null;
     customDays?: DayOfWeek[];
-  }) => boolean;
+  }) => Promise<boolean>;
 
-  archiveTask: (taskId: string) => void;
-  restoreTask: (taskId: string) => void;
+  archiveTask: (taskId: string) => Promise<boolean>;
+  restoreTask: (taskId: string) => Promise<boolean>;
   toggleToday: (input: { taskId: string; today: Date }) => Promise<void>;
   setPlanDurationOverride: (input: {
     taskId: string;
@@ -146,7 +148,7 @@ interface FrilDayState {
     fromDate: string;
     destinationDate: string;
   }) => Promise<boolean>;
-  setDailyMemo: (input: { taskId: string; date: string; text: string }) => void;
+  setDailyMemo: (input: { taskId: string; date: string; text: string }) => Promise<boolean>;
   startTimer: (input: { taskId: string; today: Date; sessionId: string | null }) => Promise<TimerMutationResult>;
   pauseTimer: (input: TimerAction) => Promise<TimerMutationResult>;
   resumeTimer: (input: TimerAction) => Promise<TimerMutationResult>;
@@ -229,16 +231,19 @@ type TimerMutationResult = {
   changed: boolean;
 };
 
-function persist(
+async function persist(
   operation: AsyncOperation,
   failureMessage: string,
-): void {
-  void enqueuePersistence(operation).catch((error) => {
-    console.error(failureMessage, error);
+): Promise<boolean> {
+  try {
+    await enqueuePersistence(operation);
+    return true;
+  } catch (error) {
     useFrilDayStore.setState({
       errorMsg: `${failureMessage} ${formatError(error)}`,
     });
-  });
+    return false;
+  }
 }
 
 /** Keep at most one reminder per Plan, and never schedule one in the past. */
@@ -269,20 +274,8 @@ async function syncPlanReminder(plan: Plan, remind: boolean): Promise<void> {
   });
 }
 
-async function persistTimerEntries(
-  entries: TimeEntry[],
-  failureMessage: string,
-): Promise<boolean> {
-  try {
-    await enqueuePersistence(() => saveTimeEntries(entries));
-    return true;
-  } catch (error) {
-    console.error(failureMessage, error);
-    useFrilDayStore.setState({
-      errorMsg: `${failureMessage} ${formatError(error)}`,
-    });
-    return false;
-  }
+function persistTimerEntries(entries: TimeEntry[], failureMessage: string) {
+  return persist(() => saveTimeEntries(entries), failureMessage);
 }
 
 const enqueuePersistence = createSerialQueue();
@@ -313,6 +306,7 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
   plans: [],
   timeEntries: [],
   taskDailyMemos: [],
+  failedMemos: [],
   targetReached: [],
   filter: 'all',
   errorMsg: '',
@@ -836,7 +830,7 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
     return true;
   },
 
-  createTask: ({
+  createTask: async ({
     title,
     description,
     category,
@@ -862,10 +856,8 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
         nowIso: new Date().toISOString(),
       });
 
-      const nextTasks = [task, ...get().tasks];
-
-      set({ tasks: nextTasks, errorMsg: '' });
-      persist(() => saveTask(task), message('error.saveRoutine'));
+      if (!(await persist(() => saveTask(task), message('error.saveRoutine')))) return false;
+      set((state) => ({ tasks: [task, ...state.tasks], errorMsg: '' }));
       return true;
     } catch (e) {
       set({
@@ -875,7 +867,7 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
     }
   },
 
-  updateTaskMeta: ({
+  updateTaskMeta: async ({
     taskId,
     title,
     description,
@@ -905,12 +897,11 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
         completionLimit,
         occurrenceLimit,
       });
-      const nextTasks = get().tasks.map((task) =>
-        task.id === taskId ? nextTask : task,
-      );
-
-      set({ tasks: nextTasks, errorMsg: '' });
-      persist(() => saveTask(nextTask), message('error.updateRoutine'));
+      if (!(await persist(() => saveTask(nextTask), message('error.updateRoutine')))) return false;
+      set((state) => ({
+        tasks: state.tasks.map((task) => task.id === taskId ? nextTask : task),
+        errorMsg: '',
+      }));
       return true;
     } catch (error) {
       set({
@@ -920,33 +911,26 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
     }
   },
 
-  archiveTask: (taskId) => {
+  archiveTask: async (taskId) => {
     if (hasOpenTimeEntry(get().timeEntries, taskId)) {
       set({ errorMsg: message('error.archiveRunning') });
-      return;
+      return false;
     }
-
-    const nextTasks = get().tasks.map((t) =>
-      t.id === taskId ? { ...t, isActive: false } : t,
-    );
-
-    set({ tasks: nextTasks, errorMsg: '' });
-    persist(
-      () => setTaskActive(taskId, false),
-      message('error.archiveRoutine'),
-    );
+    if (!(await persist(() => setTaskActive(taskId, false), message('error.archiveRoutine')))) return false;
+    set((state) => ({
+      tasks: state.tasks.map((task) => task.id === taskId ? { ...task, isActive: false } : task),
+      errorMsg: '',
+    }));
+    return true;
   },
 
-  restoreTask: (taskId) => {
-    const nextTasks = get().tasks.map((t) =>
-      t.id === taskId ? { ...t, isActive: true } : t,
-    );
-
-    set({ tasks: nextTasks, errorMsg: '' });
-    persist(
-      () => setTaskActive(taskId, true),
-      message('error.restoreRoutine'),
-    );
+  restoreTask: async (taskId) => {
+    if (!(await persist(() => setTaskActive(taskId, true), message('error.restoreRoutine')))) return false;
+    set((state) => ({
+      tasks: state.tasks.map((task) => task.id === taskId ? { ...task, isActive: true } : task),
+      errorMsg: '',
+    }));
+    return true;
   },
 
   toggleToday: ({ taskId, today }) =>
@@ -1071,25 +1055,25 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
       }
     }),
 
-  setDailyMemo: ({ taskId, date, text }) => {
-    const updatedAt = new Date().toISOString();
-    const nextMemos = upsertDailyMemo(get().taskDailyMemos, {
-      taskId,
-      date,
-      text,
-      updatedAt,
-    });
-
+  setDailyMemo: async ({ taskId, date, text }) => {
+    const sameMemo = (item: TaskDailyMemo) => item.taskId === taskId && item.date === date;
     const memo = {
-      id: `${taskId}_${date}`,
+      id: get().taskDailyMemos.find(sameMemo)?.id ?? `${taskId}_${date}`,
       taskId,
       date,
       text: text.trim(),
-      updatedAt,
+      updatedAt: new Date().toISOString(),
     };
-
-    set({ taskDailyMemos: nextMemos, errorMsg: '' });
-    persist(() => saveTaskDailyMemo(memo), message('error.saveMemo'));
+    if (!(await persist(() => saveTaskDailyMemo(memo), message('error.saveMemo')))) {
+      set((state) => ({ failedMemos: [...state.failedMemos.filter((item) => !sameMemo(item)), memo] }));
+      return false;
+    }
+    set((state) => ({
+      taskDailyMemos: upsertDailyMemo(state.taskDailyMemos, memo),
+      failedMemos: state.failedMemos.filter((item) => !sameMemo(item)),
+      errorMsg: '',
+    }));
+    return true;
   },
 
   startTimer: ({ taskId, today, sessionId }) =>

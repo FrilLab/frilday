@@ -262,3 +262,83 @@ test('restricted storage and file sharing still allow a readable backup download
   expect(backup.data.plans).toHaveLength(1);
   expect(backup.data.plans[0].title).toBe('Offline export');
 });
+
+async function rejectWrites(page: Page) {
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    sessionStorage.setItem('full', 'true');
+    IDBObjectStore.prototype.put = function(value, key) {
+      if (this.name === 'vault' && key === 'state' && sessionStorage.getItem('full')) {
+        throw new DOMException('Storage full', 'QuotaExceededError');
+      }
+      return put.call(this, value, key);
+    };
+  });
+  return () => page.evaluate(() => sessionStorage.removeItem('full'));
+}
+
+test('create, archive and restore only report success after a durable write', async ({ app }) => {
+  const retry = await rejectWrites(app);
+  await app.getByRole('button', { name: 'Create routine' }).click();
+  const dialog = app.getByRole('dialog');
+  const title = dialog.getByRole('combobox', { name: 'Title' });
+  const submit = dialog.getByRole('button', { name: 'Add', exact: true });
+  await title.fill('Keep history');
+  await submit.click();
+  await expect(dialog.getByRole('alert')).toContainText('Failed to save routine');
+  await expect(title).toHaveValue('Keep history');
+  await expect(app.getByText(/Routine created/)).toHaveCount(0);
+  await retry();
+  await submit.click();
+  await expect(dialog).toBeHidden();
+  await expect(app.getByText(/Routine created/)).toBeVisible();
+  await app.reload();
+  await openPage(app, 'Manage');
+
+  const archive = app.getByRole('button', { name: 'Archive', exact: true });
+  const space = await rejectWrites(app);
+  await archive.click();
+  await expect(app.getByRole('alert')).toContainText('Failed to archive routine');
+  await expect(archive).toBeVisible();
+  await expect(app.getByText(/Routine archived/)).toHaveCount(0);
+  await space();
+  await archive.click();
+  await expect(app.getByText(/Routine archived/)).toBeVisible();
+  await app.reload();
+  await openPage(app, 'Manage');
+  await expect(archive).toHaveCount(0);
+  await app.getByRole('button', { name: 'Show archived' }).click();
+  const restore = app.getByRole('button', { name: 'Restore', exact: true });
+  await restore.click();
+  await expect(app.getByText('Routine restored')).toBeVisible();
+  await app.reload();
+  await openPage(app, 'Manage');
+  await expect(archive).toBeVisible();
+  expect(JSON.parse(await stored(app)).data.tasks).toHaveLength(1);
+});
+
+test('a failed daily memo can be retrieved after leaving Today and saved once', async ({ app }) => {
+  await addPlan(app, 'Notes');
+  const retry = await rejectWrites(app);
+  await app.getByRole('button', { name: /Toggle memo/ }).click();
+  const memo = app.getByPlaceholder('Write today-specific notes for this task');
+  await memo.fill('Remember my draft');
+  await openPage(app, 'Review');
+  const recovery = app.getByRole('button', { name: /Unsaved memo.*2026-03-10/ });
+  await expect(recovery).toBeVisible();
+  await expect(app.getByText('Memo saved')).toHaveCount(0);
+  expect(JSON.parse(await stored(app)).data.taskDailyMemos).toHaveLength(0);
+  await openPage(app, 'Settings');
+  expect(await sharedFile(app, 'Export')).not.toContain('Remember my draft');
+  await retry();
+  await recovery.click();
+  const dialog = app.getByRole('dialog', { name: 'Unsaved memo' });
+  await expect(dialog.getByRole('textbox')).toHaveValue('Remember my draft');
+  await dialog.getByRole('button', { name: 'Try again' }).click();
+  await expect(app.getByText('Memo saved')).toBeVisible();
+  await app.reload();
+  await expect(app.getByRole('heading', { level: 1 })).toBeVisible();
+  expect(JSON.parse(await stored(app)).data.taskDailyMemos).toEqual([
+    expect.objectContaining({ text: 'Remember my draft', date: '2026-03-10' }),
+  ]);
+});
