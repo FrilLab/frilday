@@ -27,10 +27,6 @@ export function LocaleProvider(props: {
       skipNextPersist.current = true;
       setLocaleState(next);
       setLocaleLoaded(true);
-      if (!saved) {
-        // The tray has no other way to learn the device language.
-        await platformSettings.setOnDesktopIfMissing('locale', next).catch(() => {});
-      }
     })();
 
     return () => {

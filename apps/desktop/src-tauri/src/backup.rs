@@ -170,8 +170,10 @@ async fn restore(pool: &SqlitePool, backup: &Backup, safety_copy: &Path) -> Resu
         return Err("The safety copy is incomplete; nothing was changed".to_owned());
     }
 
+    // Reserve the writer before the final comparison. Upgrading a deferred
+    // read transaction races background writes and may fail with SQLITE_BUSY.
     let mut transaction = pool
-        .begin()
+        .begin_with("BEGIN IMMEDIATE")
         .await
         .map_err(|error| format!("Failed to begin restore: {error}"))?;
     // If another window wrote after the snapshot, do not erase its work.

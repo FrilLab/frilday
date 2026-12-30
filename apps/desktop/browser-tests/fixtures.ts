@@ -29,6 +29,7 @@ export class Phone {
   private readonly engine: string;
   /** The device language and region. */
   locale = 'en-US';
+  timezoneId = 'Asia/Seoul';
 
   constructor(directory: string, origin: string, engine: string) {
     this.engine = engine;
@@ -42,7 +43,7 @@ export class Phone {
     const context = await browser.launchPersistentContext(this.directory, {
       ...devices[android ? 'Pixel 7' : 'iPhone 15'],
       locale: this.locale,
-      timezoneId: 'Asia/Seoul',
+      timezoneId: this.timezoneId,
     });
     this.context = context;
     context.on('weberror', (error) => this.problems.push(error.error().message));

@@ -8,7 +8,7 @@ import {
   sendTimerDoneNotification,
   type NotifyPermission,
 } from '../notification';
-import { message } from '../../i18n/current';
+import { currentLocale, message } from '../../i18n/current';
 
 function formatError(error: unknown): string {
   if (error instanceof Error) {
@@ -36,7 +36,6 @@ export const platformRuntime = {
 export const platformSettings = {
   get: getSetting,
   set: setSetting,
-  setOnDesktopIfMissing: setDesktopSettingIfMissing,
 };
 
 export const platformNotifications = {
@@ -52,6 +51,9 @@ export async function initializePlatform(): Promise<string | null> {
 
   try {
     await appDb.init();
+    // Finish the tray's first-run locale write before showing any editor.
+    // Otherwise it can invalidate a restore while the safety copy is made.
+    await setDesktopSettingIfMissing('locale', currentLocale()).catch(() => {});
     return null;
   } catch (error) {
     console.error('App DB initialization failed', error);
