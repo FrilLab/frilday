@@ -90,10 +90,8 @@ function TimerDial(props: {
       className={clsx(
         'relative shrink-0 [container-type:inline-size]',
         sizeClassName,
-      )}
-      role="img"
-      aria-label={label}>
-      <svg viewBox="0 0 280 280" className="size-full" aria-hidden="true">
+      )}>
+      <svg viewBox="0 0 280 280" className="size-full" role="img" aria-label={label}>
         {/* 60-minute tick marks */}
         {DIAL_TICKS.map((tick) => (
           <line
@@ -256,7 +254,7 @@ function DisplayModeToggle(props: {
             aria-pressed={active}
             onClick={() => onChange(option)}
             className={clsx(
-              'rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-colors motion-reduce:transition-none',
+              'rounded px-1.5 py-1 text-xs sm:px-2.5 font-medium whitespace-nowrap transition-colors motion-reduce:transition-none',
               active
                 ? 'border border-[var(--border-default)] bg-[var(--surface-base)] text-[var(--text-primary)]'
                 : 'border border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
@@ -321,18 +319,27 @@ export function ActiveTimer(props: ActiveTimerProps) {
       )
     : t('task.noTargetShort');
 
-  const primaryLabel =
-    view.displayMode === 'elapsed'
-      ? isFinished
-        ? t('timer.actual')
-        : t('timer.elapsed')
-      : !view.hasPlannedGoal
-        ? t('timer.elapsed')
-        : isFinished
-          ? t('timer.actual')
-          : view.displayIsOvertime
-            ? t('timer.overBy')
-            : t('timer.remaining');
+  const showCountdown = view.displayMode === 'remaining' && !isFinished;
+  const primaryLabel = isFinished
+    ? t('timer.actual')
+    : view.displayIsOvertime
+      ? t('timer.overBy')
+      : showCountdown
+        ? t('timer.remaining')
+        : t('timer.elapsed');
+
+  // Keep the other clock readable when switching modes, including in overtime.
+  const secondaryLabel = showCountdown
+    ? t('timer.elapsedShort', { time: formatTimerClock(view.actualSeconds) })
+    : view.targetReached
+      ? view.overtimeSeconds > 0
+        ? t('timer.overtimeShort', { time: formatTimerClock(view.overtimeSeconds) })
+        : t('timer.targetReached')
+      : view.dial.completedHours > 0
+        ? t('timer.hoursCompleted', { hours: view.dial.completedHours })
+        : view.hasPlannedGoal
+          ? t('timer.remainingShort', { time: formatTimerClock(view.remainingSeconds) })
+          : t('timer.openEnded');
 
   const statusText = timerStatusLabel(view.status, view.targetReached, t);
 
@@ -369,20 +376,10 @@ export function ActiveTimer(props: ActiveTimerProps) {
     Boolean(props.canAdjustPlannedMinutes) &&
     Boolean(props.onSelectPlannedMinutes);
 
-  const goalContextText = !view.hasPlannedGoal
-    ? t('task.noTargetShort')
-    : view.targetReached
-      ? view.overtimeSeconds > 0
-        ? `${t('timer.goal')} ${plannedSummary} · ${t('timer.overtimeShort', {
-            time: formatTimerClock(view.overtimeSeconds),
-          })}`
-        : `${t('timer.goal')} ${plannedSummary} · ${t('timer.targetReached')}`
-      : `${t('timer.goal')} ${plannedSummary}`;
-
   return (
     <section
       aria-labelledby={titleId}
-      className="flex flex-1 shrink-0 flex-col items-center justify-center px-4 py-[clamp(0.75rem,2.5dvh,1.5rem)] sm:px-6">
+      className="flex flex-1 shrink-0 flex-col items-center justify-center px-3 py-2 sm:px-6 sm:py-[clamp(0.75rem,2.5dvh,1.5rem)]">
       {/* Single stable polite status region for discrete timer state transitions */}
       <div
         className="sr-only"
@@ -392,7 +389,7 @@ export function ActiveTimer(props: ActiveTimerProps) {
         {liveAnnouncement}
       </div>
 
-      <div className="flex w-full max-w-md flex-col items-center gap-[clamp(0.625rem,2dvh,1rem)]">
+      <div className="flex w-full max-w-md flex-col items-center gap-2 sm:gap-[clamp(0.625rem,2dvh,1rem)]">
         {/* Optional return banner if inspecting another task while a session is open */}
         {props.activeSessionNotice && (
           <div className="flex w-full items-center justify-between gap-2 rounded-md border border-[var(--border-default)] bg-[var(--surface-base)] px-3 py-1.5 text-xs">
@@ -450,7 +447,7 @@ export function ActiveTimer(props: ActiveTimerProps) {
                 ·
               </span>
               <span className="text-[var(--text-secondary)]">
-                {goalContextText}
+                {view.hasPlannedGoal ? `${t('timer.goal')} ${plannedSummary}` : plannedSummary}
               </span>
             </div>
           </div>
@@ -473,7 +470,7 @@ export function ActiveTimer(props: ActiveTimerProps) {
           dial={view.dial}
           targetReached={view.targetReached}
           label={dialAriaLabel}
-          sizeClassName="size-[clamp(160px,34dvh,268px)] min-[960px]:size-[clamp(180px,min(100dvh_-_340px,27vw),344px)]">
+          sizeClassName="size-[clamp(160px,30dvh,268px)] @min-[740px]:size-[clamp(180px,min(100dvh_-_340px,35cqw),344px)]">
           <span className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
             {primaryLabel}
           </span>
@@ -490,22 +487,12 @@ export function ActiveTimer(props: ActiveTimerProps) {
             {prefixedDisplayValue}
           </span>
           <span className="mt-2 tabular-nums text-xs text-[var(--text-muted)]">
-            {view.dial.completedHours > 0
-              ? t('timer.hoursCompleted', { hours: view.dial.completedHours })
-              : view.hasPlannedGoal && !view.targetReached
-                ? t('timer.remainingShort', {
-                    time: formatTimerClock(view.remainingSeconds),
-                  })
-                : view.targetReached && view.overtimeSeconds > 0
-                  ? t('timer.overtimeShort', {
-                      time: formatTimerClock(view.overtimeSeconds),
-                    })
-                  : t(view.targetReached ? 'timer.targetReached' : 'timer.openEnded')}
+            {secondaryLabel}
           </span>
         </TimerDial>
 
         {/* Controls below the timer */}
-        <div className="flex flex-col items-center gap-3">
+        <div className="flex max-w-full flex-wrap items-center justify-center gap-2 sm:flex-col sm:gap-3">
           <div className="flex flex-wrap items-center justify-center gap-2">
             {isReady && (
               <Button
@@ -557,7 +544,7 @@ export function ActiveTimer(props: ActiveTimerProps) {
           </div>
 
           {(view.hasPlannedGoal || showGoalPresets) && (
-            <div className="flex flex-wrap items-center justify-center gap-2">
+            <div className="contents sm:flex sm:flex-wrap sm:items-center sm:justify-center sm:gap-2">
               {view.hasPlannedGoal && (
                 <DisplayModeToggle
                   mode={displayMode}

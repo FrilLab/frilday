@@ -310,6 +310,7 @@ export const ko = {
     unplanned: '계획 없음',
     unplannedHint: '계획 시간 없이 실제 시간을 기록하고 있습니다.',
     prepareTimer: '타이머 열기',
+    elapsedShort: '{time} 경과',
     remainingShort: '{time} 남음',
     overtimeShort: '+{time} 초과',
     targetCheckFailed: '타이머 목표 시간을 확인하지 못했습니다.',

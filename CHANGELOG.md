@@ -31,6 +31,9 @@ All notable changes to FrilDay are recorded here.
 
 ### Changed
 
+- Today shows actual and planned time with labels. At the default desktop
+  window size, the dial and plan list sit side by side. On phones, Review
+  puts planned and actual time on the same row with the difference below.
 - Missing Apple credentials no longer stop the Windows and Linux release
   builds. A draft release still needs a signed and notarized macOS app.
 - CI rejects Clippy warnings.
@@ -51,6 +54,10 @@ All notable changes to FrilDay are recorded here.
 
 ### Fixed
 
+- Selecting a plan on a phone brings the timer controls back into view.
+  Remaining mode pairs the countdown or overtime with elapsed time.
+- An unsaved quick journal memo survives page changes in the same window,
+  keeps its original date through midnight and stays out of backups.
 - An error message, such as a failed save, stays until it is dismissed or the
   next action succeeds. While a timer was running, it disappeared within a
   second.

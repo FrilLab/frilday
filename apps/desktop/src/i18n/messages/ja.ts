@@ -309,6 +309,7 @@ export const ja = {
     unplanned: '予定なし',
     unplannedHint: '予定時間なしで実績時間を記録しています。',
     prepareTimer: 'タイマーを開く',
+    elapsedShort: '{time}経過',
     remainingShort: '残り {time}',
     overtimeShort: '+{time} 超過',
     targetCheckFailed: 'タイマーの目標時間を確認できませんでした。',

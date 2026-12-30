@@ -313,6 +313,7 @@ export const en = {
     unplanned: 'Unplanned',
     unplannedHint: 'Tracking actual time without a planned target.',
     prepareTimer: 'Visual timer',
+    elapsedShort: '{time} elapsed',
     remainingShort: '{time} left',
     overtimeShort: '+{time} over',
     targetCheckFailed: 'The timer target could not be checked.',

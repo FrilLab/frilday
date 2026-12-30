@@ -15,6 +15,7 @@ export function RoutineComparisonBars(props: {
   tasks: Task[];
   basis: CoreAverageBasis;
   selectedRoutineId?: string | null;
+  hideWhenEmpty?: boolean;
   onSelectRoutine?: (routineId: string) => void;
   t: (key: string, params?: Record<string, string | number>) => string;
 }) {
@@ -41,6 +42,9 @@ export function RoutineComparisonBars(props: {
       if (rightVal !== leftVal) return rightVal - leftVal;
       return right.item.totalActualMinutes - left.item.totalActualMinutes;
     });
+
+  // Overview already explains an empty period in the routine breakdown.
+  if (props.hideWhenEmpty && rows.length === 0) return null;
 
   const maxAvg = Math.max(
     1,

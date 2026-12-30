@@ -68,6 +68,105 @@ test('a timer left running can be corrected', async ({ app, phone }) => {
   await expect(summary).toContainText(/Actual\s*45m/);
 });
 
+test('a short screen shows the first plan and brings a selected plan back to the dial', async ({ app }) => {
+  await app.setViewportSize({ width: 375, height: 667 });
+  await addPlan(app, 'Chapter 1');
+  const rows = app.locator('[data-task-row]');
+  await expect(rows.first()).toBeInViewport({ ratio: 1 });
+  for (let i = 2; i <= 6; i++) await addPlan(app, `Chapter ${i}`);
+  const last = rows.last();
+  const title = await last.getByText(/^Chapter \d+$/).innerText();
+  await last.getByRole('button', { name: /^Chapter/ }).tap();
+  const dial = app.getByRole('region', { name: title, exact: true });
+  await expect(dial.getByRole('button', { name: 'Start timer' })).toBeInViewport({ ratio: 1 });
+  await startTimer(app);
+  await rows.nth(1).getByRole('button', { name: /^Chapter/ }).tap();
+  await expect(app.getByRole('button', { name: 'Return to active' })).toBeInViewport();
+  await app.getByRole('tab', { name: 'Journal' }).tap();
+  await app.getByRole('button', { name: 'Expand timer' }).tap();
+  await expect(dial.getByRole('button', { name: 'Pause' })).toBeInViewport({ ratio: 1 });
+
+  // At the desktop app's initial window size the same UI has room for two columns.
+  await app.setViewportSize({ width: 800, height: 600 });
+  const [timerBox, listBox] = await Promise.all([dial.boundingBox(), rows.first().boundingBox()]);
+  expect(timerBox!.x + timerBox!.width).toBeLessThanOrEqual(listBox!.x);
+});
+
+test('remaining and overtime each show elapsed time alongside the countdown', async ({ app, phone }) => {
+  await addPlan(app, 'Read');
+  await startTimer(app);
+  await phone.pass(10);
+  await app.getByRole('button', { name: 'Remaining', exact: true }).tap();
+  const dial = app.getByRole('region', { name: 'Read', exact: true });
+  await expect(dial.getByRole('timer')).toHaveText(/^(20:00|19:5\d)$/);
+  await expect(dial).toContainText(/10:\d\d elapsed/);
+  await expect(dial).not.toContainText(/\d\d:\d\d left/);
+  await phone.pass(22);
+  await expect(dial.getByRole('timer')).toHaveText(/^\+02:\d\d$/);
+  await expect(dial).toContainText(/32:\d\d elapsed/);
+  await expect(dial).not.toContainText(/\+02:\d\d over/);
+  await app.getByRole('button', { name: 'Elapsed', exact: true }).tap();
+  await expect(dial.getByRole('timer')).toHaveText(/^32:\d\d$/);
+  await expect(dial.getByText(/\+02:\d\d over/)).toHaveCount(1);
+});
+
+test('a journal draft survives navigation without being saved or exported', async ({ app }) => {
+  const journal = app.getByRole('tab', { name: 'Journal' });
+  const memo = app.getByLabel('Quick journal memo');
+  const text = 'A private draft';
+  await journal.tap();
+  await memo.fill(text);
+  await openPage(app, 'Settings');
+  expect(await sharedFile(app, 'Export')).not.toContain(text);
+  await openPage(app, 'Today');
+  await journal.tap();
+  await expect(memo).toHaveValue(text);
+  await app.getByRole('button', { name: 'Save quick memo' }).tap();
+  await expect(memo).toHaveValue('');
+  await openPage(app, 'Review');
+  await expect(app.getByText(text, { exact: true })).toHaveCount(1);
+});
+
+test('a journal draft kept through midnight still belongs to its original day', async ({ app, phone }) => {
+  await app.getByRole('tab', { name: 'Journal' }).tap();
+  const memo = app.getByLabel('Quick journal memo');
+  await memo.fill('Last night');
+  await phone.pass(15 * 60);
+  const journal = app.getByRole('tabpanel', { name: 'Journal' });
+  await expect(journal.getByText('2026-03-10')).toBeVisible();
+  await expect(memo).toHaveValue('Last night');
+  await journal.getByRole('button', { name: 'Save quick memo' }).tap();
+  await expect(memo).toHaveValue('');
+  await journal.getByRole('button', { name: 'Journal', exact: true }).tap();
+  const dialog = app.getByRole('dialog');
+  await expect(dialog.getByLabel('Date', { exact: true })).toHaveValue('2026-03-10');
+  await expect(dialog.getByText('Last night')).toHaveCount(1);
+});
+
+test('an open-ended session adds actual time without changing the target variance', async ({ app, phone }) => {
+  await addPlan(app, 'Planned reading');
+  await app.getByRole('button', { name: 'Add plan' }).first().tap();
+  const dialog = app.getByRole('dialog');
+  await dialog.getByLabel('Title').fill('Walk');
+  await dialog.getByLabel('No target duration').check();
+  await dialog.getByRole('button', { name: 'Save' }).tap();
+  await app.locator('[data-task-row]').getByRole('button', { name: /^Walk/ }).tap();
+  await startTimer(app);
+  await phone.pass(12);
+  await expect(app.getByRole('button', { name: 'Remaining', exact: true })).toHaveCount(0);
+  await app.getByRole('button', { name: 'Finish', exact: true }).tap();
+  await openPage(app, 'Review');
+  const summary = app.getByRole('region', { name: /time summary$/ });
+  await expect(summary).toContainText(/Planned\s*30m/);
+  await expect(summary).toContainText(/Actual\s*12m/);
+  await expect(summary).toContainText('0m targeted · 12m open-ended');
+  await expect(summary).toContainText(/Variance\s*−30m/);
+  const planned = await summary.getByText('Planned', { exact: true }).boundingBox();
+  const actual = await summary.getByText('Actual', { exact: true }).boundingBox();
+  expect(actual!.y).toBe(planned!.y);
+  expect(actual!.x).toBeGreaterThan(planned!.x);
+});
+
 test('an update waits for the person and keeps a running timer', async ({ app, phone, host }) => {
   await addPlan(app, 'Work across an update');
   await startTimer(app);

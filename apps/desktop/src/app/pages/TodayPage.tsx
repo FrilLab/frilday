@@ -1,6 +1,6 @@
 import {
   useContext,
-  useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -106,6 +106,7 @@ export function TodayPage(props: {
   const [section, setSection] = useState<TodaySection>('today');
   const [displayMode, setDisplayMode] = useState<TimerDisplayMode>('elapsed');
   const pageRef = useRef<HTMLDivElement>(null);
+  const planPanelRef = useRef<HTMLDivElement>(null);
 
   const shortcutReference = useMemo(() => {
     const platform = detectShortcutPlatform();
@@ -297,9 +298,10 @@ export function TodayPage(props: {
   // Swapping the dial and the bar removes the pressed button; keep the
   // keyboard position on its counterpart.
   const dialWasShown = useRef(showDial);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (dialWasShown.current === showDial) return;
     dialWasShown.current = showDial;
+    if (showDial) planPanelRef.current?.scrollTo(0, 0);
     if (document.activeElement !== document.body) return;
     pageRef.current
       ?.querySelector<HTMLElement>('[data-timer-view-toggle="true"]')
@@ -329,7 +331,7 @@ export function TodayPage(props: {
   return (
     <div
       ref={pageRef}
-      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+      className="@container flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       {/* Compact desktop header: date + restrained planned vs actual totals */}
       <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-4">
         <div className="flex min-w-0 items-baseline gap-2">
@@ -344,14 +346,16 @@ export function TodayPage(props: {
         </div>
 
         <div className="flex shrink-0 items-center gap-3">
-          <div
-            className="flex items-baseline gap-1 tabular-nums text-xs"
-            title={t('time.plannedVsActual')}>
-            <span className="font-semibold text-[var(--text-primary)]">
-              {formatDuration(spentMinutesToday, t)}
+          <div className="flex items-baseline gap-3 tabular-nums text-xs">
+            <span className="flex flex-col items-end text-[var(--text-secondary)] sm:flex-row sm:items-baseline sm:gap-1">
+              {t('review.actual')}
+              <strong className="font-semibold text-[var(--text-primary)]">
+                {formatDuration(spentMinutesToday, t)}
+              </strong>
             </span>
-            <span className="text-[var(--text-muted)]">
-              / {formatDuration(plannedMinutesToday, t)}
+            <span className="flex flex-col items-end text-[var(--text-secondary)] sm:flex-row sm:items-baseline sm:gap-1">
+              {t('review.planned')}
+              <span>{formatDuration(plannedMinutesToday, t)}</span>
             </span>
           </div>
 
@@ -441,6 +445,7 @@ export function TodayPage(props: {
           onFinish={() => finishTimer(compactTimer.task)}
           onBackToPlan={backToPlan}
           onExpand={() => {
+            if (!isTodaySection) setSelectedTaskId(null);
             setTimerMinimized(false);
             setSection('today');
           }}
@@ -461,11 +466,12 @@ export function TodayPage(props: {
       {/* Main workspace: Dominant Visual Timer + Compact Today task list. Every
           section stays mounted so drafts survive tab changes. */}
       <div
+        ref={planPanelRef}
         id={panelId('today')}
         role="tabpanel"
         aria-labelledby={tabId('today')}
         hidden={!isTodaySection}
-        className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto min-[960px]:flex-row min-[960px]:overflow-hidden">
+        className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto @min-[740px]:flex-row @min-[740px]:overflow-hidden">
         {nothingToday && (
           <div className="flex flex-1 flex-col items-center justify-center gap-1.5 px-6 py-12 text-center">
             <p className="text-sm font-medium text-[var(--text-primary)]">
@@ -488,7 +494,7 @@ export function TodayPage(props: {
 
         {/* Dominant Visual Timer column */}
         {showDial && effectiveTimerTask && (
-          <div className="scroll-region flex shrink-0 flex-col border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)] min-[960px]:min-h-0 min-[960px]:w-[46%] min-[960px]:max-w-[560px] min-[960px]:min-w-[340px] min-[960px]:overflow-y-auto min-[960px]:border-r min-[960px]:border-b-0">
+          <div className="scroll-region flex shrink-0 flex-col border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)] @min-[740px]:min-h-0 @min-[740px]:w-[46%] @min-[740px]:max-w-[560px] @min-[740px]:min-w-[340px] @min-[740px]:overflow-y-auto @min-[740px]:border-r @min-[740px]:border-b-0">
             <ActiveTimer
               task={effectiveTimerTask}
               plannedMinutes={effectiveTimerPlannedMinutes}
@@ -523,8 +529,8 @@ export function TodayPage(props: {
         {!nothingToday && (
           <section
             aria-label={t('task.todayTasks')}
-            className="flex min-w-0 flex-1 flex-col min-[960px]:min-h-0 min-[960px]:overflow-hidden">
-            <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--surface-base)] px-3.5">
+            className="flex min-w-0 flex-1 flex-col @min-[740px]:min-h-0 @min-[740px]:overflow-hidden">
+            <div className="flex min-h-9 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--surface-base)] px-3.5">
               <div className="flex items-baseline gap-2">
                 <h2 className="text-xs font-semibold text-[var(--text-secondary)]">
                   {t('task.todayTasks')}
@@ -539,7 +545,7 @@ export function TodayPage(props: {
               </Button>
             </div>
 
-            <div className="scroll-region flex-1 min-[960px]:min-h-0 min-[960px]:overflow-y-auto">
+            <div className="scroll-region flex-1 @min-[740px]:min-h-0 @min-[740px]:overflow-y-auto">
               <TaskList
                 variant="today"
                 tasks={todayTasks}
@@ -552,6 +558,17 @@ export function TodayPage(props: {
                 openTimerTaskId={openTimerTaskId}
                 selectedTaskId={effectiveTimerTask?.id ?? null}
                 onSelectTask={(task) => {
+                  // Stacked layouts scroll the dial and list together. Desktop
+                  // scrolls the list independently, so its position is kept.
+                  const panel = planPanelRef.current;
+                  if (showDial && panel && panel.scrollTop > 0) {
+                    panel.scrollTo(0, 0);
+                    if (document.activeElement?.matches(':focus-visible')) {
+                      requestAnimationFrame(() => {
+                        panel.querySelector<HTMLElement>('[data-timer-control]')?.focus();
+                      });
+                    }
+                  }
                   if (activeTimerTask != null && task.id === activeTimerTask.id) {
                     setSelectedTaskId(null);
                   } else {
