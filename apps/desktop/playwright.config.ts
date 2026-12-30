@@ -5,7 +5,10 @@ export default defineConfig({
   testDir: 'browser-tests',
   // Not *.test.ts or *.spec.ts, which `bun test` would run.
   testMatch: '*.e2e.ts',
-  projects: [{ name: 'webkit' }, { name: 'chromium' }],
+  projects: [
+    { name: 'webkit', use: { browserName: 'webkit' } },
+    { name: 'chromium', use: { browserName: 'chromium' } },
+  ],
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   workers: 2,

@@ -140,7 +140,7 @@ export default function App() {
 
   if (!m.hydrated) {
     return (
-      <div className="flex h-screen w-screen items-center justify-center bg-[var(--surface-base)] text-xs text-[var(--text-muted)]">
+      <div className="frilday-launch" role="status">
         {t('common.loading')}
       </div>
     );

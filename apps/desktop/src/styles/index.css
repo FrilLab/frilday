@@ -316,6 +316,35 @@
   background-color: var(--scrollbar-thumb-hover);
 }
 
+/* Also used by the static page while the WebView is starting. */
+.frilday-launch {
+  display: grid;
+  height: 100%;
+  overflow: auto;
+  place-content: safe center;
+  justify-items: center;
+  gap: 0.75rem;
+  padding: 1.25rem;
+  background: var(--surface-base);
+  color: var(--text-primary);
+  text-align: center;
+  font-weight: 600;
+}
+
+.frilday-launch::before {
+  content: '';
+  width: clamp(36px, 14vmin, 64px);
+  aspect-ratio: 1;
+  background: center / contain no-repeat url('../../src-tauri/icons/128x128.png');
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .frilday-launch {
+    background: #111113;
+    color: #fafafa;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

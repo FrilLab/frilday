@@ -119,7 +119,7 @@ function BootstrapApp() {
 
   if (!boot.ready) {
     return (
-      <div className="flex h-screen w-screen items-center justify-center bg-[var(--surface-base)] text-xs text-[var(--text-muted)]">
+      <div className="frilday-launch" role="status">
         {message('common.loading')}
       </div>
     );
