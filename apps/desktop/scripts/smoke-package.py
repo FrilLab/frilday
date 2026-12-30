@@ -43,7 +43,7 @@ def reject_duplicate(executable, env, database, owner):
     print("Verified single profile ownership on double launch")
 
 
-def check_controls(process, database):
+def drive_ui(process, *args):
     # Use the installed binary and its real accessibility tree, including on
     # Windows where a synchronous WebView2 launch can leave the mini window blank.
     if sys.platform == "win32":
@@ -53,7 +53,11 @@ def check_controls(process, database):
         driver = ["/usr/bin/python3", str(Path(__file__).with_name("smoke-linux-ui.py"))]
     else:
         raise RuntimeError("No accessibility driver for this OS")
-    subprocess.run([*driver, str(process.pid)], check=True, timeout=105)
+    subprocess.run([*driver, str(process.pid), *args], check=True, timeout=105)
+
+
+def check_controls(process, database):
+    drive_ui(process)
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline and process.poll() is None:
         with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
@@ -127,6 +131,11 @@ def launch(executable, env, database, expected, entries, controls=False):
     group = sys.platform == "linux"
     process = subprocess.Popen([str(executable)], env=env, start_new_session=group)
     try:
+        if expected == "damaged":
+            drive_ui(process, "recovery")
+            if process.poll() is not None or database.exists():
+                raise RuntimeError("Failed migration exited or replaced the profile")
+            return
         deadline = time.monotonic() + 60
         while time.monotonic() < deadline:
             if process.poll() is not None:
@@ -207,6 +216,15 @@ def smoke(executable, home, controls):
     root.mkdir(parents=True, exist_ok=True)
     # Keep a fresh profile away from migration without touching any user data.
     with TemporaryDirectory(dir=root) as staging:
+        if controls:
+            old.mkdir()
+            source = old / "daily_check.db"
+            source.write_bytes(b"damaged")
+            launch(executable, env, database, "damaged", [])
+            if source.read_bytes() != b"damaged":
+                raise RuntimeError("Failed migration changed the original file")
+            old.rename(Path(staging) / "damaged")
+            print("Verified recovery controls without replacing unreadable legacy data")
         launch(executable, env, database, None, [])
         current.rename(Path(staging) / "fresh")
 

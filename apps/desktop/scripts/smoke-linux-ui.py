@@ -47,6 +47,9 @@ def wait_button(process_id, name, mini, activate=True):
 
 if __name__ == "__main__":
     pid = int(sys.argv[1])
+    if sys.argv[2:] == ["recovery"]:
+        wait_button(pid, "Try again", mini=False, activate=False)
+        sys.exit(0)
     wait_button(pid, "미니 타이머 열기", mini=False)
     wait_button(pid, "재개", mini=True)
     wait_button(pid, "일시정지", mini=False)

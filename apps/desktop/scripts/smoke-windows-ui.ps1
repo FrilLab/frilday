@@ -1,4 +1,4 @@
-﻿param([Parameter(Mandatory = $true)][int]$AppProcessId)
+﻿param([Parameter(Mandatory = $true)][int]$AppProcessId, [string]$Mode)
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
@@ -41,6 +41,11 @@ function Invoke-FrilDayButton {
     $element = Get-FrilDayButton $Label $Mini
     Write-Host "Invoking '$Label' (Mini Timer: $Mini)"
     $element.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+}
+
+if ($Mode -eq 'recovery') {
+    Get-FrilDayButton 'Try again' $false | Out-Null
+    exit 0
 }
 
 # The fixture uses Korean and a paused timer. Only touch the disposable app's

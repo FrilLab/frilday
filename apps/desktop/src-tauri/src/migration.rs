@@ -4,7 +4,6 @@ use std::{
 };
 
 use sqlx::{sqlite::SqliteConnectOptions, Connection, SqliteConnection};
-use tauri::Manager;
 
 // This filename is persisted user data; changing it requires a migration.
 const DB_FILE_NAME: &str = "daily_check.db";
@@ -49,14 +48,7 @@ pub(crate) async fn snapshot(
     Ok(())
 }
 
-pub fn migrate_legacy_app_config_dir(
-    app: &tauri::AppHandle,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let directory = app.path().app_config_dir()?;
-    tauri::async_runtime::block_on(migrate(&directory))
-}
-
-async fn migrate(directory: &Path) -> Result<(), Box<dyn std::error::Error>> {
+pub(crate) async fn migrate(directory: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let destination = directory.join(DB_FILE_NAME);
     if destination.try_exists()? {
         return Ok(());

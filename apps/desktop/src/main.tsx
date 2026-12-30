@@ -6,7 +6,7 @@ import { MiniTimerApp } from './app/MiniTimerApp.tsx';
 import { LocaleProvider } from './i18n/provider.tsx';
 import { ThemeProvider } from './app/theme/ThemeProvider.tsx';
 import { initializePlatform } from './infrastructure/platform';
-import { isMiniTimerSurface } from './infrastructure/tauri/desktopShell';
+import { isMiniTimerSurface, retryDesktopStartup } from './infrastructure/tauri/desktopShell';
 import { useFrilDayStore } from './app/store/useFrilDayStore';
 import { WebStartError } from './features/web/WebStartError';
 import { message } from './i18n/current';
@@ -110,7 +110,7 @@ function BootstrapApp() {
       <div role="alert" className="app-shell flex flex-col items-center justify-center gap-3 p-6 text-center">
         <h1 className="text-lg font-semibold">{message('error.start')}</h1>
         <p className="max-w-sm text-sm">{message('error.openStorage')}</p>
-        <button className="rounded-md border px-4 py-2" onClick={() => window.location.reload()}>
+        <button className="rounded-md border px-4 py-2" onClick={() => void retryDesktopStartup()}>
           {message('web.start.retry')}
         </button>
       </div>

@@ -584,12 +584,6 @@ async fn backfill_historical_plans(pool: &SqlitePool) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
-pub async fn initialize_app_database(database: State<'_, SqlitePool>) -> Result<(), String> {
-    let pool = database.inner().clone();
-    initialize_schema(&pool).await
-}
-
 pub async fn load_app_data_from_pool(pool: &SqlitePool) -> Result<AppData, String> {
     let mut connection = pool
         .acquire()

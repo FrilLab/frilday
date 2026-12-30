@@ -544,7 +544,6 @@ pub fn setup_desktop_shell(app: &mut App) {
 
     let (locale, always_on_top, close_to_tray, tray_show_title, initial_snapshot) =
         tauri::async_runtime::block_on(async {
-            let _ = crate::persistence::initialize_schema(&pool).await;
             let locale = parse_locale_setting(
                 get_setting_value(&pool, SETTING_LOCALE)
                     .await

@@ -13,6 +13,11 @@ export const MINI_TIMER_ALWAYS_ON_TOP_KEY = 'settings.desktop.miniTimerAlwaysOnT
 export const CLOSE_TO_TRAY_KEY = 'settings.desktop.closeToTray';
 export const TRAY_SHOW_ACTIVITY_TITLE_KEY = 'settings.desktop.trayShowActivityTitle';
 
+export async function retryDesktopStartup(): Promise<void> {
+  if (isTauri() && await invoke<boolean>('desktop_retry_startup').catch(() => false)) return;
+  window.location.reload();
+}
+
 export type DesktopSessionStatus = 'idle' | 'running' | 'paused' | 'overtime';
 export type DesktopSessionPhase = 'ready' | 'running' | 'paused';
 
