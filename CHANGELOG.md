@@ -6,6 +6,10 @@ All notable changes to FrilDay are recorded here.
 
 ### Added
 
+- Desktop releases configured for signed updates can check GitHub on request
+  or at startup by choice. Installation requires confirmation, a finished timer
+  and a verified, readable local backup. The backup is unencrypted.
+
 - Read-only calendar import from `.ics` files on desktop and iPhone, and from
   Apple Calendar (macOS), Microsoft Outlook and CalDAV on desktop. Imported
   plans with tracked time are never rewritten, and removed events stay as
@@ -31,6 +35,9 @@ All notable changes to FrilDay are recorded here.
 
 ### Changed
 
+- Today shows actual and planned time with labels. At the default desktop
+  window size, the dial and plan list sit side by side. On phones, Review
+  puts planned and actual time on the same row with the difference below.
 - Missing Apple credentials no longer stop the Windows and Linux release
   builds. A draft release still needs a signed and notarized macOS app.
 - CI rejects Clippy warnings.
@@ -51,6 +58,15 @@ All notable changes to FrilDay are recorded here.
 
 ### Fixed
 
+- Keep recent SQLite writes when moving data from older installations and
+  stop before replacing data that changed during a restore.
+- Use FrilDay icons for Windows setup and uninstall, Linux launchers and
+  masked home screen icons. Windows setup includes the offline WebView2 installer.
+
+- Selecting a plan on a phone brings the timer controls back into view.
+  Remaining mode pairs the countdown or overtime with elapsed time.
+- An unsaved quick journal memo survives page changes in the same window,
+  keeps its original date through midnight and stays out of backups.
 - An error message, such as a failed save, stays until it is dismissed or the
   next action succeeds. While a timer was running, it disappeared within a
   second.
@@ -96,6 +112,8 @@ All notable changes to FrilDay are recorded here.
 - The iPhone Schedule header fits in one row.
 
 ### Security
+
+- Refresh the locked versions of field-offset, zbus and minimatch.
 
 - Remove the unmaintained `zbus_names`, `zvariant` and `zvariant_derive` crates.
   Notifications now go through `notify-rust` directly, and Linux credentials

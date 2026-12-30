@@ -288,6 +288,15 @@ const enqueueCompletionToggle = createSerialQueue();
 // Serialize starts and stops so two quick actions cannot observe the same
 // stale session list and create competing active sessions.
 const enqueueTimerMutation = createSerialQueue<TimerMutationResult>();
+
+export async function flushPendingWrites() {
+  await Promise.all([
+    enqueueCompletionToggle(async () => {}),
+    enqueueTimerMutation(async () => ({ ok: true, changed: false })),
+  ]);
+  await enqueuePersistence(async () => {});
+}
+
 // Monotonic sequence preventing stale async snapshot reads from overwriting a
 // newer authoritative session mutation.
 let latestTimeEntriesSeq = 0;

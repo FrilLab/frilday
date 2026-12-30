@@ -313,6 +313,7 @@ export const en = {
     unplanned: 'Unplanned',
     unplannedHint: 'Tracking actual time without a planned target.',
     prepareTimer: 'Visual timer',
+    elapsedShort: '{time} elapsed',
     remainingShort: '{time} left',
     overtimeShort: '+{time} over',
     targetCheckFailed: 'The timer target could not be checked.',
@@ -765,6 +766,22 @@ export const en = {
   },
 
   settings: {
+    updates: {
+      title: 'FrilDay updates',
+      automatic: 'Check GitHub on startup',
+      check: 'Check now',
+      checking: 'Checking…',
+      current: 'You have the latest version.',
+      available: 'FrilDay {version} is available in Settings.',
+      install: 'Install {version}…',
+      confirm: 'Install and restart',
+      disclosure: 'FrilDay will verify the download, save an unencrypted JSON backup in its data folder, then restart. Anyone with access to the backup can read your journal and notes.',
+      installing: 'Verifying the update and preparing to restart…',
+      active: 'Finish the current timer before updating.',
+      pending: 'Save your quick note and resolve any unsaved changes before updating.',
+      backup: 'The backup could not be verified. Installation stopped.',
+      failed: 'Update failed. Check your connection and try again.',
+    },
     backup: {
       title: 'Backup and restore',
       desc: 'Save routines, plans, tracked time, reading, journal and reminders to one file.',

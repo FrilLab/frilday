@@ -1,4 +1,5 @@
 import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { useQuickMemo } from '../quickMemo';
 import { ChevronLeft, ChevronRight, Download, NotebookPen, Plus, Search, Trash2 } from 'lucide-react';
 import { LocaleContext } from '../../../i18n/context';
 import { platformRuntime } from '../../../infrastructure/platform';
@@ -44,7 +45,7 @@ export function JournalSection({ date, onError }: { date: string; onError: (mess
   const [plans, setPlans] = useState<Plan[]>([]);
   const [sessions, setSessions] = useState<TimeEntry[]>([]);
   const [search, setSearch] = useState('');
-  const [draft, setDraft] = useState('');
+  const { text: draft, date: draftDate, saving } = useQuickMemo();
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<JournalEntry | null>(null);
   const [entryDate, setEntryDate] = useState(date);
@@ -142,19 +143,24 @@ export function JournalSection({ date, onError }: { date: string; onError: (mess
   };
 
   const saveQuickMemo = async () => {
-    if (!draft.trim()) return;
+    if (!draft.trim() || useQuickMemo.getState().saving) return;
+    useQuickMemo.setState({ saving: true });
     const submittedDraft = draft;
     const now = Date.now();
     try {
       await saveJournalEntry({
-        id: makeId(), date, text: submittedDraft, routineId: null, planId: null,
+        id: makeId(), date: draftDate, text: submittedDraft, routineId: null, planId: null,
         sessionId: null, createdAtMillis: now, updatedAtMillis: now,
       });
-      setDraft((currentDraft) => draftAfterQuickMemoSave(currentDraft, submittedDraft));
-      setSelectedDate(date);
+      useQuickMemo.setState((current) => ({
+        text: draftAfterQuickMemoSave(current.text, submittedDraft),
+      }));
+      setSelectedDate(draftDate);
       await refresh();
     } catch (error) {
       onError(error instanceof Error ? error.message : String(error));
+    } finally {
+      useQuickMemo.setState({ saving: false });
     }
   };
 
@@ -207,8 +213,24 @@ export function JournalSection({ date, onError }: { date: string; onError: (mess
         <Button size="xs" variant="ghost" onClick={() => setOpen(true)}>{t('journal.open')}</Button>
       </div>
       <div className="mt-3 flex flex-col items-end gap-2">
-        <textarea aria-label={t('journal.quickMemo')} value={draft} onChange={(event) => setDraft(event.target.value)} maxLength={20000} rows={6} placeholder={t('journal.quickMemoPlaceholder')} className="w-full resize-y rounded-md border border-[var(--border-default)] bg-[var(--surface-base)] px-3 py-2 text-sm leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)]" />
-        <Button size="sm" variant="secondary" aria-label={t('journal.saveMemo')} disabled={!draft.trim()} onClick={() => void saveQuickMemo()}><Plus size={13} aria-hidden="true" />{t('common.save')}</Button>
+        {draft && draftDate !== date && (
+          <span className="self-start text-xs text-[var(--text-secondary)]">
+            {t('journal.date')} <time dateTime={draftDate}>{draftDate}</time>
+          </span>
+        )}
+        <textarea
+          aria-label={t('journal.quickMemo')}
+          value={draft}
+          onChange={(event) => useQuickMemo.setState({
+            text: event.target.value,
+            date: draft ? draftDate : date,
+          })}
+          maxLength={20000}
+          rows={6}
+          placeholder={t('journal.quickMemoPlaceholder')}
+          className="w-full resize-y rounded-md border border-[var(--border-default)] bg-[var(--surface-base)] px-3 py-2 text-sm leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
+        />
+        <Button size="sm" variant="secondary" aria-label={t('journal.saveMemo')} disabled={saving || !draft.trim()} onClick={() => void saveQuickMemo()}><Plus size={13} aria-hidden="true" />{t('common.save')}</Button>
       </div>
       {entries.filter((entry) => entry.date === date).length > 0 && <ul className="mt-4 divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]">{entries.filter((entry) => entry.date === date).map((entry) => <li key={entry.id} className="wrap-break-word whitespace-pre-wrap py-3 text-sm leading-relaxed text-[var(--text-primary)]">{entry.text}</li>)}</ul>}
 

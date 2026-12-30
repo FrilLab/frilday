@@ -309,6 +309,7 @@ export const ja = {
     unplanned: '予定なし',
     unplannedHint: '予定時間なしで実績時間を記録しています。',
     prepareTimer: 'タイマーを開く',
+    elapsedShort: '{time}経過',
     remainingShort: '残り {time}',
     overtimeShort: '+{time} 超過',
     targetCheckFailed: 'タイマーの目標時間を確認できませんでした。',
@@ -750,6 +751,22 @@ export const ja = {
   },
 
   settings: {
+    updates: {
+      title: 'FrilDay のアップデート',
+      automatic: '起動時に GitHub で新しいバージョンを確認',
+      check: '今すぐ確認',
+      checking: '確認中…',
+      current: '最新バージョンです。',
+      available: '設定から FrilDay {version} をインストールできます。',
+      install: '{version} をインストール…',
+      confirm: 'インストールして再起動',
+      disclosure: 'ダウンロードを検証し、アプリのデータフォルダに暗号化されていない JSON バックアップを保存して再起動します。ファイルを開ける人は日記やメモを読むことができます。',
+      installing: 'アップデートを検証し、再起動の準備をしています…',
+      active: '実行中または一時停止中のタイマーを終了してください。',
+      pending: 'クイックメモを保存し、保存エラーを解消してください。',
+      backup: 'バックアップを確認できないためインストールを中止しました。',
+      failed: 'アップデートに失敗しました。接続を確認して再試行してください。',
+    },
     backup: {
       title: 'バックアップと復元',
       desc: 'ルーティン、計画、計測時間、リーディング、ジャーナル、リマインダーを1つのファイルに保存します。',

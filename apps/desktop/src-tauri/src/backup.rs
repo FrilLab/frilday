@@ -18,7 +18,9 @@ use tauri::{AppHandle, Manager, State};
 
 use crate::{
     desktop_shell, external_calendar,
-    persistence::{get_setting_value, load_app_data_from_pool, replace_app_data, AppData},
+    persistence::{
+        load_app_data_from_connection, load_app_data_from_pool, replace_app_data, AppData,
+    },
     session_authority::SessionAuthorityState,
     system_open,
 };
@@ -96,13 +98,45 @@ pub async fn restore_readable_backup(
 }
 
 async fn backup_contents(pool: &SqlitePool, now_millis: i64) -> Result<String, String> {
+    let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
     let mut settings: BTreeMap<String, Value> = BTreeMap::new();
     for key in EXPORTED_SETTING_KEYS {
-        if let Some(value) = get_setting_value(pool, key).await? {
-            settings.insert(key.to_owned(), value);
+        let encoded: Option<String> =
+            sqlx::query_scalar("SELECT value FROM settings_kv WHERE key = ?")
+                .bind(key)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(|e| e.to_string())?;
+        if let Some(value) = encoded {
+            settings.insert(
+                key.to_owned(),
+                serde_json::from_str(&value).map_err(|e| e.to_string())?,
+            );
         }
     }
-    backup::export(load_app_data_from_pool(pool).await?, settings, now_millis)
+    let data = load_app_data_from_connection(&mut tx).await?;
+    tx.commit().await.map_err(|e| e.to_string())?;
+    backup::export(data, settings, now_millis)
+}
+
+// The caller holds the session lock through installation. A readable file lets
+// the owner use the existing restore flow even after a schema change.
+pub(crate) async fn before_update(
+    pool: &SqlitePool,
+    directory: &Path,
+    now: i64,
+) -> Result<PathBuf, &'static str> {
+    let contents = backup_contents(pool, now).await.map_err(|_| "backup")?;
+    let saved = backup::parse(&contents).map_err(|_| "backup")?;
+    if backup::has_unfinished_session(&saved.data) {
+        return Err("active");
+    }
+    let name = format!("frilday-before-update-{now}.json");
+    let file = write_new_file(directory, &name, &contents).map_err(|_| "backup")?;
+    if std::fs::read(&file).map_err(|_| "backup")? != contents.as_bytes() {
+        return Err("backup");
+    }
+    Ok(file)
 }
 
 async fn restore(pool: &SqlitePool, backup: &Backup, safety_copy: &Path) -> Result<(), String> {
@@ -110,15 +144,14 @@ async fn restore(pool: &SqlitePool, backup: &Backup, safety_copy: &Path) -> Resu
     if backup::has_unfinished_session(&current) {
         return Err("Finish the current timer before restoring a backup".to_owned());
     }
-    let safety_path = safety_copy
-        .to_str()
-        .ok_or_else(|| "The FrilDay data folder path is not supported".to_owned())?;
-    // Refuses to overwrite an existing file, so an older copy is never lost.
-    sqlx::query("VACUUM INTO ?")
-        .bind(safety_path)
-        .execute(pool)
-        .await
-        .map_err(|error| format!("Failed to make a safety copy; nothing was changed: {error}"))?;
+    {
+        let mut connection = pool.acquire().await.map_err(|e| e.to_string())?;
+        crate::migration::snapshot(&mut connection, safety_copy)
+            .await
+            .map_err(|error| {
+                format!("Failed to make a safety copy; nothing was changed: {error}")
+            })?;
+    }
     // SQLite can report success without writing a file, so read the copy back.
     if read_copy(safety_copy).await? != current {
         return Err("The safety copy is incomplete; nothing was changed".to_owned());
@@ -128,6 +161,10 @@ async fn restore(pool: &SqlitePool, backup: &Backup, safety_copy: &Path) -> Resu
         .begin()
         .await
         .map_err(|error| format!("Failed to begin restore: {error}"))?;
+    // If another window wrote after the snapshot, do not erase its work.
+    if load_app_data_from_connection(&mut transaction).await? != current {
+        return Err("Data changed during restore. Try again.".to_owned());
+    }
     replace_app_data(&mut transaction, &backup.data).await?;
     for (key, value) in &backup.settings {
         sqlx::query(
@@ -193,7 +230,9 @@ fn write_new_file(directory: &Path, file_name: &str, contents: &str) -> Result<P
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::persistence::{initialize_schema, set_setting_value, TimeEntryRecord};
+    use crate::persistence::{
+        get_setting_value, initialize_schema, set_setting_value, TimeEntryRecord,
+    };
 
     struct TempDir(PathBuf);
 
@@ -421,10 +460,25 @@ mod tests {
             let safety = directory.0.join("safety.db");
             assert!(restore(&target, &backup, &safety).await.is_err());
             assert!(!safety.exists());
+            assert_eq!(before_update(&target, &directory.0, 1).await, Err("active"));
+            assert!(!directory.0.join("frilday-before-update-1.json").exists());
             assert_eq!(
                 load_app_data_from_pool(&target).await.unwrap().tasks[0].title,
                 "Active"
             );
+        });
+    }
+
+    #[test]
+    fn update_requires_a_new_restorable_copy() {
+        tauri::async_runtime::block_on(async {
+            let directory = TempDir::new("update");
+            let source = pool(&directory, "source.db").await;
+            seed(&source, &data("Previous")).await;
+            let file = before_update(&source, &directory.0, 7).await.unwrap();
+            assert_eq!(before_update(&source, &directory.0, 7).await, Err("backup"));
+            let contents = std::fs::read_to_string(file).unwrap();
+            assert_eq!(backup::parse(&contents).unwrap().data, data("Previous"));
         });
     }
 

@@ -20,5 +20,9 @@ pub fn register_plugins(app: &AppHandle) -> Result<()> {
             .build(),
     )?;
 
+    if let Some(key) = crate::updates::public_key() {
+        app.plugin(tauri_plugin_updater::Builder::new().pubkey(key).build())?;
+    }
+
     Ok(())
 }

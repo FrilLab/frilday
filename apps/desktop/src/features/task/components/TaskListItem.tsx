@@ -277,7 +277,7 @@ export function TaskListItem(props: TaskListItemProps) {
             type="button"
             onClick={() => onSelectTask?.(task)}
             aria-current={isSelected ? 'true' : undefined}
-            className="flex min-w-0 flex-1 items-center justify-between gap-2 rounded py-0.5 text-left">
+            className="flex min-w-0 flex-1 flex-col items-stretch justify-center gap-0.5 rounded py-0.5 text-left sm:flex-row sm:items-center sm:justify-between sm:gap-2">
             <div className="flex min-w-0 items-center gap-1.5">
               {scheduledMinute != null && (
                 <span className="shrink-0 tabular-nums text-xs text-[var(--text-muted)]">
@@ -305,7 +305,7 @@ export function TaskListItem(props: TaskListItemProps) {
               )}
             </div>
 
-            <div className="flex shrink-0 items-center gap-2 text-xs tabular-nums">
+            <div className="flex flex-wrap items-center gap-x-2 text-xs tabular-nums sm:shrink-0">
               {rowStatus && (
                 <span
                   className={clsx(

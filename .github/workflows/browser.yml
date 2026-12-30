@@ -26,7 +26,7 @@ jobs:
   browser:
     name: Browser
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: apps/desktop
@@ -67,9 +67,20 @@ jobs:
         run: bun run build:web
 
       - name: Install WebKit
-        # A slow Ubuntu mirror once stretched this from 30 seconds to over ten minutes.
-        timeout-minutes: 5
-        run: bunx playwright install --with-deps webkit
+        # Keep transient apt/CDN failures separate from actual test failures.
+        timeout-minutes: 13
+        env:
+          PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT: "90000"
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if timeout --kill-after=15s 220s bunx playwright install --with-deps webkit; then
+              exit 0
+            fi
+            echo "::warning::WebKit installation attempt $attempt failed"
+            sleep "$((attempt * 5))"
+          done
+          exit 1
 
       - name: Use the PWA offline at iPhone size
         run: bun run test:web

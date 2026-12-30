@@ -35,6 +35,7 @@ const required = [
   'icon-180.png',
   'icon-192.png',
   'icon-512.png',
+  'icon-maskable-512.png',
   'wasm/frilday_web.js',
   'wasm/frilday_web_bg.wasm',
 ];
@@ -65,6 +66,8 @@ const png = (name) => {
   const opaque = (bytes[25] & 4) === 0 && !bytes.includes('tRNS');
   return { size: `${bytes.readUInt32BE(16)}x${bytes.readUInt32BE(20)}`, opaque };
 };
+check(manifest.icons.some((icon) => icon.purpose === 'maskable' && icon.src === 'icon-maskable-512.png'
+  && icon.sizes === '512x512'), 'missing dedicated 512px maskable icon');
 for (const icon of manifest.icons) {
   check(files.includes(icon.src) && png(icon.src).size === icon.sizes, `${icon.src} is not ${icon.sizes}`);
 }

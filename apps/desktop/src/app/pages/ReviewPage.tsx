@@ -88,15 +88,16 @@ function SummaryMetric(props: {
   value: string;
   emphasis?: boolean;
   detail?: string;
+  className: string;
 }) {
   return (
-    <div className="min-w-0 py-3 sm:px-5 sm:first:pl-0 sm:last:pr-0">
+    <div className={clsx('min-w-0 border-[var(--border-subtle)] py-3', props.className)}>
       <div className="text-xs font-medium text-[var(--text-secondary)]">
         {props.label}
       </div>
       <div
         className={clsx(
-          'mt-1 whitespace-nowrap tabular-nums tracking-tight text-[var(--text-primary)]',
+          'mt-1 tabular-nums tracking-tight text-[var(--text-primary)]',
           props.emphasis ? 'text-2xl font-semibold' : 'text-xl font-medium',
         )}>
         {props.value}
@@ -127,8 +128,9 @@ function ReviewSummary(props: {
     <section
       aria-label={t('review.timeSummary')}
       className="border-y border-[var(--border-subtle)]">
-      <div className="grid grid-cols-1 divide-y divide-[var(--border-subtle)] sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+      <div className="grid grid-cols-2 sm:grid-cols-3">
         <SummaryMetric
+          className="pr-3 sm:pr-5"
           label={t('review.planned')}
           value={
             hasTargetedPlans
@@ -146,6 +148,7 @@ function ReviewSummary(props: {
           }
         />
         <SummaryMetric
+          className="border-l pl-3 sm:px-5"
           label={t('review.actual')}
           value={formatReviewMinutes(totals.actualMinutes, t)}
           emphasis
@@ -165,6 +168,7 @@ function ReviewSummary(props: {
           }
         />
         <SummaryMetric
+          className="col-span-2 flex flex-wrap items-baseline gap-x-3 border-t sm:col-span-1 sm:block sm:border-t-0 sm:border-l sm:pl-5"
           label={t('review.variance')}
           value={
             hasTargetedPlans
@@ -178,7 +182,7 @@ function ReviewSummary(props: {
               ? signedStatus(totals.targetedVarianceMinutes!, t)
               : hasPlans
                 ? t('review.excludedFromTarget')
-                : t('review.noPlansInPeriod')
+                : undefined
           }
         />
       </div>
@@ -186,20 +190,12 @@ function ReviewSummary(props: {
         <span className="text-[var(--text-secondary)]">
           {hasPlans ? completionContext : t('review.noPlansInPeriod')}
         </span>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-          {hasOpenEndedTime && (
-            <span className="tabular-nums text-[var(--text-secondary)]">
-              {t('review.openEndedTime')}:{' '}
-              {formatReviewMinutes(totals.untargetedActualMinutes, t)}
-            </span>
-          )}
-          {totals.unplannedActualMinutes > 0 && (
-            <span className="tabular-nums text-[var(--text-secondary)]">
-              {t('review.unplannedActual')}:{' '}
-              {formatReviewMinutes(totals.unplannedActualMinutes, t)}
-            </span>
-          )}
-        </div>
+        {totals.unplannedActualMinutes > 0 && (
+          <span className="tabular-nums text-[var(--text-secondary)]">
+            {t('review.unplannedActual')}:{' '}
+            {formatReviewMinutes(totals.unplannedActualMinutes, t)}
+          </span>
+        )}
       </div>
       {totals.unplannedActualMinutes > 0 && (
         <p className="pb-2 text-xs text-[var(--text-muted)]">
@@ -767,6 +763,7 @@ export function ReviewPage(props: {
                   comparison={comparison}
                   tasks={tasks}
                   basis="calendarDay"
+                  hideWhenEmpty
                   onSelectRoutine={openRoutineAnalytics}
                   t={t}
                 />
