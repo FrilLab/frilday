@@ -200,6 +200,8 @@ jobs:
             runner: ubuntu-24.04
     runs-on: ${{ matrix.runner }}
     env:
+      FRILDAY_GOOGLE_CLIENT_ID: ${{ vars.FRILDAY_GOOGLE_CLIENT_ID }}
+      FRILDAY_MICROSOFT_CLIENT_ID: ${{ vars.FRILDAY_MICROSOFT_CLIENT_ID }}
       LABEL: ${{ needs.version.outputs.label }}
       VERSION: ${{ needs.version.outputs.version }}
       # Development artifacts never match the name the draft release downloads.
@@ -266,7 +268,7 @@ jobs:
 
       - name: Build signed macOS app
         if: startsWith(matrix.platform, 'macos') && env.ARTIFACT_KIND == 'release'
-        run: bunx tauri build --target "$TARGET" --bundles app
+        run: bash scripts/package-macos.sh "$TARGET"
         working-directory: apps/desktop
         env:
           TARGET: ${{ matrix.target }}
@@ -324,6 +326,7 @@ jobs:
           $installers = Get-ChildItem $bundleDir -Filter '*.exe'
           if ($installers.Count -eq 0) { throw 'No NSIS installer was produced.' }
           foreach ($installer in $installers) {
+            ./apps/desktop/scripts/check-windows-icons.ps1 -Paths @($installer.FullName, 'target/release/frilday-desktop.exe')
             $name = $installer.Name.Replace("_$($env:VERSION)_", "_$($env:LABEL)_")
             Copy-Item $installer.FullName (Join-Path $assetDir $name)
           }
@@ -348,6 +351,7 @@ jobs:
           asset_dir="$GITHUB_WORKSPACE/release-assets"
           mkdir -p "$asset_dir"
           bundle_dir="$GITHUB_WORKSPACE/target/release/bundle"
+          bash apps/desktop/scripts/check-linux-bundles.sh "$bundle_dir"
           for file in "$bundle_dir"/appimage/*.AppImage "$bundle_dir"/deb/*.deb; do
             test -f "$file"
             name="$(basename "$file")"

@@ -26,7 +26,7 @@ revision="$(git -C "$root_dir" rev-parse --short=7 HEAD)"
 
 # An ad-hoc identity seals the bundle, so the calendar entitlement applies.
 env -u APPLE_CERTIFICATE -u APPLE_CERTIFICATE_PASSWORD -u APPLE_API_KEY -u APPLE_API_ISSUER \
-  APPLE_SIGNING_IDENTITY=- bunx tauri build --target "$target" --bundles app
+  APPLE_SIGNING_IDENTITY=- bash scripts/package-macos.sh "$target"
 
 target_dir="${CARGO_TARGET_DIR:-$root_dir/target}"
 app="$target_dir/$target/release/bundle/macos/FrilDay.app"
