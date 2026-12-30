@@ -10,6 +10,23 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 
+def verify_migration(db):
+    plan = "routine-plan:8:old-task:2026-01-05"
+    checks = [
+        ("SELECT title, is_active, scheduled_minute FROM tasks", ("한글 기록", 1, None)),
+        ("SELECT id, baseline_duration_minutes FROM plans WHERE routine_id='old-task'",
+         (plan, 30)),
+        ("SELECT task_id, plan_id, date FROM completions", ("old-task", plan, "2026-01-05")),
+        ("SELECT plan_id FROM time_entries WHERE id='legacy-session'", (plan,)),
+        ("SELECT id, task_id, date, text FROM task_daily_memos",
+         ("old-note", "old-task", "2026-01-05", "기존 메모")),
+        ("SELECT value FROM settings_kv WHERE key='locale'", ('"ko"',)),
+    ]
+    for query, expected in checks:
+        if db.execute(query).fetchall() != [expected]:
+            raise RuntimeError(f"Unexpected or duplicate migrated data for {query}")
+
+
 def reject_duplicate(executable, env, database, owner):
     second = subprocess.run([str(executable)], env=env, timeout=25, check=False)
     if second.returncode != 0 or owner.poll() is not None:
@@ -39,6 +56,10 @@ def launch(executable, env, database, expected, entries):
                     # initializing the schema and checking its old storage.
                     if flags.get("legacy_storage_migrated_v1") != "1":
                         continue
+                    if flags.get("legacy_settings_migrated_v1") != "1":
+                        continue
+                    if not db.execute("SELECT 1 FROM settings_kv WHERE key='locale'").fetchone():
+                        continue
                     if flags.get("package_smoke") != expected:
                         raise RuntimeError("Migration lost or overwrote the profile")
                     if db.execute("PRAGMA quick_check").fetchone() != ("ok",):
@@ -49,6 +70,8 @@ def launch(executable, env, database, expected, entries):
                     ).fetchall()
                     if rows != entries:
                         raise RuntimeError(f"Session history changed on {expected} launch: {rows!r}")
+                    if expected:
+                        verify_migration(db)
                     print(f"Verified {expected or 'fresh'} profile and WebView startup")
                 if expected == "running":
                     reject_duplicate(executable, env, database, process)
@@ -93,8 +116,35 @@ def smoke(executable, home):
 
     old.mkdir(parents=True)
     with closing(sqlite3.connect(old / "daily_check.db")) as db:
+        db.execute("PRAGMA journal_mode=WAL")
+        db.execute("PRAGMA wal_autocheckpoint=0")
         db.execute("CREATE TABLE app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
         db.execute("INSERT INTO app_meta VALUES ('package_smoke', 'legacy')")
+        db.executescript("""
+            CREATE TABLE settings_kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            INSERT INTO settings_kv VALUES ('locale', '"ko"');
+            CREATE TABLE tasks (
+                id TEXT PRIMARY KEY, title TEXT NOT NULL, description TEXT NOT NULL,
+                category TEXT NOT NULL, days_of_week TEXT NOT NULL, duration_minutes INTEGER NOT NULL,
+                start_ymd TEXT, auto_archive_after INTEGER, repeat_count INTEGER,
+                is_active INTEGER NOT NULL, created_at TEXT NOT NULL
+            );
+            INSERT INTO tasks VALUES (
+                'old-task', '한글 기록', '', 'weekday', '["Mon"]', 30, NULL, NULL,
+                NULL, 1, '2026-01-01T00:00:00.000Z'
+            );
+            CREATE TABLE completions (
+                task_id TEXT NOT NULL, date TEXT NOT NULL, PRIMARY KEY (task_id, date)
+            );
+            INSERT INTO completions VALUES ('old-task', '2026-01-05');
+            CREATE TABLE task_daily_memos (
+                id TEXT PRIMARY KEY, task_id TEXT NOT NULL, date TEXT NOT NULL,
+                text TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE (task_id, date)
+            );
+            INSERT INTO task_daily_memos VALUES (
+                'old-note', 'old-task', '2026-01-05', '기존 메모', '2026-01-05T09:20:00.000Z'
+            );
+        """)
         db.execute("""CREATE TABLE time_entries (
             id TEXT PRIMARY KEY, task_id TEXT NOT NULL, date TEXT NOT NULL,
             started_at TEXT NOT NULL, ended_at TEXT, minutes INTEGER NOT NULL
@@ -104,8 +154,11 @@ def smoke(executable, home):
             '2026-01-05T09:00:00.000Z', '2026-01-05T09:20:00.000Z', 20
         )""")
         db.commit()
-    history = [("legacy-session", 20, None, None, 0)]
-    launch(executable, env, database, "legacy", history)
+        # Keep committed changes in the WAL. Copying the main file alone
+        # would silently drop both the journal text and the elapsed time.
+        original = list(db.iterdump())
+        history = [("legacy-session", 20, None, None, 0)]
+        launch(executable, env, database, "legacy", history)
     started = "2026-01-05T10:00:00.000Z"
     paused = "2026-01-05T10:04:00.000Z"
     with closing(sqlite3.connect(database)) as db:
@@ -130,7 +183,7 @@ def smoke(executable, home):
         db.commit()
     launch(executable, env, database, "paused", history + [("session", 4, paused, None, 240000)])
     with closing(sqlite3.connect(old / "daily_check.db")) as db:
-        if db.execute("SELECT * FROM app_meta").fetchall() != [("package_smoke", "legacy")]:
+        if list(db.iterdump()) != original:
             raise RuntimeError("Migration changed the source profile")
 
 
