@@ -369,6 +369,47 @@ jobs:
           done
           (cd "$asset_dir" && sha256sum ./* > SHA256SUMS-linux-x64.txt)
 
+      - name: Smoke test the macOS application
+        if: startsWith(matrix.platform, 'macos')
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          app="target/$TARGET/release/bundle/macos/FrilDay.app"
+          executable="$(plutil -extract CFBundleExecutable raw "$app/Contents/Info.plist")"
+          python3 apps/desktop/scripts/smoke-package.py "$app/Contents/MacOS/$executable"
+
+      - name: Install and smoke test the Windows package
+        if: matrix.platform == 'windows-x64'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = (Get-ChildItem release-assets -Filter '*-setup.exe').FullName
+          $folder = Join-Path $env:RUNNER_TEMP 'FrilDay'
+          $install = Start-Process $setup -ArgumentList "/S /D=$folder" -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw 'NSIS installation failed' }
+          $app = Join-Path $folder 'frilday-desktop.exe'
+          $remove = Join-Path $folder 'uninstall.exe'
+          ./apps/desktop/scripts/check-windows-icons.ps1 -Paths @($app, $remove)
+          python apps/desktop/scripts/smoke-package.py $app
+          if ($LASTEXITCODE -ne 0) { throw 'Windows startup failed' }
+          $uninstall = Start-Process $remove -ArgumentList '/S' -Wait -PassThru
+          if ($uninstall.ExitCode -ne 0 -or (Test-Path $app)) { throw 'NSIS removal failed' }
+
+      - name: Smoke test both Linux packages
+        if: matrix.platform == 'linux-x64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y xvfb xauth dbus-x11
+          stage="$(mktemp -d)"
+          trap 'rm -rf "$stage"' EXIT
+          dpkg-deb --extract release-assets/*.deb "$stage/deb"
+          image=$(realpath release-assets/*.AppImage)
+          (cd "$stage" && "$image" --appimage-extract >/dev/null)
+          for app in "$stage/deb/usr/bin/frilday-desktop" "$stage/squashfs-root/AppRun"; do
+            xvfb-run -a dbus-run-session -- python3 apps/desktop/scripts/smoke-package.py "$app"
+          done
+
       - name: Sign final updater payloads with their release version
         if: env.ARTIFACT_KIND == 'release' && env.FRILDAY_UPDATER_PUBLIC_KEY != ''
         shell: bash
