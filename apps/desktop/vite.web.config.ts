@@ -21,7 +21,7 @@ function installableApp(): Plugin {
     name: 'frilday-installable-app',
     transformIndexHtml: () => [
       { tag: 'link', attrs: { rel: 'manifest', href: './manifest.webmanifest' } },
-      { tag: 'link', attrs: { rel: 'apple-touch-icon', href: './icon-180.png' } },
+      { tag: 'link', attrs: { rel: 'apple-touch-icon', sizes: '180x180', href: './apple-touch-icon.png' } },
       { tag: 'link', attrs: { rel: 'icon', type: 'image/png', href: './icon-192.png' } },
       { tag: 'meta', attrs: { name: 'apple-mobile-web-app-title', content: 'FrilDay' } },
       // Standalone even if the manifest could not be read when it was added.
@@ -36,6 +36,10 @@ function installableApp(): Plugin {
     ],
     closeBundle() {
       cpSync('web/static', OUT_DIR, { recursive: true });
+      // Safari also requests these conventional paths while preparing the share sheet.
+      for (const name of ['apple-touch-icon.png', 'apple-touch-icon-precomposed.png']) {
+        cpSync(join(OUT_DIR, 'icon-180.png'), join(OUT_DIR, name));
+      }
       cpSync('web/wasm', join(OUT_DIR, 'wasm'), { recursive: true });
       const files = listFiles(OUT_DIR)
         .map((path) => relative(OUT_DIR, path).split(sep).join('/'))
