@@ -205,6 +205,7 @@ impl ActiveClockCache {
     }
 }
 
+#[derive(Clone)]
 struct TrayMenuHandles {
     status_item: MenuItem<Wry>,
     pause_item: MenuItem<Wry>,
@@ -231,6 +232,7 @@ struct DesktopRuntimeState {
 
 pub struct DesktopShellState {
     is_quitting: AtomicBool,
+    mini_open_lock: tauri::async_runtime::Mutex<()>,
     runtime: Mutex<DesktopRuntimeState>,
 }
 
@@ -239,6 +241,7 @@ impl Default for DesktopShellState {
         let (now_millis, _) = now_utc_millis_and_iso();
         Self {
             is_quitting: AtomicBool::new(false),
+            mini_open_lock: tauri::async_runtime::Mutex::new(()),
             runtime: Mutex::new(DesktopRuntimeState {
                 tray_supported: false,
                 tray_unavailable_reason: None,
@@ -823,7 +826,12 @@ fn handle_tray_menu_event(app: &AppHandle, menu_id: &str) {
             });
         }
         MENU_ID_MINI_TIMER => {
-            let _ = open_or_focus_mini_timer(app);
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                if let Err(error) = desktop_open_mini_timer(app).await {
+                    log::warn!("Failed to open Mini Timer from tray: {error}");
+                }
+            });
         }
         MENU_ID_OPEN_MAIN => {
             let _ = focus_main_window(app, Some("today"));
@@ -843,7 +851,7 @@ pub fn refresh_tray_display(app: &AppHandle) {
     let shell = app.state::<DesktopShellState>();
     let (now_millis, _) = now_utc_millis_and_iso();
 
-    let presentation = {
+    let (presentation, handles) = {
         let guard = shell.runtime.lock().expect("desktop runtime lock");
         if !guard.tray_supported {
             return;
@@ -855,29 +863,31 @@ pub fn refresh_tray_display(app: &AppHandle) {
             guard.tray_show_activity_title,
             mini_timer_open,
         );
-        if let Some(handles) = guard.tray_menu.as_ref() {
-            let _ = handles
-                .status_item
-                .set_text(&presentation.status_menu_label);
-            let _ = handles.pause_item.set_text(&presentation.pause_label);
-            let _ = handles.pause_item.set_enabled(presentation.can_pause);
-            let _ = handles.resume_item.set_text(&presentation.resume_label);
-            let _ = handles.resume_item.set_enabled(presentation.can_resume);
-            let _ = handles.finish_item.set_text(&presentation.finish_label);
-            let _ = handles.finish_item.set_enabled(presentation.can_finish);
-            let _ = handles
-                .mini_timer_item
-                .set_text(&presentation.mini_timer_label);
-            let _ = handles
-                .open_main_item
-                .set_text(&presentation.open_main_label);
-            let _ = handles
-                .quick_actions_item
-                .set_text(&presentation.quick_actions_label);
-            let _ = handles.quit_item.set_text(&presentation.quit_label);
-        }
-        presentation
+        (presentation, guard.tray_menu.clone())
     };
+    // Menu updates can synchronously dispatch to the event loop. A window
+    // callback on that thread may need the same lock to read shell state.
+    if let Some(handles) = handles {
+        let _ = handles
+            .status_item
+            .set_text(&presentation.status_menu_label);
+        let _ = handles.pause_item.set_text(&presentation.pause_label);
+        let _ = handles.pause_item.set_enabled(presentation.can_pause);
+        let _ = handles.resume_item.set_text(&presentation.resume_label);
+        let _ = handles.resume_item.set_enabled(presentation.can_resume);
+        let _ = handles.finish_item.set_text(&presentation.finish_label);
+        let _ = handles.finish_item.set_enabled(presentation.can_finish);
+        let _ = handles
+            .mini_timer_item
+            .set_text(&presentation.mini_timer_label);
+        let _ = handles
+            .open_main_item
+            .set_text(&presentation.open_main_label);
+        let _ = handles
+            .quick_actions_item
+            .set_text(&presentation.quick_actions_label);
+        let _ = handles.quit_item.set_text(&presentation.quit_label);
+    }
 
     if let Some(tray) = app.tray_by_id(TRAY_ID) {
         let _ = tray.set_tooltip(Some(presentation.tooltip.as_str()));
@@ -1001,7 +1011,7 @@ pub fn focus_main_window(app: &AppHandle, navigate_tab: Option<&str>) -> Result<
     Ok(())
 }
 
-pub fn open_or_focus_mini_timer(app: &AppHandle) -> Result<DesktopCapabilities, String> {
+fn open_or_focus_mini_timer(app: &AppHandle) -> Result<DesktopCapabilities, String> {
     let shell = app.state::<DesktopShellState>();
 
     if let Some(existing) = app.get_webview_window(MINI_TIMER_WINDOW_LABEL) {
@@ -1151,7 +1161,11 @@ pub fn desktop_get_capabilities(
 }
 
 #[tauri::command]
-pub fn desktop_open_mini_timer(app: AppHandle) -> Result<DesktopCapabilities, String> {
+pub async fn desktop_open_mini_timer(app: AppHandle) -> Result<DesktopCapabilities, String> {
+    // WebView2 creation deadlocks in a synchronous command or menu callback
+    // on Windows. Only one worker may check and build the window at a time.
+    let shell = app.state::<DesktopShellState>();
+    let _opening = shell.mini_open_lock.lock().await;
     open_or_focus_mini_timer(&app)
 }
 
