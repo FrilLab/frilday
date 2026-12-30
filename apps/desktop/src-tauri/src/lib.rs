@@ -15,6 +15,7 @@ mod notifications;
 mod oauth;
 mod persistence;
 mod plugins;
+mod profile;
 mod quick_actions;
 mod session_authority;
 mod system_open;
@@ -57,6 +58,8 @@ pub fn run() {
             persistence::set_migration_marker,
             updates::desktop_updates_enabled,
             updates::desktop_check_update,
+            updates::desktop_download_update,
+            updates::desktop_discard_update,
             updates::desktop_install_update,
             backup::export_readable_backup,
             backup::preview_readable_backup,

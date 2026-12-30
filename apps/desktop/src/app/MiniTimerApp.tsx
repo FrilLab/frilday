@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CLOSE_TO_TRAY_KEY,
   MINI_TIMER_ALWAYS_ON_TOP_KEY,
@@ -40,36 +40,23 @@ export function MiniTimerApp() {
   >(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  // Events and readbacks can arrive in either order, especially on wake.
+  const latest = useRef(0);
+  const invalidateReads = useCallback(() => ++latest.current, []);
   const refreshFromBackend = useCallback(async () => {
+    const request = ++latest.current;
     try {
       const [nextSnapshot, nextCaps] = await Promise.all([
         getDesktopSessionSnapshot(),
         getDesktopCapabilities(),
       ]);
+      if (latest.current !== request) return;
       setSnapshot(nextSnapshot);
       setCapabilities(nextCaps);
       setNowMillis(Date.now());
     } catch (error) {
-      setErrorMsg(formatError(error));
+      if (latest.current === request) setErrorMsg(formatError(error));
     }
-  }, []);
-
-  useEffect(() => {
-    let alive = true;
-    void Promise.all([getDesktopSessionSnapshot(), getDesktopCapabilities()])
-      .then(([nextSnapshot, nextCaps]) => {
-        if (!alive) return;
-        setSnapshot(nextSnapshot);
-        setCapabilities(nextCaps);
-        setNowMillis(Date.now());
-      })
-      .catch((error: unknown) => {
-        if (alive) setErrorMsg(formatError(error));
-      });
-
-    return () => {
-      alive = false;
-    };
   }, []);
 
   // Listen for authoritative session & preference updates from Main Window / Tray
@@ -80,12 +67,16 @@ export function MiniTimerApp() {
 
     void listenSessionStateChanged((event) => {
       if (!active) return;
+      invalidateReads();
       setSnapshot(event.snapshot);
       setNowMillis(Date.now());
       setErrorMsg(null);
     }).then((fn) => {
-      if (active) unlistenSession = fn;
-      else fn();
+      if (!active) return fn();
+      unlistenSession = fn;
+      void refreshFromBackend();
+    }).catch(() => {
+      if (active) void refreshFromBackend();
     });
 
     void listenPreferencesChanged((event) => {
@@ -104,14 +95,15 @@ export function MiniTimerApp() {
     }).then((fn) => {
       if (active) unlistenPrefs = fn;
       else fn();
-    });
+    }).catch(() => {});
 
     return () => {
       active = false;
+      invalidateReads();
       unlistenSession?.();
       unlistenPrefs?.();
     };
-  }, []);
+  }, [invalidateReads, refreshFromBackend]);
 
   // Re-sync wall clock immediately on tick, focus, or wake from OS sleep
   const isRunning = snapshot.hasOpenSession && snapshot.phase === 'running';
@@ -149,13 +141,15 @@ export function MiniTimerApp() {
 
   const runSessionAction = async (
     action: 'pause' | 'resume' | 'finish',
-    operation: () => Promise<{ snapshot: DesktopSessionSnapshot }>,
+    operation: (input: { sessionId: string }) => Promise<{ snapshot: DesktopSessionSnapshot }>,
   ) => {
-    if (busyAction !== null) return;
+    if (busyAction !== null || !snapshot.sessionId) return;
+    const request = ++latest.current;
     setBusyAction(action);
     setErrorMsg(null);
     try {
-      const result = await operation();
+      const result = await operation({ sessionId: snapshot.sessionId });
+      if (request !== latest.current) return;
       setSnapshot(result.snapshot);
       setNowMillis(Date.now());
     } catch (error) {
@@ -166,15 +160,15 @@ export function MiniTimerApp() {
   };
 
   const handlePause = () => {
-    void runSessionAction('pause', () => pauseDesktopSession());
+    void runSessionAction('pause', pauseDesktopSession);
   };
 
   const handleResume = () => {
-    void runSessionAction('resume', () => resumeDesktopSession());
+    void runSessionAction('resume', resumeDesktopSession);
   };
 
   const handleFinish = () => {
-    void runSessionAction('finish', () => finishDesktopSession());
+    void runSessionAction('finish', finishDesktopSession);
   };
 
   const handleReturnToMain = () => {

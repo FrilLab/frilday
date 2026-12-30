@@ -72,6 +72,7 @@ export function TodayPage(props: {
   runningTaskId: string | null;
   openTimerTaskId: string | null;
   activeTimerTask: Task | null;
+  activeTimerDate: string;
   activeTimerPlannedMinutes: number | null;
   activeTimerPhase: ActiveTimerPhase;
   getMemoText: (taskId: string, date: string) => string;
@@ -130,6 +131,7 @@ export function TodayPage(props: {
     runningTaskId,
     openTimerTaskId,
     activeTimerTask,
+    activeTimerDate,
     activeTimerPlannedMinutes,
     activeTimerPhase,
     getMemoText,
@@ -291,6 +293,7 @@ export function TodayPage(props: {
     : undefined;
   const canMarkComplete =
     compactTimer?.phase === 'finished' &&
+    activeTimerDate === todayYmd &&
     compactTaskState?.scheduled === true &&
     !compactTaskState.completed &&
     completionRequestedId !== compactTimer.task.id;
@@ -333,15 +336,15 @@ export function TodayPage(props: {
       ref={pageRef}
       className="@container flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       {/* Compact desktop header: date + restrained planned vs actual totals */}
-      <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-4">
-        <div className="flex min-w-0 items-baseline gap-2">
+      <header className="flex min-h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-2 py-1 @min-[23rem]:px-4">
+        <div className="flex min-w-0 flex-col items-baseline @min-[23rem]:flex-row @min-[23rem]:gap-2">
           <h1 className="truncate text-sm font-semibold text-[var(--text-primary)]">
             {t('common.today')}
           </h1>
           <time
             dateTime={todayYmd}
-            className="shrink-0 tabular-nums text-xs text-[var(--text-muted)]">
-            {todayYmd} ({t(`time.day.${todayDow}`)})
+            className="tabular-nums text-xs text-[var(--text-muted)]">
+            {todayYmd}<span className="hidden @min-[23rem]:inline"> ({t(`time.day.${todayDow}`)})</span>
           </time>
         </div>
 
@@ -392,12 +395,11 @@ export function TodayPage(props: {
         </div>
       </header>
 
-      {/* Today sections directly under the date; scrolls rather than wraps when narrow */}
-      <div className="scroll-region flex shrink-0 overflow-x-auto border-b border-[var(--border-subtle)] px-4 py-1.5">
+      <div className="flex min-w-0 shrink-0 border-b border-[var(--border-subtle)] px-1 py-1 @min-[23rem]:px-4 @min-[23rem]:py-1.5">
         <div
           role="tablist"
           aria-label={t('common.todaySections')}
-          className="flex shrink-0 items-center rounded-md border border-[var(--border-subtle)] bg-[var(--surface-muted)] p-0.5">
+          className="flex min-w-0 w-full items-stretch rounded-md border border-[var(--border-subtle)] bg-[var(--surface-muted)] p-0.5 @min-[23rem]:w-auto">
           {TODAY_SECTIONS.map(({ id, labelKey, icon: Icon }) => {
             const active = section === id;
             return (
@@ -413,7 +415,7 @@ export function TodayPage(props: {
                 onClick={() => setSection(id)}
                 onKeyDown={onTabKeyDown}
                 className={clsx(
-                  'inline-flex shrink-0 items-center justify-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-colors focus-visible:-outline-offset-2 motion-reduce:transition-none',
+                  'inline-flex min-w-0 flex-auto items-center justify-center gap-1.5 rounded px-1 py-1 text-xs font-medium leading-tight wrap-anywhere transition-colors @min-[23rem]:px-2.5 focus-visible:-outline-offset-2 motion-reduce:transition-none',
                   active
                     ? 'bg-[var(--surface-base)] text-[var(--text-primary)]'
                     : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
@@ -436,9 +438,9 @@ export function TodayPage(props: {
           plannedMinutes={compactTimer.plannedMinutes}
           phase={compactTimer.phase}
           timeEntries={timeEntries}
-          dateYmd={todayYmd}
+          dateYmd={compactTimer.task.id === activeTimerTask?.id ? activeTimerDate : todayYmd}
           nowIso={nowIso}
-          completed={compactTaskState?.completed ?? false}
+          completed={activeTimerDate === todayYmd && (compactTaskState?.completed ?? false)}
           onStart={() => startTimer(compactTimer.task)}
           onPause={() => onPauseTimer(compactTimer.task)}
           onResume={() => onResumeTimer(compactTimer.task)}
@@ -499,7 +501,7 @@ export function TodayPage(props: {
               task={effectiveTimerTask}
               plannedMinutes={effectiveTimerPlannedMinutes}
               timeEntries={timeEntries}
-              dateYmd={todayYmd}
+              dateYmd={isViewingAuthoritativeTimer ? activeTimerDate : todayYmd}
               nowIso={nowIso}
               phase={effectiveTimerPhase}
               activeSessionNotice={activeSessionNotice}

@@ -20,6 +20,8 @@ export const ko = {
       action: '되돌리기',
     },
     update: {
+      stale: '다른 창에서 데이터가 바뀌었습니다. 다시 불러오면 반영됩니다.',
+      refresh: '다시 불러오기',
       ready: '새 버전이 준비되었습니다. 데이터와 실행 중인 타이머는 유지됩니다.',
       applying: '업데이트하는 중입니다. 잠시 후 FrilDay가 다시 열립니다.',
       failed: '업데이트를 마치지 못했습니다. 손실된 데이터는 없습니다.',
@@ -101,6 +103,8 @@ export const ko = {
     openMiniTimer: '미니 타이머를 열지 못했습니다.',
     action: '작업을 완료하지 못했습니다.',
     setting: '설정을 바꾸지 못했습니다.',
+    webViewUpdate: 'FrilDay 실행에 필요한 웹 엔진을 업데이트해 주세요. Mac은 Safari, Windows는 WebView2, Linux는 WebKitGTK, 휴대폰은 운영체제와 브라우저를 업데이트한 뒤 기존 데이터를 유지한 채 앱을 다시 여세요.',
+    openStorage: '저장된 기록을 읽지 못했습니다. 기존 데이터를 지우지 말고 남은 디스크 공간과 데이터 폴더 접근 권한을 확인한 뒤 다시 시도해 주세요.',
     database: '데이터베이스를 열지 못했습니다.',
     start: 'FrilDay를 시작하지 못했습니다.',
     backupTooLarge: '백업 파일이 너무 큽니다.',
@@ -108,6 +112,12 @@ export const ko = {
     noStorage: 'FrilDay 저장소를 사용할 수 없습니다.',
   },
   common: {
+    saveBeforeRestart: '빠른 메모를 저장하거나 지우고 저장 오류를 먼저 해결해 주세요.',
+    restarting: {
+      install: '업데이트를 설치하고 다시 시작하고 있어요…',
+      restore: '데이터를 복원하고 있어요…',
+      reload: 'FrilDay를 다시 열고 있어요…',
+    },
     loading: '불러오는 중…',
     todaySections: '오늘 화면 구역',
     today: '오늘',
@@ -751,6 +761,7 @@ export const ko = {
 
   settings: {
     updates: {
+      downloading: '다운로드 후 서명을 확인합니다. 취소하면 설치하지 않습니다.',
       title: 'FrilDay 업데이트',
       automatic: '시작할 때 GitHub에서 새 버전 확인',
       check: '지금 확인',

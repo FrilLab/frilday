@@ -1,11 +1,12 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
+pub use frilday_contract::sessions::SessionAction;
 pub use frilday_contract::sessions::{
     build_session_snapshot, parse_iso_millis, DesktopSessionControlRequest,
     DesktopSessionMutationOutput, DesktopSessionSnapshot, DesktopShortenSessionRequest,
     DesktopStartSessionRequest,
 };
-use frilday_contract::sessions::{control, shorten, start, SessionAction};
+use frilday_contract::sessions::{control, shorten, start};
 use sqlx::SqlitePool;
 use tauri::{AppHandle, State};
 use time::{macros::format_description, OffsetDateTime};
@@ -62,79 +63,43 @@ pub async fn get_session_snapshot_from_pool(
     build_session_snapshot(&data, now_millis)
 }
 
-pub async fn start_session_authoritative(
+pub enum Mutation {
+    Start(DesktopStartSessionRequest),
+    Control(SessionAction, DesktopSessionControlRequest),
+    Shorten(DesktopShortenSessionRequest),
+}
+
+pub async fn apply_session_mutation(
     pool: &SqlitePool,
     authority: &SessionAuthorityState,
-    request: DesktopStartSessionRequest,
+    mutation: Mutation,
+    app: Option<&AppHandle>,
 ) -> Result<DesktopSessionMutationOutput, String> {
     let _guard = authority.lock().await;
     initialize_schema(pool).await?;
     let data = load_app_data_from_pool(pool).await?;
-    store_change(pool, start(data, &request)?).await
-}
-
-pub async fn pause_session_authoritative(
-    pool: &SqlitePool,
-    authority: &SessionAuthorityState,
-    request: DesktopSessionControlRequest,
-) -> Result<DesktopSessionMutationOutput, String> {
-    control_session(pool, authority, SessionAction::Pause, request).await
-}
-
-pub async fn resume_session_authoritative(
-    pool: &SqlitePool,
-    authority: &SessionAuthorityState,
-    request: DesktopSessionControlRequest,
-) -> Result<DesktopSessionMutationOutput, String> {
-    control_session(pool, authority, SessionAction::Resume, request).await
-}
-
-pub async fn finish_session_authoritative(
-    pool: &SqlitePool,
-    authority: &SessionAuthorityState,
-    request: DesktopSessionControlRequest,
-) -> Result<DesktopSessionMutationOutput, String> {
-    control_session(pool, authority, SessionAction::Finish, request).await
-}
-
-pub async fn shorten_session_authoritative(
-    pool: &SqlitePool,
-    authority: &SessionAuthorityState,
-    request: DesktopShortenSessionRequest,
-) -> Result<DesktopSessionMutationOutput, String> {
-    let _guard = authority.lock().await;
-    initialize_schema(pool).await?;
-    let data = load_app_data_from_pool(pool).await?;
-    let now_iso = request
-        .timestamp_iso
-        .clone()
-        .unwrap_or_else(|| now_utc_millis_and_iso().1);
-    store_change(pool, shorten(data, &request, &now_iso)?).await
-}
-
-async fn control_session(
-    pool: &SqlitePool,
-    authority: &SessionAuthorityState,
-    action: SessionAction,
-    mut request: DesktopSessionControlRequest,
-) -> Result<DesktopSessionMutationOutput, String> {
-    let _guard = authority.lock().await;
-    initialize_schema(pool).await?;
-    let data = load_app_data_from_pool(pool).await?;
-    // Native surfaces send no time; stamp them once the lock is held.
-    let sent = request.timestamp_iso.take();
-    let now_iso = sent
-        .filter(|iso| !iso.trim().is_empty())
-        .unwrap_or_else(|| now_utc_millis_and_iso().1);
-    store_change(pool, control(data, action, &request, &now_iso)?).await
-}
-
-async fn store_change(
-    pool: &SqlitePool,
-    output: DesktopSessionMutationOutput,
-) -> Result<DesktopSessionMutationOutput, String> {
+    // Native surfaces send no time. Stamp them once the lock is held.
+    let timestamp = |sent: Option<String>| {
+        sent.filter(|iso| !iso.trim().is_empty())
+            .unwrap_or_else(|| now_utc_millis_and_iso().1)
+    };
+    let output = match mutation {
+        Mutation::Start(request) => start(data, &request)?,
+        Mutation::Control(action, mut request) => {
+            let now_iso = timestamp(request.timestamp_iso.take());
+            control(data, action, &request, &now_iso)?
+        }
+        Mutation::Shorten(mut request) => {
+            let now_iso = timestamp(request.timestamp_iso.take());
+            shorten(data, &request, &now_iso)?
+        }
+    };
     if output.changed {
         save_time_entry_records(pool, &output.time_entries).await?;
+    }
+    // A second action must never publish a newer snapshot before this one.
+    if let Some(app) = app {
+        desktop_shell::publish_session_change(app, &output);
     }
     Ok(output)
 }
@@ -155,10 +120,7 @@ pub async fn desktop_session_start(
     authority: State<'_, SessionAuthorityState>,
     request: DesktopStartSessionRequest,
 ) -> Result<DesktopSessionMutationOutput, String> {
-    let pool = database.inner().clone();
-    let output = start_session_authoritative(&pool, authority.inner(), request).await?;
-    desktop_shell::publish_session_change(&app, &output);
-    Ok(output)
+    apply_session_mutation(&database, &authority, Mutation::Start(request), Some(&app)).await
 }
 
 #[tauri::command]
@@ -168,11 +130,13 @@ pub async fn desktop_session_pause(
     authority: State<'_, SessionAuthorityState>,
     request: Option<DesktopSessionControlRequest>,
 ) -> Result<DesktopSessionMutationOutput, String> {
-    let pool = database.inner().clone();
-    let output =
-        pause_session_authoritative(&pool, authority.inner(), request.unwrap_or_default()).await?;
-    desktop_shell::publish_session_change(&app, &output);
-    Ok(output)
+    apply_session_mutation(
+        &database,
+        &authority,
+        Mutation::Control(SessionAction::Pause, request.unwrap_or_default()),
+        Some(&app),
+    )
+    .await
 }
 
 #[tauri::command]
@@ -182,11 +146,13 @@ pub async fn desktop_session_resume(
     authority: State<'_, SessionAuthorityState>,
     request: Option<DesktopSessionControlRequest>,
 ) -> Result<DesktopSessionMutationOutput, String> {
-    let pool = database.inner().clone();
-    let output =
-        resume_session_authoritative(&pool, authority.inner(), request.unwrap_or_default()).await?;
-    desktop_shell::publish_session_change(&app, &output);
-    Ok(output)
+    apply_session_mutation(
+        &database,
+        &authority,
+        Mutation::Control(SessionAction::Resume, request.unwrap_or_default()),
+        Some(&app),
+    )
+    .await
 }
 
 #[tauri::command]
@@ -196,11 +162,13 @@ pub async fn desktop_session_finish(
     authority: State<'_, SessionAuthorityState>,
     request: Option<DesktopSessionControlRequest>,
 ) -> Result<DesktopSessionMutationOutput, String> {
-    let pool = database.inner().clone();
-    let output =
-        finish_session_authoritative(&pool, authority.inner(), request.unwrap_or_default()).await?;
-    desktop_shell::publish_session_change(&app, &output);
-    Ok(output)
+    apply_session_mutation(
+        &database,
+        &authority,
+        Mutation::Control(SessionAction::Finish, request.unwrap_or_default()),
+        Some(&app),
+    )
+    .await
 }
 
 #[tauri::command]
@@ -210,10 +178,13 @@ pub async fn desktop_session_shorten(
     authority: State<'_, SessionAuthorityState>,
     request: DesktopShortenSessionRequest,
 ) -> Result<DesktopSessionMutationOutput, String> {
-    let pool = database.inner().clone();
-    let output = shorten_session_authoritative(&pool, authority.inner(), request).await?;
-    desktop_shell::publish_session_change(&app, &output);
-    Ok(output)
+    apply_session_mutation(
+        &database,
+        &authority,
+        Mutation::Shorten(request),
+        Some(&app),
+    )
+    .await
 }
 
 #[cfg(test)]
@@ -307,6 +278,7 @@ mod tests {
         let authority = SessionAuthorityState::default();
 
         let r1 = DesktopStartSessionRequest {
+            expected_open: None,
             session_id: "sess-a".to_owned(),
             task_id: "task-1".to_owned(),
             plan_id: Some("routine-plan:6:task-1:2026-01-05".to_owned()),
@@ -314,6 +286,7 @@ mod tests {
             started_at: "2026-01-05T09:00:00.000Z".to_owned(),
         };
         let r2 = DesktopStartSessionRequest {
+            expected_open: None,
             session_id: "sess-b".to_owned(),
             task_id: "task-1".to_owned(),
             plan_id: Some("routine-plan:6:task-1:2026-01-05".to_owned()),
@@ -322,8 +295,8 @@ mod tests {
         };
 
         let (res1, res2) = tokio::join!(
-            start_session_authoritative(&pool, &authority, r1),
-            start_session_authoritative(&pool, &authority, r2),
+            apply_session_mutation(&pool, &authority, Mutation::Start(r1), None),
+            apply_session_mutation(&pool, &authority, Mutation::Start(r2), None),
         );
 
         let out1 = res1.expect("first start succeeds");
@@ -348,16 +321,18 @@ mod tests {
         let pool = setup_pool().await;
         let authority = SessionAuthorityState::default();
 
-        let started = start_session_authoritative(
+        let started = apply_session_mutation(
             &pool,
             &authority,
-            DesktopStartSessionRequest {
+            Mutation::Start(DesktopStartSessionRequest {
+                expected_open: None,
                 session_id: "sess-1".to_owned(),
                 task_id: "task-1".to_owned(),
                 plan_id: Some("routine-plan:6:task-1:2026-01-05".to_owned()),
                 date_ymd: "2026-01-05".to_owned(),
                 started_at: "2026-01-05T09:00:00.000Z".to_owned(),
-            },
+            }),
+            None,
         )
         .await
         .expect("start");
@@ -366,14 +341,19 @@ mod tests {
         assert_eq!(started.snapshot.status, "running");
 
         // Simulate 10m elapsed, then pause from Mini Timer / Tray (no task_id required)
-        let paused = pause_session_authoritative(
+        let paused = apply_session_mutation(
             &pool,
             &authority,
-            DesktopSessionControlRequest {
-                task_id: None,
-                date_ymd: None,
-                timestamp_iso: Some("2026-01-05T09:10:00.000Z".to_owned()),
-            },
+            Mutation::Control(
+                SessionAction::Pause,
+                DesktopSessionControlRequest {
+                    session_id: Some("sess-1".to_owned()),
+                    task_id: None,
+                    date_ymd: None,
+                    timestamp_iso: Some("2026-01-05T09:10:00.000Z".to_owned()),
+                },
+            ),
+            None,
         )
         .await
         .expect("pause");
@@ -383,14 +363,19 @@ mod tests {
         assert_eq!(paused.snapshot.remaining_seconds, 900);
 
         // Repeated pause is a safe no-op
-        let paused_again = pause_session_authoritative(
+        let paused_again = apply_session_mutation(
             &pool,
             &authority,
-            DesktopSessionControlRequest {
-                task_id: None,
-                date_ymd: None,
-                timestamp_iso: Some("2026-01-05T09:15:00.000Z".to_owned()),
-            },
+            Mutation::Control(
+                SessionAction::Pause,
+                DesktopSessionControlRequest {
+                    session_id: Some("sess-1".to_owned()),
+                    task_id: None,
+                    date_ymd: None,
+                    timestamp_iso: Some("2026-01-05T09:15:00.000Z".to_owned()),
+                },
+            ),
+            None,
         )
         .await
         .expect("idempotent pause");
@@ -398,14 +383,19 @@ mod tests {
         assert_eq!(paused_again.snapshot.elapsed_seconds, 600);
 
         // Resume after 20m pause (paused wall time must not be counted)
-        let resumed = resume_session_authoritative(
+        let resumed = apply_session_mutation(
             &pool,
             &authority,
-            DesktopSessionControlRequest {
-                task_id: None,
-                date_ymd: None,
-                timestamp_iso: Some("2026-01-05T09:30:00.000Z".to_owned()),
-            },
+            Mutation::Control(
+                SessionAction::Resume,
+                DesktopSessionControlRequest {
+                    session_id: Some("sess-1".to_owned()),
+                    task_id: None,
+                    date_ymd: None,
+                    timestamp_iso: Some("2026-01-05T09:30:00.000Z".to_owned()),
+                },
+            ),
+            None,
         )
         .await
         .expect("resume");
@@ -427,23 +417,33 @@ mod tests {
 
         // Concurrent finish calls from Tray and Mini Timer must finish cleanly once
         let (f1, f2) = tokio::join!(
-            finish_session_authoritative(
+            apply_session_mutation(
                 &pool,
                 &authority,
-                DesktopSessionControlRequest {
-                    task_id: None,
-                    date_ymd: None,
-                    timestamp_iso: Some("2026-01-05T09:50:00.000Z".to_owned()),
-                },
+                Mutation::Control(
+                    SessionAction::Finish,
+                    DesktopSessionControlRequest {
+                        session_id: Some("sess-1".to_owned()),
+                        task_id: None,
+                        date_ymd: None,
+                        timestamp_iso: Some("2026-01-05T09:50:00.000Z".to_owned()),
+                    }
+                ),
+                None
             ),
-            finish_session_authoritative(
+            apply_session_mutation(
                 &pool,
                 &authority,
-                DesktopSessionControlRequest {
-                    task_id: None,
-                    date_ymd: None,
-                    timestamp_iso: Some("2026-01-05T09:50:00.100Z".to_owned()),
-                },
+                Mutation::Control(
+                    SessionAction::Finish,
+                    DesktopSessionControlRequest {
+                        session_id: Some("sess-1".to_owned()),
+                        task_id: None,
+                        date_ymd: None,
+                        timestamp_iso: Some("2026-01-05T09:50:00.100Z".to_owned()),
+                    }
+                ),
+                None
             ),
         );
         let f1 = f1.expect("finish 1");

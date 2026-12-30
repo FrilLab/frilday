@@ -228,6 +228,67 @@
   }
 }
 
+.app-toast {
+  right: calc(1rem + env(safe-area-inset-right));
+  bottom: calc(1rem + env(safe-area-inset-bottom));
+  max-width: min(420px, calc(100vw - 2rem - env(safe-area-inset-left) - env(safe-area-inset-right)));
+}
+
+@media (max-width: 639px) {
+  .app-toast {
+    bottom: calc(4.5rem + env(safe-area-inset-bottom));
+  }
+}
+
+/* Keep the clock and controls together when a phone turns sideways. */
+@media (max-height: 499px) and (min-width: 480px) {
+  .active-timer {
+    padding: 0.25rem 0.5rem;
+  }
+
+  .timer-layout {
+    grid-auto-flow: row dense;
+    display: grid;
+    grid-template-columns: min(38%, 43dvh, 180px) minmax(0, 1fr);
+    max-width: 540px;
+    gap: 0.25rem 0.5rem;
+    justify-items: center;
+  }
+
+  .timer-layout > * {
+    grid-column: 1 / -1;
+  }
+
+  .timer-layout > [data-timer-dial] {
+    grid-column: 1;
+    grid-row: span 2;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1;
+  }
+
+  .timer-layout > .timer-heading {
+    grid-column: 2;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+
+  .timer-heading > div {
+    grid-column-start: 1;
+  }
+
+  .timer-layout > .timer-controls {
+    grid-column: 2;
+    flex-direction: row;
+    gap: 0.25rem;
+  }
+
+  .app-toast {
+    top: calc(0.25rem + env(safe-area-inset-top));
+    bottom: auto;
+  }
+}
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }

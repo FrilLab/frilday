@@ -1,4 +1,5 @@
 import { useContext, useEffect, useState } from 'react';
+import { beforeRestart } from '../../app/restart';
 import { LocaleContext } from '../../i18n/context';
 import {
   getDeviceStorage,
@@ -37,8 +38,10 @@ export function WebDeviceSettings() {
 
   const onUndo = async () => {
     try {
-      await undoRestore();
-      window.location.reload();
+      await beforeRestart('restore', async () => {
+        await undoRestore();
+        window.location.reload();
+      });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     }

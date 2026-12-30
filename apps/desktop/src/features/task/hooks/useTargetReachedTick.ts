@@ -5,6 +5,7 @@ import { useLocale } from '../../../i18n/useLocale';
 import { claimTimerTargetNotification } from '../../../infrastructure/storage';
 import {
   platformNotifications,
+  platformRuntime,
   platformSettings,
 } from '../../../infrastructure/platform';
 
@@ -30,6 +31,7 @@ export function useTargetReachedTick() {
 
     const check = async () => {
       if (!active || inFlight.current) return;
+      if (platformRuntime.isWebClient() && document.hidden) return;
       inFlight.current = true;
 
       try {
@@ -42,14 +44,19 @@ export function useTargetReachedTick() {
             continue;
           }
 
-          // Mark before sending so a slow/failing platform notification cannot
-          // cause the same session to fire repeatedly on the next tick.
+          // Only remember a completed storage claim. A connection lost during
+          // sleep can recover on the next tick without duplicating delivery.
+          let firstNotification: boolean;
+          try {
+            firstNotification = await claimTimerTargetNotification(
+              reachedTask.sessionId,
+              Date.now(),
+            );
+          } catch {
+            continue;
+          }
           notifiedSessionIds.current.add(reachedTask.sessionId);
-          const firstNotification = await claimTimerTargetNotification(
-            reachedTask.sessionId,
-            Date.now(),
-          );
-          if (!firstNotification) continue;
+          if (!firstNotification || !active) continue;
 
           getNotifier().notify({
             level: 'warning',
@@ -78,11 +85,16 @@ export function useTargetReachedTick() {
       }
     };
 
+    const onVisibility = () => {
+      if (!document.hidden) void check();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
     void check();
     const id = window.setInterval(() => void check(), 1000);
 
     return () => {
       active = false;
+      document.removeEventListener('visibilitychange', onVisibility);
       window.clearInterval(id);
     };
   }, [hasRunningSession, t]);

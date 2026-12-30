@@ -242,6 +242,9 @@ fn mutate(state: &mut State, command: &str, payload: &Value) -> Result<(), Strin
                 return Err("Finish the current timer before restoring a backup".to_owned());
             }
             *data = backup.data;
+            state
+                .settings
+                .retain(|key, _| !EXPORTED_SETTING_KEYS.contains(&key.as_str()));
             state.settings.extend(backup.settings);
         }
         "set_setting" => {
@@ -845,6 +848,71 @@ mod tests {
     }
 
     #[test]
+    fn stale_session_identity_cannot_pause_finish_resume_or_switch_a_replacement() {
+        let mut vault = Vault::open(None).unwrap();
+        call(&mut vault, "save_plan", json!({ "plan": plan() })).unwrap();
+        call(&mut vault, "desktop_session_start", start("new", "10:00")).unwrap();
+        let mut stale = at("10:30");
+        stale["request"]["sessionId"] = json!("old");
+        for action in ["pause", "finish"] {
+            let result = call(
+                &mut vault,
+                &format!("desktop_session_{action}"),
+                stale.clone(),
+            )
+            .unwrap();
+            assert_eq!(result["changed"], false);
+            assert_eq!(result["snapshot"]["sessionId"], "new");
+        }
+        for expected in [json!(null), json!("old")] {
+            let mut switched = start("unexpected", "10:31");
+            switched["request"]["taskId"] = json!("other");
+            switched["request"]["expectedOpen"] = json!({ "sessionId": expected });
+            let refused = call(&mut vault, "desktop_session_start", switched).unwrap();
+            assert_eq!(refused["changed"], false);
+        }
+        call(&mut vault, "desktop_session_pause", at("10:33")).unwrap();
+        let result = call(&mut vault, "desktop_session_resume", stale).unwrap();
+        assert_eq!(result["changed"], false);
+        assert_eq!(result["snapshot"]["phase"], "paused");
+    }
+
+    #[test]
+    fn travelling_west_keeps_the_session_date_and_measures_real_time() {
+        let mut vault = Vault::open(None).unwrap();
+        call(&mut vault, "save_plan", json!({ "plan": plan() })).unwrap();
+        let mut request = start("flight", "00:01");
+        request["request"]["startedAt"] = json!("2026-12-24T00:01:00+09:00");
+        call(&mut vault, "desktop_session_start", request).unwrap();
+        for (action, time) in [("pause", "07:11"), ("resume", "07:31"), ("finish", "07:41")] {
+            let input = json!({"request": {
+                "taskId":"one-off:1", "sessionId":"flight", "dateYmd":"2026-12-23",
+                "timestampIso": format!("2026-12-23T{time}:00-08:00")
+            }});
+            let result = call(&mut vault, &format!("desktop_session_{action}"), input).unwrap();
+            assert_eq!(result["changed"], true);
+            assert_eq!(result["timeEntries"][0]["date"], "2026-12-24");
+            if action == "finish" {
+                assert_eq!(result["timeEntries"][0]["minutes"], 20);
+            }
+        }
+    }
+
+    #[test]
+    fn finishing_an_immediate_pause_cannot_turn_the_wait_into_work() {
+        let mut vault = Vault::open(None).unwrap();
+        call(&mut vault, "save_plan", json!({ "plan": plan() })).unwrap();
+        call(&mut vault, "desktop_session_start", start("a", "10:00")).unwrap();
+        call(&mut vault, "desktop_session_pause", at("10:00")).unwrap();
+        call(&mut vault, "desktop_session_finish", at("12:30")).unwrap();
+        let stored = vault.snapshot().unwrap();
+        let mut reopened = Vault::open(Some(&stored)).unwrap();
+        let result = call(&mut reopened, "desktop_session_start", start("b", "13:00")).unwrap();
+        assert_eq!(result["snapshot"]["priorElapsedMillis"], 0);
+        assert_eq!(result["timeEntries"][1]["minutes"], 0);
+    }
+
+    #[test]
     fn backup_moves_between_vaults_and_respects_the_active_timer() {
         let mut source = Vault::open(None).unwrap();
         call(&mut source, "save_plan", json!({ "plan": plan() })).unwrap();
@@ -866,6 +934,8 @@ mod tests {
         let mut target = Vault::open(None).unwrap();
         call(&mut target, "desktop_session_start", start("b", "10:00")).unwrap();
         call(&mut target, "desktop_session_pause", at("10:05")).unwrap();
+        let capacity = json!({ "request": { "key": backup::DAILY_CAPACITY_KEY, "value": 365 } });
+        call(&mut target, "set_setting", capacity).unwrap();
         let restore = json!({ "contents": contents });
         assert!(call(&mut target, "restore_readable_backup", restore.clone()).is_err());
         call(&mut target, "desktop_session_finish", at("10:05")).unwrap();
@@ -876,6 +946,13 @@ mod tests {
         );
         let setting = call(&mut target, "get_setting", json!({ "key": "locale" })).unwrap();
         assert_eq!(setting, "ko");
+        let capacity = call(
+            &mut target,
+            "get_setting",
+            json!({ "key": backup::DAILY_CAPACITY_KEY }),
+        )
+        .unwrap();
+        assert!(capacity.is_null());
     }
 
     #[test]

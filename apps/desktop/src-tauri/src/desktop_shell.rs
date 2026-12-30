@@ -21,10 +21,9 @@ use tauri::{
 use crate::{
     persistence::{get_setting_value, load_app_data_from_pool, set_setting_value},
     session_authority::{
-        build_session_snapshot, finish_session_authoritative, now_utc_millis_and_iso,
-        parse_iso_millis, pause_session_authoritative, resume_session_authoritative,
+        apply_session_mutation, build_session_snapshot, now_utc_millis_and_iso, parse_iso_millis,
         DesktopSessionControlRequest, DesktopSessionMutationOutput, DesktopSessionSnapshot,
-        SessionAuthorityState,
+        Mutation, SessionAction, SessionAuthorityState,
     },
 };
 
@@ -599,8 +598,6 @@ pub fn setup_desktop_shell(app: &mut App) {
             runtime.tray_supported = true;
             runtime.tray_unavailable_reason = None;
             runtime.tray_menu = Some(handles);
-            drop(runtime);
-            spawn_tray_ticker(app.handle().clone());
         }
         Err(error) => {
             log::warn!("System tray unavailable on this desktop environment: {error}");
@@ -610,6 +607,8 @@ pub fn setup_desktop_shell(app: &mut App) {
             runtime.tray_menu = None;
         }
     }
+    // A second launch must also bring the window forward without a tray.
+    spawn_desktop_ticker(app.handle().clone());
 }
 
 fn init_system_tray(
@@ -760,12 +759,15 @@ fn init_system_tray(
     })
 }
 
-fn spawn_tray_ticker(app: AppHandle) {
+fn spawn_desktop_ticker(app: AppHandle) {
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_secs(1));
         let shell = app.state::<DesktopShellState>();
         if shell.is_quitting() {
             break;
+        }
+        if app.state::<crate::profile::Profile>().take_focus_request() {
+            let _ = focus_main_window(&app, None);
         }
         let should_tick = {
             let guard = shell.runtime.lock().expect("desktop runtime lock");
@@ -781,54 +783,42 @@ fn spawn_tray_ticker(app: AppHandle) {
 
 fn handle_tray_menu_event(app: &AppHandle, menu_id: &str) {
     match menu_id {
-        MENU_ID_PAUSE => {
-            let app_handle = app.clone();
+        MENU_ID_PAUSE | MENU_ID_RESUME | MENU_ID_FINISH => {
+            // Capture what the menu represents before queuing the action.
+            let session_id = app
+                .state::<DesktopShellState>()
+                .runtime
+                .lock()
+                .expect("desktop runtime lock")
+                .clock_cache
+                .snapshot
+                .session_id
+                .clone();
+            let Some(session_id) = session_id else {
+                return;
+            };
+            let action = match menu_id {
+                MENU_ID_PAUSE => SessionAction::Pause,
+                MENU_ID_RESUME => SessionAction::Resume,
+                _ => SessionAction::Finish,
+            };
+            let request = DesktopSessionControlRequest {
+                session_id: Some(session_id),
+                ..Default::default()
+            };
+            let app = app.clone();
             tauri::async_runtime::spawn(async move {
-                let pool = app_handle.state::<SqlitePool>().inner().clone();
-                let authority = app_handle.state::<SessionAuthorityState>();
-                match pause_session_authoritative(
+                let pool = app.state::<SqlitePool>();
+                let authority = app.state::<SessionAuthorityState>();
+                if let Err(error) = apply_session_mutation(
                     &pool,
-                    authority.inner(),
-                    DesktopSessionControlRequest::default(),
+                    &authority,
+                    Mutation::Control(action, request),
+                    Some(&app),
                 )
                 .await
                 {
-                    Ok(output) => publish_session_change(&app_handle, &output),
-                    Err(error) => log::warn!("Tray pause failed: {error}"),
-                }
-            });
-        }
-        MENU_ID_RESUME => {
-            let app_handle = app.clone();
-            tauri::async_runtime::spawn(async move {
-                let pool = app_handle.state::<SqlitePool>().inner().clone();
-                let authority = app_handle.state::<SessionAuthorityState>();
-                match resume_session_authoritative(
-                    &pool,
-                    authority.inner(),
-                    DesktopSessionControlRequest::default(),
-                )
-                .await
-                {
-                    Ok(output) => publish_session_change(&app_handle, &output),
-                    Err(error) => log::warn!("Tray resume failed: {error}"),
-                }
-            });
-        }
-        MENU_ID_FINISH => {
-            let app_handle = app.clone();
-            tauri::async_runtime::spawn(async move {
-                let pool = app_handle.state::<SqlitePool>().inner().clone();
-                let authority = app_handle.state::<SessionAuthorityState>();
-                match finish_session_authoritative(
-                    &pool,
-                    authority.inner(),
-                    DesktopSessionControlRequest::default(),
-                )
-                .await
-                {
-                    Ok(output) => publish_session_change(&app_handle, &output),
-                    Err(error) => log::warn!("Tray finish failed: {error}"),
+                    log::warn!("Tray {action:?} failed: {error}");
                 }
             });
         }
@@ -917,6 +907,8 @@ pub fn publish_session_change(app: &AppHandle, output: &DesktopSessionMutationOu
 }
 
 pub async fn sync_session_snapshot_from_db(app: &AppHandle, pool: &SqlitePool) {
+    let authority = app.state::<SessionAuthorityState>();
+    let _guard = authority.lock().await;
     let (now_millis, _) = now_utc_millis_and_iso();
     let Ok(data) = load_app_data_from_pool(pool).await else {
         return;

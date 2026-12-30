@@ -5,14 +5,20 @@ use crate::{
     desktop_shell::{setup_desktop_shell, DesktopShellState},
     migration::migrate_legacy_app_config_dir,
     plugins::register_plugins,
+    profile::Profile,
     quick_actions::{setup_quick_actions, QuickActionsState},
     session_authority::SessionAuthorityState,
 };
 
 pub fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
-    migrate_legacy_app_config_dir(app.handle())?;
     let config_directory = app.path().app_config_dir()?;
-    std::fs::create_dir_all(&config_directory)?;
+    let Some(profile) = Profile::acquire(&config_directory)? else {
+        // The first process will focus the existing editor. Do not initialize
+        // a second WebView, tray, global shortcut, migration or timer writer.
+        std::process::exit(0);
+    };
+    app.manage(profile);
+    migrate_legacy_app_config_dir(app.handle())?;
     let options = SqliteConnectOptions::new()
         .filename(config_directory.join("daily_check.db"))
         .create_if_missing(true);

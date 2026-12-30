@@ -1,5 +1,7 @@
 import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 
+import { useRestart } from './restart';
+import { isModalOpen } from '../shared/ui/dialogFocus';
 import { initializeUpdates } from './desktopUpdateStore';
 import { AppSidebar } from './layout/AppSidebar';
 import { WebUpdateBar } from '../features/web/WebUpdateBar';
@@ -40,6 +42,7 @@ export default function App() {
   useReminderTick();
 
   const m = useAppModel();
+  const change = useRestart((state) => state.change);
   const { t } = useContext(LocaleContext);
   const [createRoutineOpen, setCreateRoutineOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
@@ -63,7 +66,7 @@ export default function App() {
   }, []);
 
   const openCommandPalette = useCallback(() => {
-    setCommandPaletteOpen(true);
+    if (!isModalOpen()) setCommandPaletteOpen(true);
   }, []);
 
   const closeCommandPalette = useCallback(() => {
@@ -101,7 +104,7 @@ export default function App() {
   }, [m.hydrated, openCommandPalette]);
 
   useCommandPaletteShortcut({
-    enabled: m.hydrated,
+    enabled: m.hydrated && !change,
     isOpen: commandPaletteOpen,
     onOpen: openCommandPalette,
     onClose: closeCommandPalette,
@@ -117,7 +120,7 @@ export default function App() {
     onPauseTimer: m.handleStopTimer,
     onFinishTimer: m.handleFinishTimer,
     t,
-    disabled: commandPaletteOpen || planDialog != null,
+    disabled: Boolean(change) || commandPaletteOpen || planDialog != null,
   });
 
   const scheduleWeekStartYmd = useMemo(() => {
@@ -136,7 +139,15 @@ export default function App() {
   const hasPausedSession = m.openTimerTaskId != null && m.runningTaskId == null;
 
   return (
-    <div className="app-shell flex w-screen flex-col-reverse overflow-hidden min-[640px]:flex-row bg-[var(--surface-base)] text-[var(--text-primary)]">
+    <>
+    {change && (
+      <div role="status" className="fixed inset-0 z-[100] flex items-center justify-center bg-[var(--backdrop)] p-4">
+        <p className="rounded-lg bg-[var(--surface-elevated)] p-4 text-sm text-[var(--text-primary)] shadow">
+          {t(`common.restarting.${change}`)}
+        </p>
+      </div>
+    )}
+    <div inert={change !== null} className="app-shell flex w-screen flex-col-reverse overflow-hidden min-[640px]:flex-row bg-[var(--surface-base)] text-[var(--text-primary)]">
       <ToastHost durationMs={2200} />
 
       <AppSidebar
@@ -204,6 +215,7 @@ export default function App() {
               runningTaskId={m.runningTaskId}
               openTimerTaskId={m.openTimerTaskId}
               activeTimerTask={m.activeTimerTask}
+              activeTimerDate={m.activeTimerDate}
               activeTimerPlannedMinutes={m.activeTimerPlannedMinutes}
               activeTimerPhase={m.activeTimerPhase}
               getMemoText={m.getMemoText}
@@ -332,5 +344,6 @@ export default function App() {
         </main>
       </div>
     </div>
+    </>
   );
 }

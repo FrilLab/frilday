@@ -1,4 +1,5 @@
 import { useContext, useRef, useState } from 'react';
+import { beforeRestart } from '../../app/restart';
 import { LocaleContext } from '../../i18n/context';
 import {
   exportBackup,
@@ -59,12 +60,14 @@ export function BackupSettings({ available }: { available: boolean }) {
     run(async () => {
       if (!pending) return;
       try {
-        await restoreBackup(pending.contents);
+        await beforeRestart('restore', async () => {
+          await restoreBackup(pending.contents);
+          // Every screen and cached setting must come from the restored data.
+          window.location.reload();
+        });
       } finally {
         setPending(null);
       }
-      // Every screen and cached setting must come from the restored data.
-      window.location.reload();
     });
 
   const summary = pending?.summary;

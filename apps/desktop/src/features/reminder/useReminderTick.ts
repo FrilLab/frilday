@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { platformNotifications } from '../../infrastructure/platform';
+import { platformNotifications, platformRuntime } from '../../infrastructure/platform';
 import { completeReminderNotification, reconcileTodayReminders } from '../../infrastructure/storage';
 import { useLocale } from '../../i18n/useLocale';
 import { hasBackend } from '../../infrastructure/backend';
@@ -18,6 +18,7 @@ export function useReminderTick(): void {
 
     const check = async () => {
       if (!active || inFlight.current) return;
+      if (platformRuntime.isWebClient() && document.hidden) return;
       inFlight.current = true;
       const now = new Date();
       const nowMillis = now.getTime();

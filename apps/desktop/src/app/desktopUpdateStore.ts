@@ -3,11 +3,11 @@ import { invokeBackend } from '../infrastructure/backend';
 import { platformSettings } from '../infrastructure/platform';
 import { publishToast } from '../infrastructure/notification/ToastBus';
 import { message } from '../i18n/current';
-import { useQuickMemo } from '../features/journal/quickMemo';
+import { beforeRestart, hasPendingChanges, PendingChanges } from './restart';
 import { flushPendingWrites, useFrilDayStore } from './store/useFrilDayStore';
 
 const preference = 'settings.desktop.checkForUpdates';
-type Status = 'idle' | 'checking' | 'current' | 'installing' | 'active' | 'pending' | 'backup' | 'failed';
+type Status = 'idle' | 'checking' | 'current' | 'downloading' | 'installing' | 'active' | 'pending' | 'backup' | 'failed';
 
 export const useDesktopUpdates = create(() => ({
   enabled: false,
@@ -46,7 +46,7 @@ export async function setAutomatic(automatic: boolean) {
 }
 
 export async function checkUpdates(startup = false) {
-  if (!getState().enabled || ['checking', 'installing'].includes(getState().status)) return;
+  if (!getState().enabled || ['checking', 'downloading', 'installing'].includes(getState().status)) return;
   setState({ status: 'checking', version: null });
   try {
     const version = await invokeBackend<string | null>('desktop_check_update');
@@ -59,18 +59,45 @@ export async function checkUpdates(startup = false) {
   }
 }
 
-export async function installUpdate(version: string) {
+function checkReady() {
+  if (hasPendingChanges()) throw new PendingChanges();
+  if (useFrilDayStore.getState().timeEntries.some((entry) => entry.endedAt == null)) {
+    throw new Error('active');
+  }
+}
+
+export async function installUpdate(version: string, signal?: AbortSignal) {
   const state = getState();
-  if (!state.enabled || version !== state.version || state.status === 'installing') return;
-  setState({ status: 'installing' });
+  if (!state.enabled || version !== state.version ||
+      state.status === 'downloading' || state.status === 'installing' || signal?.aborted) return;
+  setState({ status: 'downloading' });
+  let rid: number | undefined;
   try {
     await flushPendingWrites();
-    const { errorMsg, timeEntries } = useFrilDayStore.getState();
-    const memo = useQuickMemo.getState();
-    if (errorMsg || memo.text.trim() || memo.saving) return setState({ status: 'pending' });
-    if (timeEntries.some((entry) => entry.endedAt == null)) return setState({ status: 'active' });
-    await invokeBackend('desktop_install_update', { version });
+    checkReady();
+    if (signal?.aborted) return;
+    rid = await invokeBackend<number>('desktop_download_update', { version });
+    if (signal?.aborted) return;
+
+    // A download can take minutes. Do not carry a stale view of drafts, write
+    // failures or the timer into the final install command.
+    await beforeRestart('install', async () => {
+      checkReady();
+      if (signal?.aborted) return;
+      setState({ status: 'installing' });
+      await invokeBackend('desktop_install_update', { version, rid });
+    });
   } catch (error) {
-    setState({ status: error === 'active' || error === 'backup' ? error : 'failed' });
+    const code = error instanceof Error ? error.message : error;
+    const status = error instanceof PendingChanges ? 'pending'
+      : code === 'active' || code === 'backup' ? code : 'failed';
+    setState({ status });
+  } finally {
+    if (rid !== undefined) {
+      // The installer consumes the handle. This also releases unclaimed bytes
+      // when the user cancelled or a later readiness check stopped the restart.
+      await invokeBackend('desktop_discard_update', { rid }).catch(() => {});
+    }
+    if (signal?.aborted && getState().status !== 'installing') setState({ status: 'idle' });
   }
 }

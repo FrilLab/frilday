@@ -1781,6 +1781,9 @@ fn sessions_to_outputs(
                 .map(|input| input.started_at.clone())
                 .unwrap_or_else(|| now_iso.to_owned());
             let ended_at = session.ended_at().map(|_| {
+                if session.accumulated_millis() == 0 {
+                    return started_at.clone();
+                }
                 input
                     .and_then(|input| input.ended_at.clone())
                     .unwrap_or_else(|| now_iso.to_owned())

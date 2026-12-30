@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { isModalOpen } from '../../shared/ui/dialogFocus';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useFrilDayStore } from '../store/useFrilDayStore';
 import { dayOfWeek, startOfWeekMonday, toYmd } from '../../shared/utils/date';
 import { compareTimeOfDay } from '../../shared/utils/timeOfDay';
@@ -411,9 +412,20 @@ export function useAppModel() {
     return null;
   }, [activeTimerTaskId, openTimerTaskId, displayTasks]);
 
+  // A session keeps the tracking day and target it started with, including
+  // the finished summary shown after midnight or a time-zone change.
+  const timerEntry = useMemo(() => {
+    if (openTimerEntry) return openTimerEntry;
+    if (activeTimerPhase !== 'finished' || !activeTimerTaskId) return null;
+    return timeEntries.reduce<(typeof timeEntries)[number] | null>((last, entry) =>
+      entry.taskId === activeTimerTaskId && entry.endedAt &&
+        (!last?.endedAt || Date.parse(entry.endedAt) > Date.parse(last.endedAt))
+        ? entry : last, null);
+  }, [activeTimerPhase, activeTimerTaskId, openTimerEntry, timeEntries]);
+  const activeTimerDate = timerEntry?.date ?? todayYmd;
   const activeTimerPlan =
-    openTimerEntry?.planId != null
-      ? plans.find((plan) => plan.id === openTimerEntry.planId) ?? null
+    timerEntry?.planId != null
+      ? plans.find((plan) => plan.id === timerEntry.planId) ?? null
       : activeTimerTask
         ? visibleToday.get(activeTimerTask.id)?.plan ?? null
         : null;
@@ -431,20 +443,12 @@ export function useAppModel() {
   // A running or paused session restored from storage is derived directly from
   // openTimerEntry so it remains visible and controllable after app restart.
   const activeTimerPhaseForView: ActiveTimerPhase =
-    activeTimerTask == null
-      ? 'ready'
-      : runningTaskId === activeTimerTask.id
-        ? 'running'
-        : openTimerTaskId === activeTimerTask.id
-          ? openTimerEntry?.pausedAt != null
-            ? 'paused'
-            : 'running'
-        : activeTimerTaskId === activeTimerTask.id
-          ? activeTimerPhase
-          : 'ready';
+    activeTimerTask == null ? 'ready'
+      : openTimerEntry ? (openTimerEntry.pausedAt != null ? 'paused' : 'running')
+        : activeTimerPhase === 'finished' ? 'finished' : 'ready';
 
-  const setError = (msg: string) =>
-    useFrilDayStore.setState({ errorMsg: msg });
+  const setError = useCallback((msg: string) =>
+    useFrilDayStore.setState({ errorMsg: msg }), []);
 
   const setDailyPlanningCapacity = (minutes: number): boolean => {
     if (
@@ -577,7 +581,9 @@ export function useAppModel() {
     setActiveTimerTaskId(task.id);
     setActiveTimerPhase('running');
     try {
-      const result = await startTimer({ taskId: task.id, today: new Date() });
+      const result = await startTimer({
+        taskId: task.id, today: new Date(), sessionId: openTimerEntry?.id ?? null,
+      });
       if (!result.ok) {
         setActiveTimerTaskId(previousTaskId ?? null);
         setActiveTimerPhase(previousTaskId == null ? 'ready' : previousPhase);
@@ -603,17 +609,10 @@ export function useAppModel() {
   };
 
   const handleStopTimer = async (task: Task) => {
-    const previousTaskId = activeTimerTask?.id ?? openTimerTaskId ?? runningTaskId;
-    const previousPhase = activeTimerPhaseForView;
-    setActiveTimerTaskId(task.id);
-    setActiveTimerPhase('paused');
-    const result = await pauseTimer({ taskId: task.id, today: new Date() });
-    if (!result.ok) {
-      setActiveTimerTaskId(previousTaskId ?? null);
-      setActiveTimerPhase(previousTaskId == null ? 'ready' : previousPhase);
-      return;
-    }
-
+    if (openTimerEntry?.taskId !== task.id) return;
+    const result = await pauseTimer({
+      taskId: task.id, today: new Date(), sessionId: openTimerEntry.id,
+    });
     if (result.changed) {
       notifier.notify({
         level: 'info',
@@ -623,16 +622,10 @@ export function useAppModel() {
   };
 
   const handleResumeTimer = async (task: Task) => {
-    const previousTaskId = activeTimerTask?.id ?? openTimerTaskId ?? runningTaskId;
-    const previousPhase = activeTimerPhaseForView;
-    setActiveTimerTaskId(task.id);
-    setActiveTimerPhase('running');
-    const result = await resumeTimer({ taskId: task.id, today: new Date() });
-    if (!result.ok) {
-      setActiveTimerTaskId(previousTaskId ?? null);
-      setActiveTimerPhase(previousTaskId == null ? 'ready' : previousPhase);
-      return;
-    }
+    if (openTimerEntry?.taskId !== task.id) return;
+    const result = await resumeTimer({
+      taskId: task.id, today: new Date(), sessionId: openTimerEntry.id,
+    });
     if (result.changed) {
       notifier.notify({
         level: 'info',
@@ -650,14 +643,11 @@ export function useAppModel() {
   };
 
   const handleFinishTimer = async (task: Task) => {
-    const hasOpenEntry = timeEntries.some(
-      (entry) => entry.taskId === task.id && entry.endedAt == null,
-    );
-    if (runningTaskId === task.id || hasOpenEntry) {
-      const result = await finishTimer({ taskId: task.id, today: new Date() });
-      if (!result.ok) return;
-    }
-
+    if (openTimerEntry?.taskId !== task.id) return;
+    const result = await finishTimer({
+      taskId: task.id, today: new Date(), sessionId: openTimerEntry.id,
+    });
+    if (!result.changed) return;
     setActiveTimerTaskId(task.id);
     setActiveTimerPhase('finished');
     notifier.notify({
@@ -695,7 +685,7 @@ export function useAppModel() {
     });
 
     void listenNavigateTab((nextTab) => {
-      if (!active) return;
+      if (!active || isModalOpen()) return;
       if (
         nextTab === 'today' ||
         nextTab === 'manage' ||
@@ -748,6 +738,7 @@ export function useAppModel() {
     runningTaskId,
     openTimerTaskId,
     activeTimerTask,
+    activeTimerDate,
     activeTimerPlannedMinutes,
     activeTimerPhase: activeTimerPhaseForView,
 

@@ -76,6 +76,8 @@ export type TargetReachedTask = {
   plannedMinutes: number;
 };
 
+type TimerAction = { taskId: string; today: Date; sessionId: string };
+
 interface FrilDayState {
   hydrated: boolean;
   tasks: Task[];
@@ -145,10 +147,10 @@ interface FrilDayState {
     destinationDate: string;
   }) => Promise<boolean>;
   setDailyMemo: (input: { taskId: string; date: string; text: string }) => void;
-  startTimer: (input: { taskId: string; today: Date }) => Promise<TimerMutationResult>;
-  pauseTimer: (input: { taskId: string; today: Date }) => Promise<TimerMutationResult>;
-  resumeTimer: (input: { taskId: string; today: Date }) => Promise<TimerMutationResult>;
-  finishTimer: (input: { taskId: string; today: Date }) => Promise<TimerMutationResult>;
+  startTimer: (input: { taskId: string; today: Date; sessionId: string | null }) => Promise<TimerMutationResult>;
+  pauseTimer: (input: TimerAction) => Promise<TimerMutationResult>;
+  resumeTimer: (input: TimerAction) => Promise<TimerMutationResult>;
+  finishTimer: (input: TimerAction) => Promise<TimerMutationResult>;
   shortenSession: (input: {
     sessionId: string;
     minutes: number;
@@ -316,20 +318,10 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
   errorMsg: '',
 
   hydrate: async () => {
-    try {
-      const data = await loadAppData();
-      set({
-        ...data,
-        hydrated: true,
-        errorMsg: '',
-      });
-    } catch (error) {
-      console.error('Failed to hydrate app data', error);
-      set({
-        hydrated: true,
-        errorMsg: `${message('error.loadAppData')} ${formatError(error)}`,
-      });
-    }
+    // Leave the editor unmounted on read or schema failure. Bootstrap offers
+    // recovery without allowing writes against a fabricated empty day.
+    const data = await loadAppData();
+    set({ ...data, hydrated: true, errorMsg: '' });
   },
 
   reloadPlans: async () => {
@@ -1100,7 +1092,7 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
     persist(() => saveTaskDailyMemo(memo), message('error.saveMemo'));
   },
 
-  startTimer: ({ taskId, today }) =>
+  startTimer: ({ taskId, today, sessionId }) =>
     enqueueTimerMutation(async () => {
       const date = toYmd(today);
       const nowIso = new Date().toISOString();
@@ -1167,6 +1159,7 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
         }
         if (hasBackend()) {
           const output = await startDesktopSession({
+            expectedSessionId: sessionId,
             sessionId: uid(),
             taskId,
             planId: executionPlan.id,
@@ -1209,13 +1202,14 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
       }
     }),
 
-  pauseTimer: ({ taskId, today }) =>
+  pauseTimer: ({ taskId, today, sessionId }) =>
     enqueueTimerMutation(async () => {
       const date = toYmd(today);
       const nowIso = new Date().toISOString();
       if (hasBackend()) {
         try {
           const output = await pauseDesktopSession({
+            sessionId,
             taskId,
             dateYmd: date,
             timestampIso: nowIso,
@@ -1262,13 +1256,14 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
       }
     }),
 
-  resumeTimer: ({ taskId, today }) =>
+  resumeTimer: ({ taskId, today, sessionId }) =>
     enqueueTimerMutation(async () => {
       const date = toYmd(today);
       const nowIso = new Date().toISOString();
       if (hasBackend()) {
         try {
           const output = await resumeDesktopSession({
+            sessionId,
             taskId,
             dateYmd: date,
             timestampIso: nowIso,
@@ -1315,13 +1310,14 @@ export const useFrilDayStore = create<FrilDayState>((set, get) => ({
       }
     }),
 
-  finishTimer: ({ taskId, today }) =>
+  finishTimer: ({ taskId, today, sessionId }) =>
     enqueueTimerMutation(async () => {
       const date = toYmd(today);
       const nowIso = new Date().toISOString();
       if (hasBackend()) {
         try {
           const output = await finishDesktopSession({
+            sessionId,
             taskId,
             dateYmd: date,
             timestampIso: nowIso,

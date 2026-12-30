@@ -7,10 +7,7 @@ use sqlx::sqlite::SqlitePoolOptions;
 use tauri::Manager;
 
 use super::*;
-use crate::session_authority::{
-    finish_session_authoritative, pause_session_authoritative, resume_session_authoritative,
-    shorten_session_authoritative, start_session_authoritative,
-};
+use crate::session_authority::{apply_session_mutation, Mutation, SessionAction};
 use frilday_contract::commands;
 
 const DAY: &str =
@@ -43,31 +40,46 @@ async fn call(
                 .await
                 .map(out)
         }
-        "desktop_session_start" => {
-            start_session_authoritative(&pool, &authority, arg(args, "request"))
-                .await
-                .map(out)
-        }
-        "desktop_session_pause" => {
-            pause_session_authoritative(&pool, &authority, arg(args, "request"))
-                .await
-                .map(out)
-        }
-        "desktop_session_resume" => {
-            resume_session_authoritative(&pool, &authority, arg(args, "request"))
-                .await
-                .map(out)
-        }
-        "desktop_session_finish" => {
-            finish_session_authoritative(&pool, &authority, arg(args, "request"))
-                .await
-                .map(out)
-        }
-        "desktop_session_shorten" => {
-            shorten_session_authoritative(&pool, &authority, arg(args, "request"))
-                .await
-                .map(out)
-        }
+        "desktop_session_start" => apply_session_mutation(
+            &pool,
+            &authority,
+            Mutation::Start(arg(args, "request")),
+            None,
+        )
+        .await
+        .map(out),
+        "desktop_session_pause" => apply_session_mutation(
+            &pool,
+            &authority,
+            Mutation::Control(SessionAction::Pause, arg(args, "request")),
+            None,
+        )
+        .await
+        .map(out),
+        "desktop_session_resume" => apply_session_mutation(
+            &pool,
+            &authority,
+            Mutation::Control(SessionAction::Resume, arg(args, "request")),
+            None,
+        )
+        .await
+        .map(out),
+        "desktop_session_finish" => apply_session_mutation(
+            &pool,
+            &authority,
+            Mutation::Control(SessionAction::Finish, arg(args, "request")),
+            None,
+        )
+        .await
+        .map(out),
+        "desktop_session_shorten" => apply_session_mutation(
+            &pool,
+            &authority,
+            Mutation::Shorten(arg(args, "request")),
+            None,
+        )
+        .await
+        .map(out),
         "core_shorten_session" => {
             crate::core_commands::core_shorten_session(arg(args, "request")).map(out)
         }

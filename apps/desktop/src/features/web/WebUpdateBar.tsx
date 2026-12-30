@@ -3,25 +3,40 @@ import { LocaleContext } from '../../i18n/context';
 import {
   applyUpdate,
   getUpdateState,
+  refreshWebData,
   subscribeToUpdate,
+  useWebChanges,
 } from '../../infrastructure/web/start';
+import { beforeRestart } from '../../app/restart';
+import { useFrilDayStore } from '../../app/store/useFrilDayStore';
+import { useQuickMemo } from '../journal/quickMemo';
 import { Button } from '../../shared/ui';
 
 export function WebUpdateBar() {
   const { t } = useContext(LocaleContext);
   const state = useSyncExternalStore(subscribeToUpdate, getUpdateState);
-  if (state === 'none') return null;
+  const stale = useWebChanges((s) => s.stale);
+  const pending = useQuickMemo((memo) => Boolean(memo.text.trim() || memo.saving));
+  const failedWrite = useFrilDayStore((s) => Boolean(s.errorMsg));
+  if (state === 'none' && !stale) return null;
+
+  const blocked = pending || failedWrite;
+  const action = state === 'none' ? refreshWebData : applyUpdate;
+  const label = state === 'none' ? 'refresh' : state === 'failed' ? 'retry' : 'action';
+  const change = state === 'none' ? 'stale' : state;
   return (
     <div
       role="status"
       className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--status-info-border)] bg-[var(--status-info-bg)] px-4 py-2 text-xs text-[var(--text-primary)]">
-      <span className="min-w-0">{t(`web.update.${state}`)}</span>
+      <span className="min-w-0">{t(blocked ? 'common.saveBeforeRestart' : `web.update.${change}`)}</span>
       <Button
         variant="secondary"
         size="sm"
-        disabled={state === 'applying'}
-        onClick={() => void applyUpdate()}>
-        {t(state === 'failed' ? 'web.update.retry' : 'web.update.action')}
+        disabled={blocked || state === 'applying'}
+        onClick={() => void beforeRestart('reload', action).catch((error: unknown) => {
+          useFrilDayStore.setState({ errorMsg: error instanceof Error ? error.message : t('web.update.failed') });
+        })}>
+        {t(`web.update.${label}`)}
       </Button>
     </div>
   );

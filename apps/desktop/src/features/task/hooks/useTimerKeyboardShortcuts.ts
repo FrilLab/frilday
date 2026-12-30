@@ -1,3 +1,4 @@
+import { isModalOpen } from '../../../shared/ui/dialogFocus';
 import { useEffect } from 'react';
 import type { Tab } from '../../../app/layout/HeaderTabs';
 import type { Task, TaskDayState } from '../../../shared/types';
@@ -79,6 +80,7 @@ export function useTimerKeyboardShortcuts(props: {
     if (disabled) return;
 
     const onKeyDown = (event: KeyboardEvent) => {
+      if (isModalOpen() || event.isComposing || event.repeat) return;
       const shortcut = resolveTimerShortcut(
         event,
         isEditableTarget(event.target),

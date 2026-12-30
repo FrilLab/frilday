@@ -1,4 +1,4 @@
-import { useContext, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { LocaleContext } from '../i18n/context';
 import { Button, Dialog } from '../shared/ui';
 import { checkUpdates, installUpdate, setAutomatic, useDesktopUpdates } from './desktopUpdateStore';
@@ -6,10 +6,18 @@ import { checkUpdates, installUpdate, setAutomatic, useDesktopUpdates } from './
 export function DesktopUpdates() {
   const { t } = useContext(LocaleContext);
   const [confirm, setConfirm] = useState(false);
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => () => request.current?.abort(), []);
   const { enabled, automatic, saving, status, version } = useDesktopUpdates();
   if (!enabled) return null;
   const busy = status === 'installing';
-  const disabled = busy || status === 'checking' || saving;
+  const downloading = status === 'downloading';
+  const disabled = busy || downloading || status === 'checking' || saving;
+  const cancel = () => {
+    if (busy) return;
+    request.current?.abort();
+    setConfirm(false);
+  };
   return (
     <div className="space-y-2 py-3">
       <h3 className="text-sm font-medium">{t('settings.updates.title')}</h3>
@@ -33,16 +41,21 @@ export function DesktopUpdates() {
       </div>
       {version && (
         <Dialog open={confirm} title={t('settings.updates.install', { version })}
-          closeLabel={t('common.cancel')} onClose={() => { if (!busy) setConfirm(false); }}
+          closeLabel={t('common.cancel')} onClose={cancel}
           footer={<>
-            <Button disabled={busy} onClick={() => setConfirm(false)}>{t('common.cancel')}</Button>
-            <Button variant="primary" disabled={busy} onClick={async () => {
-              await installUpdate(version);
+            <Button disabled={busy} onClick={cancel}>{t('common.cancel')}</Button>
+            <Button variant="primary" disabled={disabled} onClick={async () => {
+              const controller = new AbortController();
+              request.current = controller;
+              await installUpdate(version, controller.signal);
+              if (request.current !== controller) return;
+              request.current = null;
               setConfirm(false);
             }}>{t('settings.updates.confirm')}</Button>
           </>}>
           <p role="status" className="text-sm">
-            {t(busy ? 'settings.updates.installing' : 'settings.updates.disclosure')}
+            {t(downloading ? 'settings.updates.downloading'
+              : busy ? 'settings.updates.installing' : 'settings.updates.disclosure')}
           </p>
         </Dialog>
       )}

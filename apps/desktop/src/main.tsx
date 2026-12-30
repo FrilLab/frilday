@@ -75,23 +75,16 @@ function BootstrapApp() {
       }
       const platformError = await initializePlatform();
       if (platformError) {
-        useFrilDayStore.setState({ errorMsg: platformError });
+        if (alive) setStartError(new Error(platformError));
+        return;
       }
 
       try {
         await useFrilDayStore.getState().hydrate();
-      } catch (error) {
-        const detail =
-          error instanceof Error
-            ? error.message
-            : typeof error === 'string'
-              ? error
-              : message('error.unknown');
-        console.error('App bootstrap failed', error);
-        useFrilDayStore.setState({
-          hydrated: true,
-          errorMsg: `${message('error.start')} ${detail}`,
-        });
+      } catch {
+        // Parse diagnostics may contain private record values.
+        if (alive) setStartError(new Error(message('error.loadAppData')));
+        return;
       }
 
       if (alive) {
@@ -109,6 +102,18 @@ function BootstrapApp() {
       <ThemeProvider>
         <WebStartError error={startError} />
       </ThemeProvider>
+    );
+  }
+
+  if (startError != null) {
+    return (
+      <div role="alert" className="app-shell flex flex-col items-center justify-center gap-3 p-6 text-center">
+        <h1 className="text-lg font-semibold">{message('error.start')}</h1>
+        <p className="max-w-sm text-sm">{message('error.openStorage')}</p>
+        <button className="rounded-md border px-4 py-2" onClick={() => window.location.reload()}>
+          {message('web.start.retry')}
+        </button>
+      </div>
     );
   }
 
@@ -131,8 +136,18 @@ function BootstrapApp() {
   );
 }
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <BootstrapApp />
-  </StrictMode>,
-);
+const root = document.getElementById('root')!;
+// Older system WebViews may run the JavaScript but hide essential controls.
+// Detect the features used by both builds without relying on a user agent.
+if (!globalThis.CSS?.supports('container-type', 'inline-size') ||
+    !CSS.supports('color', 'color-mix(in oklab, black, white)') ||
+    !('inert' in HTMLElement.prototype)) {
+  root.setAttribute('role', 'alert');
+  root.textContent = message('error.webViewUpdate');
+} else {
+  createRoot(root).render(
+    <StrictMode>
+      <BootstrapApp />
+    </StrictMode>,
+  );
+}

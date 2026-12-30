@@ -1,3 +1,4 @@
+import { create } from 'zustand';
 import { registerWebBackend } from '../backend';
 import { createUpdater, type UpdateState } from './updater';
 import { createIndexedDbStore } from './vaultStore';
@@ -7,6 +8,10 @@ type WasmModule = {
   default: () => Promise<unknown>;
   WebVault: new (state?: string) => WasmVault;
 };
+
+// A refresh must never silently discard an editor or an unsubmitted note.
+export const useWebChanges = create(() => ({ stale: false }));
+const changedElsewhere = () => useWebChanges.setState({ stale: true });
 
 let backend: ReturnType<typeof createVaultBackend> | null = null;
 // Created on start, not on import, so the desktop bundle stays free of it.
@@ -18,6 +23,11 @@ export function subscribeToUpdate(listener: () => void): () => void {
 
 export function getUpdateState(): UpdateState {
   return updater?.state() ?? 'none';
+}
+
+export async function refreshWebData(): Promise<void> {
+  await backend?.hold();
+  window.location.reload();
 }
 
 export async function applyUpdate(): Promise<void> {
@@ -50,6 +60,7 @@ async function openVaultBackend(): Promise<void> {
   const opened = createVaultBackend(
     createIndexedDbStore(),
     (state) => new wasm.WebVault(state),
+    changedElsewhere,
   );
   await opened.open();
   backend = opened;
@@ -60,7 +71,7 @@ async function openVaultBackend(): Promise<void> {
     void opened
       .isStale()
       .then((stale) => {
-        if (stale) window.location.reload();
+        if (stale) changedElsewhere();
       })
       .catch(() => {});
   });

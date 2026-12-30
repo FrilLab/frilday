@@ -1,0 +1,207 @@
+import type { Page } from '@playwright/test';
+import { addPlan, expect, openPage, sharedFile, startTimer, stored, test } from './fixtures.ts';
+
+async function openCopy(app: Page) {
+  const other = await app.context().newPage();
+  await other.goto(app.url());
+  await expect(other.getByRole('heading', { level: 1 })).toBeVisible();
+  return other;
+}
+
+async function wake(page: Page) {
+  await page.bringToFront();
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+}
+
+const sessions = async (page: Page) => JSON.parse(await stored(page)).data.timeEntries;
+const finish = (page: Page) => page.getByRole('button', { name: 'Finish', exact: true }).tap();
+const chooseBackup = (page: Page, backup: string) =>
+  page.locator('input[type=file]').first().setInputFiles({
+    name: 'day.json', mimeType: 'application/json', buffer: Buffer.from(backup),
+  });
+
+test('midnight, sleep and a paused restart keep all time on the day of the plan', async ({ app, phone }) => {
+  await phone.pass(13 * 60 + 45);
+  await addPlan(app, 'Night shift');
+  await startTimer(app);
+  await phone.pass(5);
+  await finish(app);
+  await expect(app.getByRole('button', { name: 'Back to plan' })).toBeVisible();
+  await app.reload();
+  await startTimer(app);
+  await phone.pass(12);
+  await expect(app.getByRole('timer').first()).toHaveText(/^17:\d\d$/);
+  await app.getByRole('button', { name: 'Pause', exact: true }).tap();
+  await expect(app.getByRole('button', { name: 'Resume', exact: true })).toBeVisible();
+
+  await phone.close();
+  await phone.pass(120);
+  const next = await phone.open();
+  await expect(next.getByRole('timer').first()).toHaveText(/^17:\d\d$/);
+  await next.getByRole('button', { name: 'Resume', exact: true }).tap();
+  await expect(next.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+  await phone.pass(4);
+  await finish(next);
+  await expect(next.getByRole('timer').first()).toHaveText(/^21:\d\d$/);
+  await expect(next.getByRole('button', { name: 'Mark complete', exact: true })).toHaveCount(0);
+  const entries = await sessions(next);
+  expect(entries.map((entry: { date: string }) => entry.date)).toEqual(['2026-03-10', '2026-03-10']);
+  expect(entries.map((entry: { minutes: number }) => entry.minutes).sort((a: number, b: number) => a - b)).toEqual([5, 16]);
+});
+
+test('a late finish in a second window cannot stop a replacement session of the same plan', async ({ app }) => {
+  await addPlan(app, 'Reopened');
+  await startTimer(app);
+  const other = await openCopy(app);
+  await finish(other);
+  await expect(other.getByRole('button', { name: 'Back to plan' })).toBeVisible();
+  await other.reload();
+  await startTimer(other);
+  const before = await sessions(other);
+  expect(before).toHaveLength(2);
+  await wake(app);
+  await finish(app);
+  await expect(app.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+  expect(await sessions(app)).toEqual(before);
+  await expect(app.getByText('Timer finished', { exact: true })).toHaveCount(0);
+});
+
+test('another window editing the day leaves a private draft intact until it is saved', async ({ app }) => {
+  await app.getByRole('tab', { name: 'Journal' }).tap();
+  const memo = app.getByLabel('Quick journal memo');
+  const note = 'Keep my draft while switching windows';
+  await memo.fill(note);
+  const other = await openCopy(app);
+  await addPlan(other, 'Elsewhere');
+  await wake(app);
+  const reload = app.getByRole('button', { name: 'Reload', exact: true });
+  await expect(reload).toBeDisabled();
+  await expect(memo).toHaveValue(note);
+  await app.getByRole('button', { name: 'Save quick memo' }).tap();
+  await expect(reload).toBeEnabled();
+  await reload.tap();
+  await expect(app.getByText('Elsewhere').first()).toBeVisible();
+  await openPage(app, 'Review');
+  await expect(app.getByText(note, { exact: true })).toHaveCount(1);
+});
+
+test('a stale restore preview refuses to replace changes in a second window', async ({ app }) => {
+  await addPlan(app, 'Before');
+  await openPage(app, 'Settings');
+  const backup = await sharedFile(app, 'Export');
+  await chooseBackup(app, backup);
+  const confirm = app.getByRole('button', { name: 'Replace my data' });
+  await expect(confirm).toBeVisible();
+  const other = await openCopy(app);
+  await addPlan(other, 'After preview');
+  await wake(app);
+  await confirm.click();
+  await expect(app.getByText(/changed in another window at the same time/)).toBeVisible();
+  expect(await stored(app)).toContain('After preview');
+});
+
+test('updates and restores protect a journal draft kept outside settings', async ({ app, host }) => {
+  await openPage(app, 'Settings');
+  const backup = await sharedFile(app, 'Export');
+  await openPage(app, 'Today');
+  await app.getByRole('tab', { name: 'Journal' }).tap();
+  const memo = app.getByLabel('Quick journal memo');
+  await memo.fill('Still writing');
+  host.publishNextBuild();
+  await app.evaluate(async () => (await navigator.serviceWorker.ready).update().then(() => {}));
+  const update = app.getByRole('button', { name: 'Update', exact: true });
+  await expect(update).toBeDisabled();
+  await openPage(app, 'Settings');
+  await chooseBackup(app, backup);
+  await app.getByRole('button', { name: 'Replace my data' }).click();
+  await expect(app.getByRole('dialog')).toBeHidden();
+  await openPage(app, 'Today');
+  await app.getByRole('tab', { name: 'Journal' }).tap();
+  await expect(memo).toHaveValue('Still writing');
+  await app.getByRole('button', { name: 'Save quick memo' }).tap();
+  await expect(update).toBeEnabled();
+  await update.tap();
+  await expect(update).toBeHidden();
+  await openPage(app, 'Review');
+  await expect(app.getByText('Still writing', { exact: true })).toHaveCount(1);
+});
+
+test('a failed save at the storage limit leaves the old data and a retryable note', async ({ app }) => {
+  await addPlan(app, 'Keep this plan');
+  await app.getByRole('tab', { name: 'Journal' }).tap();
+  const memo = app.getByLabel('Quick journal memo');
+  const save = app.getByRole('button', { name: 'Save quick memo' });
+  await memo.fill('Out of space');
+  const before = await stored(app);
+  // Simulate a synchronous exception after queuing the revision update.
+  await app.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function(value, key) {
+      if (this.name === 'vault' && key === 'state') {
+        IDBObjectStore.prototype.put = put;
+        throw new DOMException('Storage full', 'QuotaExceededError');
+      }
+      return put.call(this, value, key);
+    };
+  });
+  await save.tap();
+  await expect(app.getByText(/no room to store/).first()).toBeVisible();
+  expect(await stored(app)).toEqual(before);
+  await expect(memo).toHaveValue('Out of space');
+  await save.tap();
+  await expect(memo).toHaveValue('');
+  await app.reload();
+  await expect(app.getByText('Keep this plan').first()).toBeVisible();
+  await openPage(app, 'Review');
+  await expect(app.getByText('Out of space', { exact: true })).toHaveCount(1);
+});
+
+test('a compact display keeps the sections and active controls reachable after rotation', async ({ app, phone }) => {
+  await app.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+  await app.setViewportSize({ width: 320, height: 568 });
+  await app.evaluate(() => { document.documentElement.style.fontSize = '20px'; });
+  await addPlan(app, 'A long session with a long title written at a larger text size');
+  await startTimer(app);
+  await phone.pass(230);
+  const tabs = app.getByRole('tablist');
+  for (const button of await tabs.getByRole('tab').all()) {
+    await expect(button).toBeInViewport({ ratio: 1 });
+    expect(await button.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  }
+  await expect(app.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
+  await app.evaluate(() => {
+    document.documentElement.style.fontSize = '';
+    // Reserve both screen cutouts even when the host browser reports zero.
+    document.querySelector<HTMLElement>('.app-shell')!.style.paddingInline = '44px';
+  });
+  for (const [width, height] of [[568, 320], [667, 375], [844, 390]]) {
+    await app.setViewportSize({ width, height });
+    for (const name of ['Pause', 'Finish']) {
+      const button = app.getByRole('button', { name, exact: true });
+      await expect(button).toBeInViewport({ ratio: 1 });
+      const box = (await button.boundingBox())!;
+      expect(box.height).toBeGreaterThanOrEqual(44);
+      expect(box.x + box.width).toBeLessThanOrEqual(width - 44);
+    }
+    await expect(app.locator('[data-timer-dial]')).toBeInViewport({ ratio: 1 });
+    await expect(app.getByRole('timer').first()).toHaveText(/^3:50:\d\d$/);
+  }
+  await app.getByRole('button', { name: 'Pause', exact: true }).tap();
+  await expect(app.getByRole('button', { name: 'Resume', exact: true })).toBeInViewport({ ratio: 1 });
+  await finish(app);
+  await expect(app.getByRole('button', { name: 'Back to plan' })).toBeVisible();
+});
+
+test('an outdated WebView shows the update path before touching the day', async ({ app }) => {
+  await addPlan(app, 'Preserve on upgrade');
+  const before = await stored(app);
+  await app.addInitScript(() => {
+    const supported = CSS.supports.bind(CSS);
+    CSS.supports = (key: string, value?: string) =>
+      key === 'container-type' ? false : value == null ? supported(key) : supported(key, value);
+  });
+  await app.reload();
+  await expect(app.getByRole('alert')).toContainText('WebView2');
+  await expect(app.getByRole('navigation')).toHaveCount(0);
+  expect(await stored(app)).toEqual(before);
+});

@@ -22,7 +22,7 @@ function openFake(state?: string): WasmVault {
       if (command === 'load_app_data') {
         return JSON.stringify({ timeEntries: [{ endedAt: value % 2 ? null : 'done' }] });
       }
-      if (command !== 'get') {
+      if (command !== 'get' && command !== 'preview_readable_backup') {
         value = command === 'add' ? value + 1 : Number(JSON.parse(payload).contents);
         dirty = true;
       }
@@ -217,4 +217,42 @@ describe('web vault errors', () => {
     const known = new VaultError('blocked');
     expect(toVaultError(known)).toBe(known);
   });
+});
+
+for (const command of ['restore_readable_backup', UNDO_RESTORE]) {
+  test(`${command} never retries a replacement over another writer`, async () => {
+    const { db, control, store } = memoryStore();
+    const backend = open(store);
+    await backend.invoke('restore_readable_backup', { contents: '20' });
+    control.conflicts = 1;
+    await expect(backend.invoke(command, { contents: '30' })).rejects.toBeInstanceOf(VaultConflictError);
+    expect(db).toEqual({ state: '20', previous: '0', revision: 1 });
+    expect(control.writes).toBe(2);
+  });
+
+  test(`${command} refuses a stale confirmation even after another read`, async () => {
+    const { db, store } = memoryStore();
+    let changes = 0;
+    const first = createVaultBackend(store, openFake, () => changes++);
+    await first.invoke('restore_readable_backup', { contents: '20' });
+    await first.invoke(command === UNDO_RESTORE ? HAS_PREVIOUS : 'preview_readable_backup');
+    await open(store).invoke('restore_readable_backup', { contents: '24' });
+    expect(await first.invoke('get')).toBe(24);
+    expect(changes).toBe(1);
+    await expect(first.invoke(command, { contents: '30' })).rejects.toBeInstanceOf(VaultConflictError);
+    expect(db).toEqual({ state: '24', previous: '20', revision: 2 });
+  });
+}
+
+test('undo detects a swap made while reading the previous copy', async () => {
+  const { db, store } = memoryStore();
+  const first = open(store);
+  await first.invoke('restore_readable_backup', { contents: '20' });
+  const readPrevious = store.readPrevious;
+  store.readPrevious = async () => {
+    await open(store).invoke('restore_readable_backup', { contents: '24' });
+    return readPrevious();
+  };
+  await expect(first.invoke(UNDO_RESTORE)).rejects.toBeInstanceOf(VaultConflictError);
+  expect(db).toEqual({ state: '24', previous: '20', revision: 2 });
 });

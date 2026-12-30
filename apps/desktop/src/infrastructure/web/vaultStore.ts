@@ -16,6 +16,14 @@ export interface VaultStore {
 const DATABASE = 'frilday';
 const STORE = 'vault';
 
+function checkedRevision(value: unknown): number {
+  if (value == null) return 0;
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) {
+    throw new VaultError('unreadable');
+  }
+  return value;
+}
+
 function request<T>(source: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     source.onsuccess = () => resolve(source.result);
@@ -77,7 +85,7 @@ export function createIndexedDbStore(): VaultStore {
 
   return {
     readRevision: () =>
-      reading(async (store) => (await request<number | undefined>(store.get('revision'))) ?? 0),
+      reading(async (store) => checkedRevision(await request(store.get('revision')))),
     read: () =>
       reading(async (store) => {
         const [revision, state] = await Promise.all([
@@ -89,7 +97,7 @@ export function createIndexedDbStore(): VaultStore {
         if (typeof revision !== 'number' || typeof state !== 'string') {
           throw new VaultError('unreadable');
         }
-        return { revision, state };
+        return { revision: checkedRevision(revision), state };
       }),
     readPrevious: () =>
       reading(async (store) => (await request<string | undefined>(store.get('previous'))) ?? null),
@@ -108,16 +116,21 @@ export function createIndexedDbStore(): VaultStore {
         });
         done.catch(() => {});
         const store = active.objectStore(STORE);
-        const revision = (await request<number | undefined>(store.get('revision'))) ?? 0;
-        if (revision !== expectedRevision) {
+        const revision = checkedRevision(await request(store.get('revision')));
+        if (revision !== expectedRevision) throw new VaultConflictError();
+        const next = checkedRevision(revision + 1);
+        try {
+          store.put(next, 'revision');
+          store.put(state, 'state');
+          if (previous != null) store.put(previous, 'previous');
+        } catch (error) {
+          // A synchronous put failure does not abort earlier requests.
+          // Never commit a new revision without its data or rollback copy.
           active.abort();
-          throw new VaultConflictError();
+          throw error;
         }
-        store.put(expectedRevision + 1, 'revision');
-        store.put(state, 'state');
-        if (previous != null) store.put(previous, 'previous');
         await done;
-        return expectedRevision + 1;
+        return next;
       } catch (error) {
         throw toVaultError(error);
       }

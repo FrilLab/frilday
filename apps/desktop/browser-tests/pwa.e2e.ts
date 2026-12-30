@@ -1,4 +1,3 @@
-import type { Page } from '@playwright/test';
 import {
   addPlan,
   expect,
@@ -6,29 +5,9 @@ import {
   saveJournalMemo,
   sharedFile,
   startTimer,
+  stored,
   test,
 } from './fixtures.ts';
-
-function stored(app: Page, state?: string) {
-  return app.evaluate(
-    (next) =>
-      new Promise<string>((resolve, reject) => {
-        const open = indexedDB.open('frilday');
-        open.onerror = () => reject(open.error);
-        open.onsuccess = () => {
-          const work = open.result.transaction('vault', 'readwrite');
-          const store = work.objectStore('vault');
-          if (next !== undefined) store.put(next, 'state');
-          const read = store.get('state');
-          work.oncomplete = () => {
-            open.result.close();
-            resolve(read.result);
-          };
-        };
-      }),
-    state,
-  );
-}
 
 test('plans, times and reviews a day without the host', async ({ app, phone, host }) => {
   await host.stop();

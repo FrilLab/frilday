@@ -2,6 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  chromium,
   devices,
   expect,
   test as base,
@@ -12,8 +13,8 @@ import {
 import { Host } from './server.ts';
 
 /**
- * FrilDay in WebKit at iPhone size, with storage on disk like a real browser.
- * This is not Safari on iOS: the iPhone checklist in docs/IPHONE.md still applies.
+ * Mobile browser emulation with a persistent on-disk profile per test.
+ * The physical-device checklist in docs/IPHONE.md still applies.
  */
 export class Phone {
   readonly problems: string[] = [];
@@ -25,17 +26,21 @@ export class Phone {
   private now = new Date('2026-03-10T10:00:00+09:00').getTime();
   private readonly directory: string;
   private readonly origin: string;
+  private readonly engine: string;
   /** The device language and region. */
   locale = 'en-US';
 
-  constructor(directory: string, origin: string) {
+  constructor(directory: string, origin: string, engine: string) {
+    this.engine = engine;
     this.directory = directory;
     this.origin = origin;
   }
 
   async open(): Promise<Page> {
-    const context = await webkit.launchPersistentContext(this.directory, {
-      ...devices['iPhone 15'],
+    const android = this.engine === 'chromium';
+    const browser = android ? chromium : webkit;
+    const context = await browser.launchPersistentContext(this.directory, {
+      ...devices[android ? 'Pixel 7' : 'iPhone 15'],
       locale: this.locale,
       timezoneId: 'Asia/Seoul',
     });
@@ -72,6 +77,9 @@ export class Phone {
   }
 
   async close(): Promise<void> {
+    const page = this.context?.pages().find((p) => p.url().startsWith(this.origin));
+    // Include the time between opening the app and starting the timer.
+    if (page) this.now = await page.evaluate(() => Date.now()).catch(() => this.now);
     await this.context?.close();
     this.context = null;
   }
@@ -86,9 +94,9 @@ export const test = base.extend<{ host: Host; phone: Phone; app: Page }>({
     await provide(host);
     await host.stop();
   },
-  phone: async ({ host }, provide) => {
+  phone: async ({ host }, provide, testInfo) => {
     const directory = await mkdtemp(join(tmpdir(), 'frilday-browser-'));
-    const phone = new Phone(directory, host.origin);
+    const phone = new Phone(directory, host.origin, testInfo.project.name);
     await provide(phone);
     await phone.close();
     await rm(directory, { recursive: true, force: true });
@@ -133,6 +141,27 @@ export async function saveJournalMemo(page: Page, text: string): Promise<void> {
   await page.getByLabel('Quick journal memo').fill(text);
   await page.getByRole('button', { name: 'Save quick memo' }).click();
   await expect(page.getByLabel('Quick journal memo')).toHaveValue('');
+}
+
+export function stored(app: Page, state?: string) {
+  return app.evaluate(
+    (next) =>
+      new Promise<string>((resolve, reject) => {
+        const open = indexedDB.open('frilday');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const work = open.result.transaction('vault', 'readwrite');
+          const store = work.objectStore('vault');
+          if (next !== undefined) store.put(next, 'state');
+          const read = store.get('state');
+          work.oncomplete = () => {
+            open.result.close();
+            resolve(read.result);
+          };
+        };
+      }),
+    state,
+  );
 }
 
 export { expect };

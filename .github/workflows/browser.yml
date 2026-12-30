@@ -1,6 +1,6 @@
 name: Browser
 
-# Uses the built PWA in WebKit. Runs every night instead of on every pull
+# Uses the built PWA in WebKit and Chromium. Runs every night instead of on every pull
 # request, except for the files that only these checks cover.
 on:
   pull_request:
@@ -66,7 +66,7 @@ jobs:
       - name: Build the PWA
         run: bun run build:web
 
-      - name: Install WebKit
+      - name: Install WebKit and Chromium
         # Keep transient apt/CDN failures separate from actual test failures.
         timeout-minutes: 13
         env:
@@ -74,13 +74,13 @@ jobs:
         run: |
           set -euo pipefail
           for attempt in 1 2 3; do
-            if timeout --kill-after=15s 220s bunx playwright install --with-deps webkit; then
+            if timeout --kill-after=15s 220s bunx playwright install --with-deps webkit chromium; then
               exit 0
             fi
-            echo "::warning::WebKit installation attempt $attempt failed"
+            echo "::warning::Browser installation attempt $attempt failed"
             sleep "$((attempt * 5))"
           done
           exit 1
 
-      - name: Use the PWA offline at iPhone size
+      - name: Use the PWA offline with mobile browser profiles
         run: bun run test:web

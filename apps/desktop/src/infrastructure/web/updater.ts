@@ -83,7 +83,7 @@ export function createUpdater({ container, hold, reload, timeoutMs = 15_000 }: O
         reload();
       } catch (error) {
         console.error('The update could not be applied', error);
-        void holding.then((release) => release());
+        void holding.then((release) => release(), () => {});
         set('failed');
       }
     },

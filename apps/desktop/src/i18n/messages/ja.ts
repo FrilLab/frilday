@@ -20,6 +20,8 @@ export const ja = {
       action: '元に戻す',
     },
     update: {
+      stale: '別のウィンドウでデータが変更されました。再読み込みすると反映されます。',
+      refresh: '再読み込み',
       ready: '新しいバージョンがあります。データと実行中のタイマーは保持されます。',
       applying: '更新しています。まもなく FrilDay が開き直します。',
       failed: '更新を完了できませんでした。失われたデータはありません。',
@@ -101,6 +103,8 @@ export const ja = {
     openMiniTimer: 'ミニタイマーを開けませんでした。',
     action: '操作を完了できませんでした。',
     setting: '設定を変更できませんでした。',
+    webViewUpdate: 'FrilDay の実行には新しい Web エンジンが必要です。Mac では Safari、Windows では WebView2、Linux では WebKitGTK、携帯端末では OS とブラウザを更新し、データを消さずにアプリを開き直してください。',
+    openStorage: '保存された記録を読み取れませんでした。データを削除せず、空き容量とフォルダへのアクセス権を確認してからもう一度お試しください。',
     database: 'データベースを開けませんでした。',
     start: 'FrilDayを起動できませんでした。',
     backupTooLarge: 'バックアップファイルが大きすぎます。',
@@ -108,6 +112,12 @@ export const ja = {
     noStorage: 'FrilDayの保存領域を利用できません。',
   },
   common: {
+    saveBeforeRestart: 'クイックメモを保存または消去し、保存エラーを解消してください。',
+    restarting: {
+      install: 'アップデートをインストールして再起動しています…',
+      restore: 'データを復元しています…',
+      reload: 'FrilDay を開き直しています…',
+    },
     loading: '読み込み中…',
     todaySections: '今日のセクション',
     today: '今日',
@@ -752,6 +762,7 @@ export const ja = {
 
   settings: {
     updates: {
+      downloading: 'ダウンロードして署名を確認します。キャンセルするとインストールしません。',
       title: 'FrilDay のアップデート',
       automatic: '起動時に GitHub で新しいバージョンを確認',
       check: '今すぐ確認',

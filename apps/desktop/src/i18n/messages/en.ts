@@ -20,6 +20,8 @@ export const en = {
       action: 'Bring it back',
     },
     update: {
+      stale: 'Another window changed your data. Reload to see the changes.',
+      refresh: 'Reload',
       ready: 'A new version is ready. Your data and a running timer are kept.',
       applying: 'Updating. FrilDay will reopen in a moment.',
       failed: 'The update did not finish. Nothing was lost.',
@@ -101,6 +103,8 @@ export const en = {
     openMiniTimer: 'Failed to open Mini Timer.',
     action: 'The action failed.',
     setting: 'The setting could not be changed.',
+    webViewUpdate: 'FrilDay needs a newer web engine. Update Safari on macOS, WebView2 on Windows, WebKitGTK on Linux, or your mobile system and browser. Reopen FrilDay without deleting its data.',
+    openStorage: 'FrilDay could not read your saved day. Check disk space and access to the data folder, then try again. Keep the existing data.',
     database: 'The database could not be opened.',
     start: 'FrilDay could not start.',
     backupTooLarge: 'The backup file is too large.',
@@ -108,6 +112,12 @@ export const en = {
     noStorage: 'FrilDay storage is unavailable.',
   },
   common: {
+    saveBeforeRestart: 'Save or clear your quick note and resolve any save errors first.',
+    restarting: {
+      install: 'Installing the update and restarting…',
+      restore: 'Restoring your data…',
+      reload: 'Reopening FrilDay…',
+    },
     loading: 'Loading…',
     todaySections: 'Today sections',
     today: 'Today',
@@ -767,6 +777,7 @@ export const en = {
 
   settings: {
     updates: {
+      downloading: 'Downloading and verifying. Cancel to skip installation.',
       title: 'FrilDay updates',
       automatic: 'Check GitHub on startup',
       check: 'Check now',
