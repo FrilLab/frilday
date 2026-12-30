@@ -323,6 +323,8 @@
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     scroll-behavior: auto !important;
-    transition-duration: 0.01ms !important;
+    /* A positive duration on every element starts transitions even for
+       font-size, briefly showing the previous size when a clock gains digits. */
+    transition: none !important;
   }
 }

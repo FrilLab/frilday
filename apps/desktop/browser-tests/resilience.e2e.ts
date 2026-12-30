@@ -208,6 +208,10 @@ test('a compact display keeps the sections and active controls reachable after r
     await expect(app.locator('[data-timer-dial]')).toBeInViewport({ ratio: 1 });
     await expect(app.getByRole('timer').first()).toHaveText(/^3:50:\d\d$/);
     await expectReadoutInsideDial(app);
+    await app.getByRole('button', { name: 'Remaining', exact: true }).tap();
+    await expect(app.getByRole('timer').first()).toHaveText(/^\+3:20:\d\d$/);
+    await expectReadoutInsideDial(app);
+    await app.getByRole('button', { name: 'Elapsed', exact: true }).tap();
   }
   await app.getByRole('button', { name: 'Pause', exact: true }).tap();
   await expect(app.getByRole('button', { name: 'Resume', exact: true })).toBeInViewport({ ratio: 1 });
