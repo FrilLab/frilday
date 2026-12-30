@@ -733,6 +733,7 @@ export function useAppModel() {
     nowIso,
     runningTaskId,
     openTimerTaskId,
+    openSessionId: openTimerEntry?.id ?? null,
     activeTimerTask,
     activeTimerDate,
     activeTimerPlannedMinutes,

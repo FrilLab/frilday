@@ -718,6 +718,7 @@ export const en = {
       finishAction: 'Finish session',
       switchTitle: 'Switch active session?',
       switchAction: 'Switch plan',
+      sessionChanged: 'The active session changed. Go back to choose an action for the current timer.',
     },
     memo: {
       title: 'Quick memo',

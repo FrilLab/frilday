@@ -28,7 +28,6 @@ import { startOfWeekMonday, toYmd } from '../shared/utils/date';
 import { LocaleContext } from '../i18n/context';
 import { useTimerKeyboardShortcuts } from '../features/task/hooks/useTimerKeyboardShortcuts';
 import { CommandPalette } from '../features/quickActions/CommandPalette';
-import { useCommandPaletteShortcut } from '../features/quickActions/useCommandPaletteShortcut';
 import {
   listenQuickActionsRequested,
   takePendingQuickActionsRequest,
@@ -122,13 +121,6 @@ export default function App() {
     };
   }, [m.hydrated, openCommandPalette]);
 
-  useCommandPaletteShortcut({
-    enabled: m.hydrated && !change,
-    isOpen: commandPaletteOpen,
-    onOpen: openCommandPalette,
-    onClose: closeCommandPalette,
-  });
-
   useTimerKeyboardShortcuts({
     tab: m.tab,
     setTab: m.setTab,
@@ -171,6 +163,8 @@ export default function App() {
 
       <CommandPalette
         open={commandPaletteOpen}
+        onOpen={openCommandPalette}
+        shortcutEnabled={!change}
         onClose={closeCommandPalette}
         tab={m.tab}
         onNavigate={m.setTab}
@@ -180,6 +174,7 @@ export default function App() {
         taskDayStates={m.taskDayStates}
         runningTaskId={m.runningTaskId}
         openTimerTaskId={m.openTimerTaskId}
+        openSessionId={m.openSessionId}
         activeTimerPhase={m.activeTimerPhase}
         getMemoText={m.getMemoText}
         onSaveMemo={m.handleSaveDailyMemo}

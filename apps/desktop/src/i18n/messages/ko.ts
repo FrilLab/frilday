@@ -704,6 +704,7 @@ export const ko = {
       finishAction: '세션 종료',
       switchTitle: '활성 세션을 전환할까요?',
       switchAction: '계획 전환',
+      sessionChanged: '진행 중인 세션이 바뀌었습니다. 돌아가서 현재 타이머의 작업을 다시 선택하세요.',
     },
     memo: {
       title: '빠른 메모',

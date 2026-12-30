@@ -463,3 +463,66 @@ test('completion and auto-archive retry once without fabricating elapsed time', 
   ]);
   expect(after.timeEntries).toHaveLength(0);
 });
+
+async function quickAction(page: Page, query: string) {
+  const modifier = await page.evaluate(() =>
+    /mac|iphone|ipad|ipod/i.test(navigator.platform + navigator.userAgent) ? 'Meta' : 'Control');
+  await page.keyboard.press(modifier + '+k');
+  const search = page.getByRole('combobox', { name: /Search quick actions/ });
+  await expect(search).toBeFocused();
+  await search.fill(query);
+  await search.press('Enter');
+  return modifier;
+}
+
+test('quick memo protects unsaved text through shortcut, back, dismissal and plan changes', async ({ app, phone }) => {
+  await addPlan(app, 'Original plan');
+  await addPlan(app, 'Other plan');
+  const modifier = await quickAction(app, 'Quick memo');
+  const dialog = app.getByRole('dialog');
+  const editor = dialog.getByRole('textbox');
+  const target = dialog.getByRole('combobox', { name: 'Plan' });
+  const originalId = await target.inputValue();
+  const text = 'This entry belongs to one plan';
+  await editor.fill(text);
+  phone.agree = false;
+  for (const dismiss of [
+    () => app.keyboard.press(modifier + '+k'),
+    () => app.keyboard.press('Escape'),
+    () => dialog.getByRole('button', { name: 'Back to actions list' }).click(),
+    () => dialog.getByRole('button', { name: 'Close' }).click(),
+    () => target.selectOption({ index: 1 }),
+  ]) {
+    const previous = phone.questions.length;
+    await dismiss();
+    await expect(editor).toHaveValue(text);
+    await expect(target).toHaveValue(originalId);
+    expect(phone.questions.length).toBe(previous + 1);
+  }
+  expect(JSON.parse(await stored(app)).data.taskDailyMemos).toHaveLength(0);
+  await editor.press(modifier + '+Enter');
+  await expect(dialog).toBeHidden();
+  expect(JSON.parse(await stored(app)).data.taskDailyMemos).toEqual([
+    expect.objectContaining({ taskId: originalId, date: '2026-03-10', text }),
+  ]);
+});
+
+test('quick actions pause, resume and confirm finish on one session', async ({ app, phone }) => {
+  await addPlan(app, 'Keyboard');
+  await startTimer(app);
+  await phone.pass(3);
+  await quickAction(app, 'Pause');
+  await expect(app.getByRole('button', { name: 'Resume', exact: true })).toBeVisible();
+  await phone.pass(9);
+  await quickAction(app, 'Resume');
+  await expect(app.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+  await phone.pass(2);
+  await quickAction(app, 'Finish');
+  const dialog = app.getByRole('dialog');
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await app.keyboard.press('Tab');
+  await expect(dialog.getByRole('button', { name: 'Finish session' })).toBeFocused();
+  await app.keyboard.press('Enter');
+  await expect(app.getByRole('button', { name: 'Back to plan' })).toBeVisible();
+  expect(await sessions(app)).toEqual([expect.objectContaining({ minutes: 5 })]);
+});

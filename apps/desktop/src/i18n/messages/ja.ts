@@ -705,6 +705,7 @@ export const ja = {
       finishAction: 'セッションを終了',
       switchTitle: 'アクティブセッションを切り替えますか？',
       switchAction: '予定を切り替え',
+      sessionChanged: 'セッションが変わりました。戻って現在のタイマーの操作を選び直してください。',
     },
     memo: {
       title: 'クイックメモ',
