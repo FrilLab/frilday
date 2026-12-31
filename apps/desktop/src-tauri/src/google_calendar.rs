@@ -814,10 +814,7 @@ fn normalize_events(
 async fn refresh_calendars_with_pool(
     pool: &SqlitePool,
 ) -> Result<GoogleCalendarViewState, GoogleCalendarError> {
-    let client = Client::builder()
-        .user_agent("FrilDay/0.1 Google Calendar adapter")
-        .build()
-        .map_err(|_| GoogleCalendarError::NetworkUnavailable)?;
+    let client = crate::http::client().map_err(|_| GoogleCalendarError::NetworkUnavailable)?;
     let access_token = match access_token_for_api(&client).await {
         Ok(token) => token,
         Err(GoogleCalendarError::ReauthorizationRequired) => {
@@ -892,10 +889,7 @@ async fn import_events_with_pool(
         return Err(GoogleCalendarError::InvalidSelection);
     }
 
-    let client = Client::builder()
-        .user_agent("FrilDay/0.1 Google Calendar adapter")
-        .build()
-        .map_err(|_| GoogleCalendarError::NetworkUnavailable)?;
+    let client = crate::http::client().map_err(|_| GoogleCalendarError::NetworkUnavailable)?;
     let access_token = match access_token_for_api(&client).await {
         Ok(token) => token,
         Err(GoogleCalendarError::ReauthorizationRequired) => {
@@ -1027,10 +1021,8 @@ pub async fn google_calendar_begin_auth(
         .map_err(|_| GoogleCalendarError::CallbackFailed.to_string())?
         .map_err(|error| error.to_string())?;
 
-    let client = Client::builder()
-        .user_agent("FrilDay/0.1 Google Calendar adapter")
-        .build()
-        .map_err(|_| GoogleCalendarError::NetworkUnavailable.to_string())?;
+    let client =
+        crate::http::client().map_err(|_| GoogleCalendarError::NetworkUnavailable.to_string())?;
     let token =
         exchange_authorization_code(&client, &client_id, &code, &code_verifier, &redirect_uri)
             .await
@@ -1749,7 +1741,7 @@ mod tests {
 
     fn api(server: &Server) -> GoogleApi {
         GoogleApi {
-            client: crate::http::client().unwrap(),
+            client: crate::http::mock::client(),
             base: Url::parse(&server.origin).unwrap(),
             access_token: "access".to_owned(),
         }

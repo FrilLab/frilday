@@ -119,14 +119,9 @@ pub struct ConnectRequest {
     password: String,
 }
 
-fn is_secure(url: &Url) -> bool {
-    // Tests run their server on this machine without a certificate.
-    url.scheme() == "https" || (cfg!(test) && url.host_str() == Some("127.0.0.1"))
-}
-
 fn server_address(address: &str) -> Result<Url, Error> {
     let mut url = Url::parse(address.trim()).map_err(|_| Error::InvalidAddress)?;
-    if !is_secure(&url) {
+    if !http::is_secure(&url) {
         return Err(Error::InsecureAddress);
     }
     if !url.username().is_empty() || url.password().is_some() {
@@ -170,8 +165,12 @@ struct Account {
 
 impl Session {
     fn new(server: Url, username: String, password: String) -> Result<Self, Error> {
+        #[cfg(not(test))]
+        let client = http::client().map_err(|_| Error::Offline)?;
+        #[cfg(test)]
+        let client = http::mock::client();
         Ok(Self {
-            client: http::client().map_err(|_| Error::Offline)?,
+            client,
             server,
             username,
             password,
@@ -188,7 +187,7 @@ impl Session {
         let method = Method::from_bytes(method.as_bytes()).map_err(|_| Error::InvalidResponse)?;
         for _ in 0..=MAX_REDIRECTS {
             if url.origin() != self.server.origin() {
-                return Err(if is_secure(&url) {
+                return Err(if http::is_secure(&url) {
                     Error::OtherServer(url.origin().ascii_serialization())
                 } else {
                     Error::InsecureAddress
@@ -689,8 +688,6 @@ mod tests {
     };
     use std::sync::{Arc, Mutex};
 
-    const PASSWORD: &str = "app-password-1234";
-
     fn multistatus(responses: &str) -> mock::Reply {
         mock::Reply::new(
             207,
@@ -787,6 +784,7 @@ mod tests {
         server: Server,
         content: Arc<Mutex<Content>>,
         secrets: MemoryStore,
+        password: String,
         pool: SqlitePool,
     }
 
@@ -797,13 +795,15 @@ mod tests {
                 events: String::new(),
                 report_status: 207,
             }));
+            let server = Server::start(account(Arc::clone(&content)));
+            let request = login(&server.origin);
             let fixture = Self {
-                server: Server::start(account(Arc::clone(&content))),
+                server,
+                password: request.password.clone(),
                 content,
                 secrets: MemoryStore::default(),
                 pool: connected_pool(PROVIDER, &[]).await,
             };
-            let request = login(&fixture.server.origin);
             connect(&fixture.pool, &fixture.secrets, request)
                 .await
                 .unwrap();
@@ -839,7 +839,7 @@ mod tests {
         ConnectRequest {
             server_url: server.to_owned(),
             username: " me ".to_owned(),
-            password: PASSWORD.to_owned(),
+            password: format!("{:032x}", rand::random::<u128>()),
         }
     }
 
@@ -872,13 +872,15 @@ mod tests {
             assert_eq!(state.calendars, config.calendars);
 
             // The password is in the credential store only.
-            assert_eq!(fixture.secrets.load().unwrap().as_deref(), Some(PASSWORD));
+            assert!(fixture.secrets.load().unwrap().as_ref() == Some(&fixture.password));
             let settings: Vec<String> = sqlx::query_scalar("SELECT value FROM settings_kv")
                 .fetch_all(&fixture.pool)
                 .await
                 .unwrap();
-            assert!(!settings.concat().contains(PASSWORD));
-            assert!(!serde_json::to_string(&state).unwrap().contains(PASSWORD));
+            assert!(!settings.concat().contains(&fixture.password));
+            assert!(!serde_json::to_string(&state)
+                .unwrap()
+                .contains(&fixture.password));
 
             assert!(fixture
                 .server
@@ -1027,6 +1029,7 @@ mod tests {
             for (address, expected) in [
                 ("http://caldav.example.com", Error::InsecureAddress),
                 ("ftp://caldav.example.com", Error::InsecureAddress),
+                ("ftp://127.0.0.1", Error::InsecureAddress),
                 ("caldav.example.com", Error::InvalidAddress),
                 ("", Error::InvalidAddress),
                 (
@@ -1066,11 +1069,13 @@ mod tests {
                 ))
             });
             for server in [&redirecting, &linking] {
-                let result = connect(&pool, &secrets, login(&server.origin)).await;
+                let request = login(&server.origin);
+                let password = request.password.clone();
+                let result = connect(&pool, &secrets, request).await;
                 let error = result.err().unwrap();
                 assert_eq!(error, expected);
                 assert!(error.to_string().contains(&other.origin));
-                assert!(!error.to_string().contains(PASSWORD));
+                assert!(!error.to_string().contains(&password));
                 assert!(server
                     .take_requests()
                     .iter()
