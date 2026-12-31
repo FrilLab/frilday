@@ -245,6 +245,20 @@ impl Service {
         })
     }
 
+    // Validate both the address we send a bearer token to and any cursor we persist.
+    fn validate_graph_url(&self, url: &Url) -> Result<(), Error> {
+        if !http::is_secure(url)
+            || url.origin() != self.graph.origin()
+            || !url.username().is_empty()
+            || url.password().is_some()
+            || url.fragment().is_some()
+            || !url.path().starts_with("/v1.0/")
+        {
+            return Err(Error::InvalidResponse);
+        }
+        Ok(())
+    }
+
     fn calendars_url(&self) -> Result<Url, Error> {
         self.graph
             .join("/v1.0/me/calendars?$select=id,name,isDefaultCalendar,owner&$top=100")
@@ -336,9 +350,7 @@ impl<'a> Session<'a> {
     /// GET from Graph only. Links in responses pass through here too, so the
     /// token cannot be sent to another host.
     async fn get<T: DeserializeOwned>(&mut self, url: &Url) -> Result<T, Error> {
-        if url.origin() != self.service.graph.origin() || !url.path().starts_with("/v1.0/") {
-            return Err(Error::InvalidResponse);
-        }
+        self.service.validate_graph_url(url)?;
         loop {
             let response = self
                 .service
@@ -385,7 +397,13 @@ impl<'a> Session<'a> {
             items.extend(page.value);
             match page.next_link {
                 Some(next) => url = Url::parse(&next).map_err(|_| Error::InvalidResponse)?,
-                None => return Ok((items, page.delta_link)),
+                None => {
+                    if let Some(cursor) = &page.delta_link {
+                        let url = Url::parse(cursor).map_err(|_| Error::InvalidResponse)?;
+                        self.service.validate_graph_url(&url)?;
+                    }
+                    return Ok((items, page.delta_link));
+                }
             }
         }
         Err(Error::InvalidResponse)
@@ -795,7 +813,7 @@ mod tests {
             });
             Self {
                 service: Service {
-                    client: http::client().unwrap(),
+                    client: http::mock::client(),
                     authority: format!("{}/auth", server.origin),
                     graph: Url::parse(&server.origin).unwrap(),
                     client_id: "client".to_owned(),
@@ -1144,23 +1162,53 @@ mod tests {
             });
             assert!(fixture.import().await.is_err());
             assert!(other.take_requests().is_empty());
+        });
+    }
 
-            let service = Service::new("client".to_owned()).unwrap();
-            let mut session = Session {
-                service: &service,
-                secrets: &fixture.secrets,
-                access_token: "access".to_owned(),
-                refreshed: true,
-            };
-            for url in [
-                "http://graph.microsoft.com/v1.0/me",
-                "https://graph.microsoft.com.example.com/v1.0/me",
-                "https://graph.microsoft.com:8443/v1.0/me",
-                "https://graph.microsoft.com/beta/me",
-            ] {
-                let result = session.get::<Value>(&Url::parse(url).unwrap()).await;
-                assert_eq!(result, Err(Error::InvalidResponse), "{url}");
-            }
+    #[test]
+    fn graph_urls_require_https_and_the_expected_origin_and_path() {
+        let service = Service::new("client".to_owned()).unwrap();
+        let valid =
+            Url::parse("https://graph.microsoft.com/v1.0/me/events?$skiptoken=next").unwrap();
+        assert_eq!(service.validate_graph_url(&valid), Ok(()));
+        for url in [
+            "http://graph.microsoft.com/v1.0/me",
+            "https://graph.microsoft.com.example.com/v1.0/me",
+            "https://graph.microsoft.com:8443/v1.0/me",
+            "https://graph.microsoft.com/beta/me",
+            "https://user@graph.microsoft.com/v1.0/me",
+            "https://graph.microsoft.com/v1.0/me#fragment",
+        ] {
+            assert_eq!(
+                service.validate_graph_url(&Url::parse(url).unwrap()),
+                Err(Error::InvalidResponse),
+                "{url}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_untrusted_delta_link_does_not_replace_the_saved_position() {
+        run(async {
+            let fixture = Fixture::new(&[calendar("work", "FrilDay")]).await;
+            fixture.graph(|origin, _| page(origin, &[]));
+            fixture.import().await.unwrap();
+            let before = PROVIDER.load(&fixture.pool).await.unwrap();
+            assert!(before.sync_states.contains_key("work"));
+
+            fixture.graph(|_, _| {
+                Reply::new(
+                    200,
+                    json!({
+                        "value": [],
+                        "@odata.deltaLink": "https://example.com/v1.0/me/events"
+                    })
+                    .to_string(),
+                )
+            });
+            assert_eq!(fixture.import().await, Err(Error::InvalidResponse));
+            let after = PROVIDER.load(&fixture.pool).await.unwrap();
+            assert_eq!(after.sync_states, before.sync_states);
         });
     }
 
@@ -1187,6 +1235,7 @@ mod tests {
                 )
             });
             let service = Service {
+                client: http::mock::client(),
                 authority: revoked.origin.clone(),
                 ..Service::new("client".to_owned()).unwrap()
             };

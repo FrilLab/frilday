@@ -7,15 +7,24 @@ use reqwest::{redirect::Policy, Client, Response};
 
 const MAX_BODY_BYTES: usize = 16 * 1024 * 1024;
 
+pub fn is_secure(url: &url::Url) -> bool {
+    // Tests run their server on this machine without a certificate.
+    url.scheme() == "https"
+        || (cfg!(test) && url.scheme() == "http" && url.host_str() == Some("127.0.0.1"))
+}
+
 /// Redirects are never followed automatically, so a credential only goes
 /// where the caller decided to send it.
 pub fn client() -> Result<Client, reqwest::Error> {
+    builder().https_only(true).build()
+}
+
+fn builder() -> reqwest::ClientBuilder {
     Client::builder()
         .user_agent("FrilDay/0.1")
         .redirect(Policy::none())
         .connect_timeout(Duration::from_secs(15))
         .timeout(Duration::from_secs(60))
-        .build()
 }
 
 /// The whole body, or None when it is cut off or unreasonably large.
@@ -39,6 +48,11 @@ pub mod mock {
         net::TcpListener,
         sync::{Arc, Mutex},
     };
+
+    // Only the loopback test servers speak plain HTTP.
+    pub fn client() -> reqwest::Client {
+        super::builder().no_proxy().build().unwrap()
+    }
 
     #[derive(Debug, Clone)]
     pub struct Request {
@@ -142,5 +156,25 @@ pub mod mock {
         pub fn take_requests(&self) -> Vec<Request> {
             std::mem::take(&mut self.requests.lock().unwrap())
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn production_client_rejects_plain_http_before_sending() {
+        tauri::async_runtime::block_on(async {
+            let server = mock::Server::start(|_, _| mock::Reply::new(200, ""));
+            let error = client()
+                .unwrap()
+                .post(&server.origin)
+                .send()
+                .await
+                .unwrap_err();
+            assert!(error.is_builder());
+            assert!(server.take_requests().is_empty());
+        });
     }
 }
